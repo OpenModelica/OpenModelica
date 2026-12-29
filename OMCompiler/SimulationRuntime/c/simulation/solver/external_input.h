@@ -36,6 +36,7 @@ extern "C" {
 int externalInputallocate(DATA* data);
 int externalInputFree(DATA* data);
 int externalInputUpdate(DATA* data);
+int externalInputEvent(DATA* data);
 
 #if defined(__cplusplus)
 }

@@ -971,6 +971,12 @@ linear interpolation is used to provide intermediate values between any two subs
 data points. Discontinuous inputs can be obtained by providing two consecutive rows with
 the same time value, containing the left limit values and the right limit values.
 
+Integer, Boolean and enumeration inputs are not interpolated. They keep the value of the
+last row, and each change is an event. Write ``0`` or ``1`` for a Boolean value, and the
+number of the literal, starting with 1, for an enumeration value.
+
+An input without a column in the file keeps its start value.
+
 Unless an absolute pathname is provided for the CSV-files, OMEdit will load it from the
 sub-directory of the working directory which has the same name of the model, where all the
 other input and output data files are located.

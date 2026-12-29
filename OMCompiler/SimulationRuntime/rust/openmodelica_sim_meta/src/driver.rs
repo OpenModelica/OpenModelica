@@ -4632,11 +4632,12 @@ fn seed_pre_from_live(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout) 
 #[cfg(feature = "std")]
 fn apply_external_input(e: &mut dyn SimEngine, sim_data: u32, inputs: &[crate::InputVar]) -> Result<()> {
     let slot = crate::extinput::Slot::Start;
-    let Some(mut hook) = crate::extinput::ExtInputHook::load(inputs, slot) else {
+    crate::extinput::set_discrete_starts(Vec::new());
+    let Some(mut hook) = crate::extinput::ExtInputHook::load(inputs, slot)? else {
         return Ok(());
     };
     let t = read_f64(e, sim_data + TIME_OFF)?;
-    hook.apply(e, sim_data, t);
+    crate::extinput::set_discrete_starts(hook.event(e, sim_data, t));
     Ok(())
 }
 
@@ -4666,6 +4667,10 @@ fn set_all_vars_to_start(
         }
         for (i, (_, start)) in m.soti.strings.iter().enumerate() {
             e.set_string(sim_data + layout.str_off + i as u32 * 4, start.as_bytes())?;
+        }
+        #[cfg(feature = "std")]
+        for (off, start) in crate::extinput::discrete_starts() {
+            write_i32(e, sim_data + off, start)?;
         }
         // `-iif` replaced those constants, and C's `attribute.start` is what it wrote.
         if with_imports {
@@ -5713,6 +5718,8 @@ pub struct Samples {
     active_off: u32,
     /// The next time a relation on `time` switches ([`MODEL_FN_NEXT_TIME_EVENT`]).
     relation_next: f64,
+    /// The next time a discrete input of `-csvInput` changes.
+    input_next: f64,
     /// The [`discrete_epoch`] `relation_next` was computed in.
     relation_epoch: Option<u32>,
     /// Such a switch at or after it is not scheduled: a simulation ends there.
@@ -5757,6 +5764,7 @@ impl Samples {
             interval,
             active_off: sim_data + layout.sample_active_off,
             relation_next: f64::INFINITY,
+            input_next: f64::INFINITY,
             relation_epoch: None,
             relation_horizon: f64::INFINITY,
         })
@@ -5767,16 +5775,17 @@ impl Samples {
         self.relation_epoch = None;
     }
 
-    /// Recompute the next time a relation on `time` switches, as seen from `t`.
+    /// Recompute the next time a relation on `time` switches or an input changes,
+    /// as seen from `t`.
     /// A switch at `t` itself, where the integrator stopped on its stop time, is
     /// due until an event at `t` handles it, as C's `nextSampleEvent` is. As C's
     /// `updateNextSampleEvent`, only an event moves a switch still ahead.
     pub fn refresh(&mut self, e: &mut dyn SimEngine, sim_data: u32, t: f64) -> Result<()> {
-        if self.relation_next == t {
+        if self.relation_next == t || self.input_next == t {
             return Ok(());
         }
         let epoch = discrete_epoch();
-        if self.relation_epoch == Some(epoch) && t < self.relation_next {
+        if self.relation_epoch == Some(epoch) && t < self.relation_next.min(self.input_next) {
             return Ok(());
         }
         let saved = read_f64(e, sim_data + TIME_OFF)?;
@@ -5791,6 +5800,10 @@ impl Samples {
         } else {
             f64::INFINITY
         };
+        #[cfg(feature = "std")]
+        {
+            self.input_next = crate::extinput::next_event(t);
+        }
         self.relation_epoch = Some(epoch);
         Ok(())
     }
@@ -5806,21 +5819,23 @@ impl Samples {
     /// C's `updateNextSampleEvent` at the end of `handleEvents`: the event at `t`
     /// updated the relations, so a switch at `t` is no longer due.
     pub fn event_handled(&mut self, t: f64) {
-        if self.relation_next <= t {
-            self.relation_next = f64::INFINITY;
+        for next in [&mut self.relation_next, &mut self.input_next] {
+            if *next <= t {
+                *next = f64::INFINITY;
+            }
         }
     }
 
     /// Whether the next time event comes from a relation on `time` alone.
     pub fn next_is_relation(&self) -> bool {
-        self.relation_next.is_finite() && self.next.iter().all(|&n| self.relation_next < n)
+        self.relation_next < self.input_next && self.next.iter().all(|&n| self.relation_next < n)
     }
 
-    /// Time of the next time event (the earliest sample or relation on `time`),
-    /// or +inf if there are none. Times that are equal except for rounding
+    /// Time of the next time event (the earliest sample, relation on `time` or change
+    /// of an input), or +inf if there are none. Times that are equal except for rounding
     /// (`10*0.001` and `1/100`) are one event, at the latest of them.
     pub fn next_time(&self) -> f64 {
-        let times = || self.next.iter().copied().chain([self.relation_next]);
+        let times = || self.next.iter().copied().chain([self.relation_next, self.input_next]);
         let first = times().fold(f64::INFINITY, f64::min);
         let last = first + SAMPLE_EPS.max(4.0 * f64::EPSILON * first.abs());
         times().filter(|&t| t <= last).fold(first, f64::max)
@@ -5896,6 +5911,8 @@ fn fire_time_event_inner(
     mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<()> {
     write_time(e, sim_data, te)?;
+    #[cfg(feature = "std")]
+    crate::extinput::apply_event(e, sim_data, te);
     write_i32(e, sim_data + layout.rel_fresh_off, 1)?;
     write_i32(e, sim_data + layout.nls_fail_off, 0)?;
     refresh_relations(e, sim_data, layout)?;
@@ -6396,7 +6413,7 @@ fn make_driver_resolved(
     // discrete update needs lives there.
     // A clocked partition is an event source too, and only `EventsDriver` has the
     // timer list and the consistent restart a tick needs.
-    let events = layout.n_samples > 0 || layout.n_zc > 0 || !model.clocks.is_empty();
+    let events = has_events(model);
     if events || method == "gbode" || layout.dae_mode() || layout.has_spatial_distribution {
         let label = match method {
             "cvode" => "cvode-events",
@@ -6418,6 +6435,16 @@ fn make_driver_resolved(
         "ida" => Ok((Box::new(IdaDriver::new(e, model, sim_data)?), "ida")),
         _ => Err(UNSUPPORTED_METHOD),
     }
+}
+
+/// Whether the run can have events: from the model, or from a discrete input that
+/// `-csvInput` changes.
+fn has_events(model: &SimModel) -> bool {
+    let layout = &model.layout;
+    layout.n_samples > 0
+        || layout.n_zc > 0
+        || !model.clocks.is_empty()
+        || csv_input_given() && model.inputs.iter().any(|v| v.wty == crate::WTy::I32)
 }
 
 /// Whether `-csvInput` was given; never in wasm, which has no filesystem.
@@ -6582,7 +6609,7 @@ impl Drive {
         crate::profiling::start(e, model);
 
         let mut stats = SolveStats::default();
-        let use_events = layout.n_samples > 0 || layout.n_zc > 0 || !model.clocks.is_empty();
+        let use_events = has_events(model);
         let method = resolve_sim_solver_method(method, layout)?;
 
         let mut label = "";
@@ -6694,9 +6721,12 @@ impl Drive {
             // C's bracket up to `externalInputFree`: from here on the file drives the
             // inputs. Initialization got its one application in `apply_external_input`.
             #[cfg(feature = "std")]
-            let mut hook = crate::extinput::ExtInputHook::load(&model.inputs, crate::extinput::Slot::Live);
+            let mut hook = crate::extinput::ExtInputHook::load(&model.inputs, crate::extinput::Slot::Live)?;
             #[cfg(feature = "std")]
             let armed = hook.as_mut().map(crate::extinput::arm);
+            // The file wins over the start values of `-iif`.
+            #[cfg(feature = "std")]
+            crate::extinput::apply_event(e, sim_data, start);
             Ok(DriveState::Running {
                 #[cfg(feature = "std")]
                 _armed: armed,

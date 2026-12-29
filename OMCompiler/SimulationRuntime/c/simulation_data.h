@@ -274,6 +274,14 @@ typedef struct JACOBIAN
                                            corresponding CSC (column oriented) nz positions of J. Size nnz. */
 } JACOBIAN;
 
+/* How a file drives an input. */
+typedef enum EXTERNAL_INPUT_KIND
+{
+  EXTERNAL_INPUT_NONE = 0,  /* no column in the file: the input keeps its start value */
+  EXTERNAL_INPUT_REAL,      /* interpolated between the rows */
+  EXTERNAL_INPUT_DISCRETE   /* Integer, Boolean or enumeration: changed by events */
+} EXTERNAL_INPUT_KIND;
+
 /* EXTERNAL_INPUT
  *
  * extern input for dassl and optimization
@@ -287,6 +295,10 @@ typedef struct EXTERNAL_INPUT
   modelica_integer N;
   modelica_integer n;
   modelica_integer i;
+  OMC_W(int* kind);                   /* the EXTERNAL_INPUT_KIND of each input */
+  OMC_W(modelica_real* eventTimes);   /* times at which a discrete input changes */
+  modelica_integer nEvents;
+  modelica_real nextEventTime;
 } EXTERNAL_INPUT;
 
 /**

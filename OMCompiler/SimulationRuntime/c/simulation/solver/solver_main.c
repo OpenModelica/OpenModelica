@@ -337,7 +337,7 @@ int initializeModel(DATA* data, threadData_t *threadData, const char* init_initM
 
   /* read input vars */
   data->callback->input_function_init(data, threadData);
-  externalInputUpdate(data);
+  externalInputEvent(data);
   data->callback->input_function_updateStartValues(data, threadData);
   data->callback->input_function(data, threadData);
 

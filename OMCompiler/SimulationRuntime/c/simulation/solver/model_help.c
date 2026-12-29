@@ -1283,14 +1283,17 @@ int getNextSampleTimeFMU(DATA *data, double *nextSampleEvent)
 
 /*! \fn updateNextSampleEvent
  *
- *  Sets nextSampleEvent to the earliest of the next sample times and the next
- *  time a relation on time switches. Times that are equal except for rounding
- *  (10*0.001 and 1/100) are one event, at the latest of them.
+ *  Sets nextSampleEvent to the earliest of the next sample times, the next
+ *  time a relation on time switches and the next change of an external input.
+ *  Times that are equal except for rounding (10*0.001 and 1/100) are one event,
+ *  at the latest of them.
  */
 void updateNextSampleEvent(DATA *data, threadData_t *threadData)
 {
   long i;
   double next = DBL_MAX, last, t = DBL_MAX;
+  const EXTERNAL_INPUT *input = &data->simulationInfo->external_input;
+  const double inputEvent = input->active ? input->nextEventTime : DBL_MAX;
 
   for(i=0; i<data->modelData->nSamples; ++i) {
     next = fmin(next, data->simulationInfo->nextSampleTimes[i]);
@@ -1299,18 +1302,22 @@ void updateNextSampleEvent(DATA *data, threadData_t *threadData)
     t = data->callback->function_nextTimeEvent(data, threadData);
     /* As in the Rust driver, a simulation schedules no relation event at or
        after stopTime: `time > stopTime` switches after the run. */
-    if (!data->simulationInfo->useStopTime || t < data->simulationInfo->stopTime) {
-      next = fmin(next, t);
+    if (data->simulationInfo->useStopTime && t >= data->simulationInfo->stopTime) {
+      t = DBL_MAX;
     }
   }
+  next = fmin(next, fmin(t, inputEvent));
   last = next + fmax(SAMPLE_EPS, 4 * DBL_EPSILON * fabs(next));
   for(i=0; i<data->modelData->nSamples; ++i) {
     if (data->simulationInfo->nextSampleTimes[i] <= last) {
       next = fmax(next, data->simulationInfo->nextSampleTimes[i]);
     }
   }
-  if (t <= last && (!data->simulationInfo->useStopTime || t < data->simulationInfo->stopTime)) {
+  if (t <= last) {
     next = fmax(next, t);
+  }
+  if (inputEvent <= last) {
+    next = fmax(next, inputEvent);
   }
   data->simulationInfo->nextSampleEvent = next;
 }
