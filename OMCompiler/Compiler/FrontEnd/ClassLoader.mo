@@ -484,7 +484,7 @@ algorithm
           // check if all are present in the package.order
           differences := List.setDifference(listAppend(subdirs,mofiles), namesToFind);
           po1 := getPackageContentNamesinParts(namesToFind,cp,{});
-          (po1,differences) := List.map3Fold(po1,findClassFile,mp,info,(encrypted,mofiles,found),differences);
+          (po1,differences) := List.map3Fold(po1,findClassFile,mp,info,(encrypted,found),differences);
 
           // issue a warning if not all are present
           differencesStr := stringDelimitList(differences, "\n\t");
@@ -548,32 +548,35 @@ protected function findClassFile
   input output PackageOrder po;
   input String mp;
   input SourceInfo info;
-  input tuple<Boolean, list<String>, UnorderedMap<String, Boolean>> contents;
+  input tuple<Boolean, UnorderedMap<String, Boolean>> contents;
   input output list<String> differences;
 algorithm
   () := match po
     local
       String path,str,str2,ext;
       Boolean encrypted;
-      list<String> mofiles;
+      list<String> matches;
       UnorderedMap<String, Boolean> found;
     case CLASSLOAD(str)
       algorithm
-        (encrypted, mofiles, found) := contents;
+        (encrypted, found) := contents;
         ext := if encrypted then ".moc" else ".mo";
         path := mp + Autoconf.pathDelimiter + str;
         if UnorderedMap.contains(str, found) then
           po := makeFoundClass(str, found);
-        elseif not (System.directoryExists(path) or System.regularFileExists(path + ext)) then
-          try
-            str2 := List.find(mofiles, function Util.stringEqCaseInsensitive(str2=System.tolower(str)));
-          else
+        else
+          // The file system can ignore the case of names, so compare with the listing first.
+          matches := list(name for name guard Util.stringEqCaseInsensitive(name, str) in UnorderedMap.keyList(found));
+          if not listEmpty(matches) then
+            str2 := listHead(matches);
+            Error.addSourceMessage(Error.PACKAGE_ORDER_CASE_SENSITIVE,
+              {str, str + ext, if UnorderedMap.getOrFail(str2, found) then str2 else str2 + ext}, info);
+            differences := List.removeOnTrue(str2, stringEq, differences);
+            po := makeFoundClass(str2, found);
+          elseif not (System.directoryExists(path) or System.regularFileExists(path + ext)) then
             Error.addSourceMessage(Error.PACKAGE_ORDER_FILE_NOT_FOUND,{str},info);
             fail();
-          end try;
-          Error.addSourceMessage(Error.PACKAGE_ORDER_CASE_SENSITIVE, {str, str + ext, str2 + ext}, info);
-          differences := List.removeOnTrue(str2, stringEq, differences);
-          po := makeFoundClass(str2, found);
+          end if;
         end if;
       then ();
     else ();
