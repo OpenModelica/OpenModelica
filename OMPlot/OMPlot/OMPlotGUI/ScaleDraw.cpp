@@ -86,8 +86,11 @@ QwtText ScaleDraw::label(double value) const
     }
   }
 
-  if (mpParentPlot->getParentPlotWindow()->getPrefixUnits() && mPrefixLabel && !mpParentPlot->getPlotCurvesList().isEmpty()
-      && !mpParentPlot->getParentPlotWindow()->isPlotParametric() && !mpParentPlot->getParentPlotWindow()->isPlotArrayParametric()) {
+  PlotWindow *pPlotWindow = mpParentPlot->getParentPlotWindow();
+  const bool timeAxis = pPlotWindow->isPlot() || pPlotWindow->isPlotAll() || pPlotWindow->isPlotInteractive();
+  const QString timeUnit = pPlotWindow->getTimeUnit();
+  if (pPlotWindow->getPrefixUnits() && mPrefixLabel && !mpParentPlot->getPlotCurvesList().isEmpty()
+      && timeAxis && (timeUnit.isEmpty() || Plot::prefixableUnit(timeUnit))) {
     Plot::getUnitPrefixAndExponent(scaleDiv().lowerBound(), scaleDiv().upperBound(), mUnitPrefix, mExponent);
     value = value / qPow(10, mExponent);
   }

@@ -2300,7 +2300,7 @@ void VariablesWidget::plotVariables(const QModelIndex &index, qreal curveThickne
           }
         }
         // update the time values if time unit is different then s
-        if (pPlotWindow->getTimeUnit().compare("s") != 0) {
+        if (!pPlotWindow->isPlotArray() && pPlotWindow->getTimeUnit().compare("s") != 0) {
           OMCInterface::convertUnits_res convertUnit = MainWindow::instance()->getOMCProxy()->convertUnits("s", pPlotWindow->getTimeUnit());
           if (convertUnit.unitsCompatible) {
             requiresUpdate = true;
