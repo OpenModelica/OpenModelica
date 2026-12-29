@@ -204,6 +204,7 @@ saveTotalModel4.mos \
 saveTotalModel5.mos \
 saveTotalModel6.mos \
 saveTotalModel7.mos \
+saveTotalModel8.mos \
 setComponentComment.mos \
 setComponentModifierValue.mos \
 setElementAnnotation.mos \
