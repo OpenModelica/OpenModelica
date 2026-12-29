@@ -709,12 +709,14 @@ protected
   list<Integer> partLst,orderLst;
   BackendDAE.SubClock subClk1,subClk2;
   array<Integer> partitionParents;
+  array<list<Integer>> signalParents;
   array<Boolean> partitionParentsVisited;
   array<Boolean> partitionInterfacesClockVars;
 algorithm
   //build adjacency matrix for subclock partitions and dependency (parent) graph
   partAdjacency := arrayCreate(numPartitions,{});
   partitionParents := arrayCreate(numPartitions,-1);
+  signalParents := arrayCreate(numPartitions,{});
   partitionInterfacesClockVars := arrayCreate(numPartitions,false);
   for subPartEq in subPartitionInterfaceEqs loop
     //part1,subClk1 is the output of the sub partition interface function calls, this is used for ordering
@@ -729,6 +731,9 @@ algorithm
       partitionParents[part2] := -1;
     end if;
     partitionInterfacesClockVars[part1] := not (clockedVarsMask[var1] and clockedVarsMask[var2]);
+    if clockedVarsMask[var1] and clockedVarsMask[var2] then
+      arrayUpdate(signalParents, part1, part2::signalParents[part1]);
+    end if;
     //avoid mutually dependent parents that would result in stack overflow later on
     if partitionParents[part2] <> part1 then
       partitionParents[part1] := part2;
@@ -757,8 +762,53 @@ algorithm
       end if;
     end if;
   end while;
-  order := listArray(listReverse(orderLst));
+  order := listArray(sortBySignalFlow(listReverse(orderLst), signalParents, varPartMap, vars));
 end getSubPartitionAdjacency;
+
+protected function sortBySignalFlow
+  "A partition can only be evaluated after all partitions with signals it uses.
+  Keeps the order of the partitions otherwise."
+  input list<Integer> order;
+  input array<list<Integer>> parents;
+  input array<Integer> varPartMap;
+  input BackendDAE.Variables vars;
+  output list<Integer> sorted = {};
+protected
+  array<Integer> state = arrayCreate(arrayLength(parents), 0) "0: new, 1: active, 2: sorted";
+algorithm
+  for part in order loop
+    sorted := sortBySignalFlow1(part, parents, varPartMap, vars, state, sorted);
+  end for;
+  sorted := listReverse(sorted);
+end sortBySignalFlow;
+
+protected function sortBySignalFlow1
+  input Integer part;
+  input array<list<Integer>> parents;
+  input array<Integer> varPartMap;
+  input BackendDAE.Variables vars;
+  input array<Integer> state;
+  input output list<Integer> sorted;
+protected
+  list<String> names = {};
+algorithm
+  if state[part] == 0 then
+    arrayUpdate(state, part, 1);
+    for parent in listReverse(parents[part]) loop
+      sorted := sortBySignalFlow1(parent, parents, varPartMap, vars, state, sorted);
+    end for;
+    arrayUpdate(state, part, 2);
+    sorted := part::sorted;
+  elseif state[part] == 1 then
+    for var in arrayLength(varPartMap):-1:1 loop
+      if varPartMap[var] == part then
+        names := ComponentReferenceBasics.printComponentRefStr(BackendVariable.varCref(BackendVariable.getVarAt(vars, var)))::names;
+      end if;
+    end for;
+    Error.addMessage(Error.SUB_PARTITION_CYCLE, {stringDelimitList(names, ", ")});
+    fail();
+  end if;
+end sortBySignalFlow1;
 
 protected function getSubClockForClkConstructor
 "gets the corresponding subclock between 2 clock constructors
@@ -2044,12 +2094,22 @@ protected function substitutePartitionOpExps
   input BackendDAE.Shared inShared;
   output BackendDAE.EqSystem outSyst = inSyst;
 protected
-  list<BackendDAE.Equation> newEqs = {};
+  list<BackendDAE.Equation> eqs, newEqs = {};
   list<BackendDAE.Var> newVars = {};
   Integer cnt = 1;
 algorithm
   for eq in BackendEquation.equationList(inSyst.orderedEqs) loop
     (eq, (newEqs, newVars, cnt, _)) := BackendEquation.traverseExpsOfEquation(eq, substitutePartitionOpExp, (newEqs, newVars, cnt, inShared));
+    newEqs := eq::newEqs;
+  end for;
+
+  // findBaseClockInterfaces only knows scalar equations of the form y = subSample(u, 2)
+  eqs := listReverse(newEqs);
+  newEqs := {};
+  for eq in eqs loop
+    if not isConversionEquation(eq) then
+      (eq, (newEqs, newVars, cnt)) := BackendEquation.traverseExpsOfEquation(eq, substituteConversions, (newEqs, newVars, cnt));
+    end if;
     newEqs := eq::newEqs;
   end for;
   outSyst.orderedEqs := BackendEquation.listEquation(listReverse(newEqs));
@@ -2093,6 +2153,83 @@ algorithm
     else (inExp, inTpl);
   end match;
 end substitutePartitionOpExp1;
+
+protected function isConversion
+  "true for the sub-clock conversion operators"
+  input DAE.Exp exp;
+  output Boolean b;
+algorithm
+  b := match exp
+    case DAE.CALL(path=Absyn.IDENT("subSample"), expLst=DAE.CREF()::_) then true;
+    case DAE.CALL(path=Absyn.IDENT("superSample"), expLst=DAE.CREF()::_) then true;
+    case DAE.CALL(path=Absyn.IDENT("shiftSample"), expLst=DAE.CREF()::_) then true;
+    case DAE.CALL(path=Absyn.IDENT("backSample"), expLst=DAE.CREF()::_) then true;
+    else false;
+  end match;
+end isConversion;
+
+protected function isConversionEquation
+  input BackendDAE.Equation eq;
+  output Boolean b;
+algorithm
+  b := match eq
+    case BackendDAE.EQUATION(exp=DAE.CREF()) then isConversion(eq.scalar);
+    else false;
+  end match;
+end isConversionEquation;
+
+protected function substituteConversions
+  input DAE.Exp inExp;
+  input tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> inTpl;
+  output DAE.Exp outExp;
+  output tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> outTpl;
+algorithm
+  (outExp, outTpl) := Expression.traverseExpBottomUp(inExp, substituteConversion, inTpl);
+end substituteConversions;
+
+protected function substituteConversion
+  "Replaces subSample(u, 2) by a new variable, for an array or a record by one for each element."
+  input DAE.Exp inExp;
+  input tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> inTpl;
+  output DAE.Exp outExp;
+  output tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> outTpl;
+protected
+  DAE.Exp arg;
+algorithm
+  if isConversion(inExp) then
+    DAE.CALL(expLst=arg::_) := inExp;
+    (arg, _) := Expression.extendArrExp(arg, false);
+    (outExp, outTpl) := Expression.traverseExpBottomUp(arg, function substituteConversionElement(conversion = inExp), inTpl);
+  else
+    outExp := inExp;
+    outTpl := inTpl;
+  end if;
+end substituteConversion;
+
+protected function substituteConversionElement
+  input DAE.Exp inExp;
+  input DAE.Exp conversion;
+  input tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> inTpl;
+  output DAE.Exp outExp;
+  output tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> outTpl;
+algorithm
+  (outExp, outTpl) := match (inExp, conversion)
+    local
+      Absyn.Path path;
+      list<DAE.Exp> args;
+      DAE.CallAttributes attr;
+      list<BackendDAE.Equation> eqs;
+      list<BackendDAE.Var> vars;
+      Integer cnt;
+    case (DAE.CREF(), DAE.CALL(path=path, expLst=_::args, attr=attr))
+      algorithm
+        attr.ty := inExp.ty;
+        (eqs, vars, cnt) := inTpl;
+        (args, eqs, vars, cnt) := substExp({DAE.CALL(path, inExp::args, attr)}, eqs, vars, cnt);
+      then (listHead(args), (eqs, vars, cnt));
+    else (inExp, inTpl);
+  end match;
+end substituteConversionElement;
 
 protected function substClock
   input DAE.ClockKind inClk;

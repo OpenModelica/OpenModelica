@@ -21,6 +21,7 @@ SamplingWithClocks.mos \
 ShiftedSubClocks.mos \
 SolverClockSubSample.mos \
 subSample.mos \
+SubClockExpressions.mos \
 SynchronousFeatures.ControlledMassBasic.mos \
 SynchronousFeatures.SpeedControl.mos \
 SynchronousFeatures.ControlledMass.mos \

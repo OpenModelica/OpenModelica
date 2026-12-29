@@ -122,6 +122,22 @@ translateModel(SynchronousFeatures.ControlledMass); getErrorString();
 // clocked partition(3)
 // ========================================
 //
+// Variables (1)
+// ========================================
+// 1: $var2:VARIABLE(protected = true )  type: Real
+//
+//
+// Equations (1, 1)
+// ========================================
+// 1/1 (1): $var2 = $getPart(uOuter)   [dynamic |0|0|0|0|]
+//
+//
+// no matching
+//
+//
+// clocked partition(4)
+// ========================================
+//
 // Variables (3)
 // ========================================
 // 1: uInner:VARIABLE(start = 0.0 )  type: Real
@@ -139,22 +155,6 @@ translateModel(SynchronousFeatures.ControlledMass); getErrorString();
 // no matching
 //
 //
-// clocked partition(4)
-// ========================================
-//
-// Variables (1)
-// ========================================
-// 1: $var2:VARIABLE(protected = true )  type: Real
-//
-//
-// Equations (1, 1)
-// ========================================
-// 1/1 (1): $var2 = $getPart(uOuter)   [dynamic |0|0|0|0|]
-//
-//
-// no matching
-//
-//
 //
 // Base clocks (1)
 // ========================================
@@ -165,8 +165,8 @@ translateModel(SynchronousFeatures.ControlledMass); getErrorString();
 // ========================================
 // 1: factor(1/2) shift(0/1)  event(false)
 // 2: factor(5/1) shift(2/3)  event(false)
-// 3: factor(1/1) shift(0/1)  event(true)
-// 4: factor(1/1) shift(2/3)  event(false)
+// 3: factor(1/1) shift(2/3)  event(false)
+// 4: factor(1/1) shift(0/1)  event(true)
 //
 // synchronous features post-phase: synchronousFeatures
 //
@@ -251,6 +251,22 @@ translateModel(SynchronousFeatures.ControlledMass); getErrorString();
 // clocked partition(3)
 // ========================================
 //
+// Variables (1)
+// ========================================
+// 1: $var2:VARIABLE(protected = true )  type: Real
+//
+//
+// Equations (1, 1)
+// ========================================
+// 1/1 (1): $var2 = $getPart(uOuter)   [dynamic |0|0|0|0|]
+//
+//
+// no matching
+//
+//
+// clocked partition(4)
+// ========================================
+//
 // Variables (3)
 // ========================================
 // 1: uInner:VARIABLE(start = 0.0 )  type: Real
@@ -268,22 +284,6 @@ translateModel(SynchronousFeatures.ControlledMass); getErrorString();
 // no matching
 //
 //
-// clocked partition(4)
-// ========================================
-//
-// Variables (1)
-// ========================================
-// 1: $var2:VARIABLE(protected = true )  type: Real
-//
-//
-// Equations (1, 1)
-// ========================================
-// 1/1 (1): $var2 = $getPart(uOuter)   [dynamic |0|0|0|0|]
-//
-//
-// no matching
-//
-//
 //
 // Base clocks (1)
 // ========================================
@@ -294,8 +294,8 @@ translateModel(SynchronousFeatures.ControlledMass); getErrorString();
 // ========================================
 // 1: factor(1/2) shift(0/1)  event(false)
 // 2: factor(5/1) shift(2/3)  event(false)
-// 3: factor(1/1) shift(0/1)  event(true)
-// 4: factor(1/1) shift(2/3)  event(false)
+// 3: factor(1/1) shift(2/3)  event(false)
+// 4: factor(1/1) shift(0/1)  event(true)
 //
 // true
 // ""
