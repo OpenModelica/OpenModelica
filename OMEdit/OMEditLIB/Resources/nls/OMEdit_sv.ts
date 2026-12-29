@@ -7313,10 +7313,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
         <translation>Är du säker på att du vill rensa listan över senaste modeller?</translation>
     </message>
     <message>
-        <source>OMSens is not supported on macOS</source>
-        <translation>OMSens stöds inte i macOS</translation>
-    </message>
-    <message>
         <source>Loads the compiled model</source>
         <translation>Laddar in den kompilerade modellen</translation>
     </message>

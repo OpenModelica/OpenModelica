@@ -6844,10 +6844,6 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>OMSens is not supported on macOS</source>
-        <translation>OMSens non è supportato su macOS</translation>
-    </message>
-    <message>
         <source>CRML Testsuite</source>
         <translation>Testsuite CRML</translation>
     </message>
