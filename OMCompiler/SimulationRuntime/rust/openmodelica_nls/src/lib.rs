@@ -365,10 +365,6 @@ pub struct NlsPersistent<'a> {
     /// latest time, which a failed solve at an earlier time tries again from.
     pub latest_time: &'a mut f64,
     pub latest: &'a mut [f64],
-    /// C's `hybrdData->useXScaling`. `solveHybrd` restores `factor` and `mode` on
-    /// exit but not this, so the rung that turns scaling off leaves every later
-    /// solve of the system unscaled.
-    pub use_xscaling: &'a mut bool,
 }
 
 static EVAL_CONTEXT: AtomicU32 = AtomicU32::new(CONTEXT_ALGEBRAIC);
@@ -2254,10 +2250,10 @@ fn hybrd_c(
     eval: &mut dyn FnMut(&[f64], &mut [f64]),
     mut jac: Option<&mut dyn FnMut(&[f64], &mut [f64])>,
     set_continuous: &mut dyn FnMut(bool),
-    use_xscaling: &mut bool,
     residual: &mut [f64],
 ) -> bool {
     use omclog;
+    let mut use_xscaling = true;
     let log_v = omclog::active(omclog::NLS_V);
     // The first lookup reads the equations of `<Model>_init.bin` on the native runtime.
     let names = if log_v { var_names(t.eq_index) } else { &[] };
@@ -2347,7 +2343,7 @@ fn hybrd_c(
             print_vector("scaling factors x vector", &xscale);
             print_vector("Iteration variable values", &xv);
         }
-        if *use_xscaling {
+        if use_xscaling {
             for i in 0..n {
                 xv[i] /= xscale[i];
             }
@@ -2360,7 +2356,7 @@ fn hybrd_c(
         let status = {
             let mut seval = |sx: &[f64], r: &mut [f64]| {
                 for i in 0..n {
-                    unscaled[i] = if *use_xscaling { sx[i] * xscale[i] } else { sx[i] };
+                    unscaled[i] = if use_xscaling { sx[i] * xscale[i] } else { sx[i] };
                 }
                 eval(&unscaled, r);
             };
@@ -2374,7 +2370,7 @@ fn hybrd_c(
                     let mut unscaled_j = vec![0.0f64; n];
                     let mut sjac = |sx: &[f64], fj: &mut [f64]| {
                         for i in 0..n {
-                            unscaled_j[i] = if *use_xscaling { sx[i] * xscale[i] } else { sx[i] };
+                            unscaled_j[i] = if use_xscaling { sx[i] * xscale[i] } else { sx[i] };
                         }
                         jac(&unscaled_j, fj);
                     };
@@ -2387,7 +2383,7 @@ fn hybrd_c(
                 ),
             }
         };
-        if *use_xscaling {
+        if use_xscaling {
             for i in 0..n {
                 xv[i] *= xscale[i];
             }
@@ -2536,7 +2532,7 @@ fn hybrd_c(
             log_rung!("iteration making no progress:\t try old values as scaling factors.");
         } else if retries < 6 {
             restart(&mut xv, &nlsx);
-            *use_xscaling = false;
+            use_xscaling = false;
             retries += 1;
             log_rung!("iteration making no progress:\t try without scaling at all.");
         } else if retries < 7 && discrete_call {
@@ -2547,7 +2543,7 @@ fn hybrd_c(
             log_rung!(" - iteration making no progress:\t try to solve a discontinuous system.");
         } else if retries2 < 1 {
             xv.copy_from_slice(&warm);
-            *use_xscaling = true;
+            use_xscaling = true;
             continuous = true;
             factor = initial_factor;
             retries = 0;
@@ -2585,7 +2581,7 @@ fn hybrd_c(
         } else if retries3 < 1 {
             restart(&mut xv, &nlsx);
             diag = Some(vec![1.0f64; n]);
-            *use_xscaling = true;
+            use_xscaling = true;
             retries = 0;
             retries2 = 0;
             retries3 += 1;
@@ -4482,7 +4478,6 @@ pub fn solve_nls(
     // `resScaling` is C's `homotopyData->resScaling`, which lives in the per-system
     // solver data and survives between calls, starting zeroed (= unscaled).
     let hist = &mut *mem.history;
-    let use_xscaling = &mut *mem.use_xscaling;
     res_scaling.copy_from_slice(mem.res_scaling);
 
     // C's `getInitialGuess`: the extrapolation to `time`, and `nlsxOld` = the newest
@@ -4842,7 +4837,6 @@ pub fn solve_nls(
                                         &mut eval,
                                         has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                                         &mut set_cont,
-                                        use_xscaling,
                                         &mut *mem.residual,
                                     );
                                     if !converged {
@@ -4885,7 +4879,6 @@ pub fn solve_nls(
                             &mut eval,
                             has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                             &mut set_cont,
-                            use_xscaling,
                             &mut *mem.residual,
                         );
                         if !converged {
@@ -4908,7 +4901,6 @@ pub fn solve_nls(
                             &mut eval,
                             has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                             &mut set_cont,
-                            use_xscaling,
                             &mut *mem.residual,
                         );
                     }
@@ -5427,7 +5419,6 @@ mod tests {
             &mut eval,
             None,
             &mut cont,
-            &mut true,
             &mut vec![0.0; n],
         ));
         for i in 0..n {

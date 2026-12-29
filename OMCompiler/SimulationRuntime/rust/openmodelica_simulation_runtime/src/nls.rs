@@ -58,8 +58,6 @@ struct Scratch {
     history: nls::History,
     /// `solveHomotopy`'s residual scaling, which survives between calls.
     res_scaling: Vec<f64>,
-    /// C's `hybrdData->useXScaling`, which `solveHybrd` carries between calls.
-    use_xscaling: bool,
     residual: Vec<f64>,
     csv: Option<NlsCsv>,
 }
@@ -580,7 +578,6 @@ pub fn initialize_nonlinear_systems(data: *mut DATA, thread_data: *mut threadDat
             full_pattern: false,
             history: nls::History::default(),
             res_scaling: vec![0.0; size.max(1)],
-            use_xscaling: true,
             residual: vec![f64::NAN; size.max(1)],
             csv: nls_info.then(|| open_nls_csv(data, sys)).flatten(),
         })) as *mut c_void;
@@ -847,7 +844,6 @@ pub extern "C" fn solve_nonlinear_system(data: *mut DATA, thread_data: *mut thre
             last_solved: &mut sys.lastTimeSolved,
             latest_time: &mut sys.latestTimeSolved,
             latest,
-            use_xscaling: &mut sd.use_xscaling,
         };
         let csv = sd.csv.as_mut().map_or(core::ptr::null_mut(), |c| c as *mut NlsCsv);
         CSV_TARGET.with(|c| c.set((csv, sys.numberOfCall as i64 + 1)));

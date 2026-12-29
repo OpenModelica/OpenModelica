@@ -1026,6 +1026,7 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
   /* reset some solving data */
   hybrdData->factor = initial_factor;
   hybrdData->mode = 1;
+  hybrdData->useXScaling = 1;
 
   /* write statistics */
   nlsData->numberOfFEval += hybrdData->numberOfFunctionEvaluations;
