@@ -6536,8 +6536,13 @@ public
         Dependency.addListFull(inputs, 0, dep_map, rep_set);
         Dependency.addListFull(conditions, 0, dep_map, rep_set);
         Dependency.addListFull(outputs, 0, dep_map, rep_set);
-        // make inputs unsolvable and outputs solvable (maybe check if algorithm can be reversed)
-        Solvability.updateList(inputs, Solvability.IMPLICIT(), sol_map);
+        // continuous inputs can be iterated on, discrete ones are unsolvable, outputs are solvable
+        occ2 := UnorderedSet.fromList(list(BVariable.getVarName(BVariable.getVarPointer(c, sourceInfo())) for c in outputs), ComponentRef.hash, ComponentRef.isEqual);
+        for cref in inputs loop
+          Solvability.update(cref, if BVariable.checkCref(cref, function BVariable.isContinuous(staticAsContinuous = true), sourceInfo())
+            or UnorderedSet.contains(BVariable.getVarName(BVariable.getVarPointer(cref, sourceInfo())), occ2)
+            then Solvability.IMPLICIT() else Solvability.UNSOLVABLE(), sol_map);
+        end for;
         Solvability.updateList(conditions, Solvability.UNSOLVABLE(), sol_map);
         Solvability.updateList(outputs, Solvability.EXPLICIT_LINEAR(NONE(), NONE()), sol_map);
       then UnorderedSet.fromList(List.flatten({inputs, outputs, conditions}), ComponentRef.hash, ComponentRef.isEqual);

@@ -1,0 +1,46 @@
+// name:     whenInitialPre
+// keywords: NewBackend, initialization, when, pre
+// status:   correct
+// teardown_command: rm -rf WhenInitialPre*
+//
+// The equations of a when-clause with initial() determine the discrete
+// variables, not the pre() values.
+
+loadString("
+model WhenInitialPre
+  parameter Integer n = 3;
+  Boolean trigger = sample(0.1, 0.1);
+  Integer index(start = 0, fixed = true), counter(start = 0, fixed = true), iSample(start = 0, fixed = true);
+  discrete Real ySample[n](start = zeros(n), each fixed = true);
+  discrete Real y;
+equation
+  when {initial(), trigger} then
+    index = mod(pre(iSample), n) + 1;
+    ySample = {if i == index then time else pre(ySample[i]) for i in 1:n};
+    counter = if pre(counter) == n then n else pre(counter) + 1;
+    y = sum(ySample)/counter;
+    iSample = pre(iSample) + 1;
+  end when;
+end WhenInitialPre;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(WhenInitialPre); getErrorString();
+{val(iSample, 0), val(index, 0), val(counter, 0)};
+{val(iSample, 0.95), val(index, 0.95), val(counter, 0.95), val(y, 0.95)};
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "WhenInitialPre_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'WhenInitialPre', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 1.0, 1.0}
+// {10.0, 1.0, 3.0, 0.8000000000000002}
+// endResult

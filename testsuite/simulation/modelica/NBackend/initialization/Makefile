@@ -1,6 +1,7 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+whenInitialPre.mos \
 fixedStartParameterAlias.mos \
 partialFixedArray.mos \
 startCycleJacobian.mos \
