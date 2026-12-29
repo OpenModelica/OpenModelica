@@ -2888,18 +2888,6 @@ protected function expandDerExp "
 protected
   Boolean failed = false;
 algorithm
-  () := match exp
-    local
-      DAE.ComponentRef cr;
-      String str;
-    case DAE.CALL(path=Absyn.IDENT(name = "der"), expLst={DAE.CALL(path=Absyn.IDENT(name = "der"), expLst={DAE.CREF(componentRef=cr)})})
-      algorithm
-        str := ComponentReference.crefStr(cr);
-        str := stringAppendList({"The model includes derivatives of order > 1 for: ", str, ". That is not supported. Adding 'Real d", str, " = der(", str, ");' *might* result in a solvable model"});
-        Error.addMessage(Error.INTERNAL_ERROR, {str});
-      then fail();
-    else ();
-  end match;
   (exp,vars) := matchcontinue exp
     local
       DAE.Exp e1, e2;
@@ -2940,6 +2928,10 @@ algorithm
         Mutable.update(inShared, shared);
         (e2, _) := ExpressionSimplify.simplify(e2);
         (_, vars) := Expression.traverseExpBottomUp(e2, derCrefsExp, vars);
+        (_, failed) := Expression.traverseExpBottomUp(e2, isHigherOrderDer, false);
+        if failed then
+          Error.addMessage(Error.HIGHER_ORDER_DERIVATIVE, {ExpressionBasics.printExpStr(exp)});
+        end if;
       then (e2, vars);
     else (exp,vars);
   end matchcontinue;
@@ -2950,6 +2942,16 @@ algorithm
     fail();
   end if;
 end expandDerExp;
+
+protected function isHigherOrderDer "Helper for expandDerExp, finds der(x, n) with n > 1."
+  input output DAE.Exp exp;
+  input output Boolean found;
+algorithm
+  found := match exp
+    case DAE.CALL(path=Absyn.IDENT(name = "der"), expLst={_, _}) then true;
+    else found;
+  end match;
+end isHigherOrderDer;
 
 protected function derCrefsExp "helper for statesExp"
   input DAE.Exp inExp;
