@@ -1398,6 +1398,11 @@ String nightlyDescribe() {
   return env.OM_DESCRIBE ?: sh(script: 'git describe --match "v*.*" --always', returnStdout: true).trim()
 }
 
+// X.Y of the version in development: 2.0 for v2.0.0-dev-576-gdc3e0d5478.
+String nightlyMajorMinor() {
+  return nightlyDescribe().replaceFirst(/^v([0-9]+\.[0-9]+)\..*/, '$1')
+}
+
 // The files of a zip of the nightly, e.g. of prefix OpenModelica-CLI and
 // platform x86_64-linux: the zip, named after the version, so that a client
 // never reads the manifest of one build and the zip of another; the usual name
@@ -1711,7 +1716,7 @@ void buildRustNightlyUsersGuide() {
   // maintenance branches publish theirs from the main pipeline.
   if (env.BRANCH_NAME == 'master') {
     sh "cp build_usersguide/build/epub/OpenModelicaUsersGuide.epub OpenModelicaUsersGuide-${nightlyTag()}.epub"
-    publishUsersGuide(nightlyTag())
+    publishUsersGuide(nightlyTag(), nightlyMajorMinor())
   } else if (isPR()) {
     uploadRustNightly(html)
     uploadRustNightly(pdf)
@@ -2493,10 +2498,15 @@ void uploadDoc() {
 }
 
 // OpenModelicaUsersGuide-<name>.{html.tar.xz,pdf,epub} in the workspace, and the
-// HTML unpacked into <name>/.
-void publishUsersGuide(String name) {
+// HTML unpacked into <name>/. The guide that OMEdit X.Y opens is a link to latest
+// until maintenance/vX.Y publishes it.
+void publishUsersGuide(String name, String link = '') {
+  String root = '/var/www/openmodelica.org-documentation/OpenModelicaUsersGuide'
   sh "rm -rf ${name} OpenModelicaUsersGuide && tar xJf OpenModelicaUsersGuide-${name}.html.tar.xz && mv OpenModelicaUsersGuide ${name}"
-  sshPublisher(publishers: [sshPublisherDesc(configName: 'OpenModelicaUsersGuide', transfers: [sshTransfer(sourceFiles: "OpenModelicaUsersGuide-${name}*,${name}/**")])])
+  sshPublisher(publishers: [sshPublisherDesc(configName: 'OpenModelicaUsersGuide', transfers: [
+    sshTransfer(execCommand: "test ! -L ${root}/${name} || rm ${root}/${name}"),
+    sshTransfer(sourceFiles: "OpenModelicaUsersGuide-${name}*,${name}/**",
+                execCommand: link ? "test -e ${root}/${link} || ln -s ${name} ${root}/${link}" : '')])])
 }
 
 return this
