@@ -1194,7 +1194,7 @@ algorithm
     if BackendDAEUtil.nonEmptySystem(syst) then
       eqs := syst::eqs;
     else
-      filtered_initial_eqs := list(eqn for eqn guard(BackendEquation.hasAnyUnknown(eqn, inInitVars)) in BackendEquation.equationList(syst.orderedEqs));
+      filtered_initial_eqs := list(eqn for eqn guard(BackendEquation.hasAnyUnknown(eqn, inInitVars) or isEquationOfParameters(eqn, inInitDAE.shared.globalKnownVars)) in BackendEquation.equationList(syst.orderedEqs));
       DoubleEnded.push_list_back(removedEqns, filtered_initial_eqs);
       DoubleEnded.push_list_back(removedEqns, BackendEquation.equationList(syst.removedEqs));
     end if;
@@ -1206,6 +1206,22 @@ algorithm
   outRemovedEqns := DoubleEnded.toListAndClear(removedEqns);
   outDumpVars := DoubleEnded.toListAndClear(dumpVars);
 end analyzeInitialSystem;
+
+protected function isEquationOfParameters
+  "Whether an initial equation only has known variables. It has to be checked at run time."
+  input BackendDAE.Equation eqn;
+  input BackendDAE.Variables knownVars;
+  output Boolean b;
+protected
+  list<DAE.ComponentRef> crefs;
+algorithm
+  if BackendEquation.isInitialEquation(eqn) then
+    crefs := BackendEquation.equationCrefs(eqn);
+    b := not listEmpty(crefs) and List.all(crefs, function BackendVariable.containsCref(inVariables = knownVars));
+  else
+    b := false;
+  end if;
+end isEquationOfParameters;
 
 protected partial function constraintHandlerFunc
   input BackendDAE.EqSystem inEqSystem                              "initial system to be balanced";
