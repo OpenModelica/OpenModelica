@@ -347,6 +347,7 @@ ConnectInvalidForm1.mo \
 ConnectInvalidType1.mo \
 ConnectInvalidType2.mo \
 ConnectInvalidType3.mo \
+ConnectInvalidType4.mo \
 ConnectNonConnector1.mo \
 ConnectNonConnector2.mo \
 ConnectNonConnector3.mo \
