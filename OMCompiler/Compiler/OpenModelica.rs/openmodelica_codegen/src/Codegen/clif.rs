@@ -324,6 +324,8 @@ pub(crate) struct NativeModule {
     /// `Op::CStatic` data by number.
     statics: HashMap<u32, DataId>,
     symbols: HashMap<String, DataId>,
+    /// The stub of [`Self::cold_stub`] for each function.
+    stubs: HashMap<FuncId, Option<FuncId>>,
 }
 
 struct Frame {
@@ -401,6 +403,7 @@ impl NativeModule {
             arrays: HashMap::default(),
             statics: HashMap::default(),
             symbols: HashMap::default(),
+            stubs: HashMap::default(),
         })
     }
 
@@ -434,6 +437,9 @@ impl NativeModule {
         for (f, (func, bodies)) in functions.iter().zip(built) {
             self.module.clear_context(&mut self.ctx);
             self.ctx.func = func;
+            if self.optimizer.is_some() {
+                self.cold_calls()?;
+            }
             let id = self
                 .module
                 .declare_function(f.name, Linkage::Export, &self.ctx.func.signature)
@@ -449,6 +455,96 @@ impl NativeModule {
                 .map_err(|_| "Codegen: Cranelift failed to compile a function")?;
         }
         Ok(())
+    }
+
+    /// Let the calls that only unlikely blocks make go to stubs that save all
+    /// registers. Cranelift saves the registers that a value needs to survive a
+    /// call on each entry of the function, not on the way to the call.
+    fn cold_calls(&mut self) -> Result<()> {
+        let func = &self.ctx.func;
+        let mut hot: SecondaryMap<Block, bool> = SecondaryMap::new();
+        let mut todo: Vec<Block> = func.layout.entry_block().into_iter().collect();
+        while let Some(block) = todo.pop() {
+            if !hot[block] && !func.layout.is_cold(block) {
+                hot[block] = true;
+                todo.extend(func.block_successors(block));
+            }
+        }
+        let calls: Vec<(Inst, FuncId)> = (func.layout.blocks().filter(|b| !hot[*b]))
+            .flat_map(|b| func.layout.block_insts(b))
+            .filter_map(|inst| match func.dfg.insts[inst] {
+                ir::InstructionData::Call { func_ref, .. } => match func.dfg.ext_funcs[func_ref].name {
+                    ir::ExternalName::User(name) => {
+                        Some((inst, FuncId::from_u32(func.params.user_named_funcs()[name].index)))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        let mut frefs: HashMap<FuncId, ir::FuncRef> = HashMap::default();
+        let mut slot = None;
+        for (inst, callee) in calls {
+            let Some(stub) = self.cold_stub(callee)? else { continue };
+            let func = &mut self.ctx.func;
+            let fref = *(frefs.entry(stub)).or_insert_with(|| self.module.declare_func_in_func(stub, func));
+            let mut args = func.dfg.inst_args(inst).to_vec();
+            let result = func.dfg.inst_results(inst).first().map(|v| func.dfg.value_type(*v));
+            let Some(t) = result else {
+                func.replace(inst).call(fref, &args);
+                continue;
+            };
+            let slot = *slot.get_or_insert_with(|| {
+                func.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, 8, 3))
+            });
+            let mut pos = FuncCursor::new(func).at_inst(inst);
+            let addr = pos.ins().stack_addr(types::I64, slot, 0);
+            args.push(addr);
+            pos.ins().call(fref, &args);
+            func.replace(inst).load(t, ir::MemFlagsData::trusted(), addr, 0);
+        }
+        Ok(())
+    }
+
+    /// A function that calls `callee` and changes no register: it writes the
+    /// result to the address in its last parameter.
+    fn cold_stub(&mut self, callee: FuncId) -> Result<Option<FuncId>> {
+        const FAILED: &str = "Codegen: cannot define a stub";
+        if let Some(stub) = self.stubs.get(&callee) {
+            return Ok(*stub);
+        }
+        let decl = self.module.declarations().get_function_decl(callee);
+        let normal = |p: &AbiParam| p.purpose == ir::ArgumentPurpose::Normal;
+        let mut sig = decl.signature.clone();
+        if !sig.params.iter().all(normal) || !sig.returns.iter().all(normal) || sig.returns.len() > 1 {
+            self.stubs.insert(callee, None);
+            return Ok(None);
+        }
+        let name = format!("{}.cold", decl.linkage_name(callee));
+        sig.call_conv = cranelift_codegen::isa::CallConv::PreserveAll;
+        let result = sig.returns.pop();
+        sig.params.extend(result.map(|_| AbiParam::new(types::I64)));
+        let stub = (self.module.declare_function(&name, Linkage::Local, &sig)).map_err(|_| FAILED)?;
+        let mut ctx = self.module.make_context();
+        ctx.func.signature = sig;
+        let callee_ref = self.module.declare_func_in_func(callee, &mut ctx.func);
+        let mut b = FunctionBuilder::new(&mut ctx.func, &mut self.fctx);
+        let entry = b.create_block();
+        b.append_block_params_for_function_params(entry);
+        b.switch_to_block(entry);
+        let mut args = b.block_params(entry).to_vec();
+        let dest = result.and_then(|_| args.pop());
+        let call = b.ins().call(callee_ref, &args);
+        if let Some(dest) = dest {
+            let v = b.inst_results(call)[0];
+            b.ins().store(ir::MemFlagsData::trusted(), v, dest, 0);
+        }
+        b.ins().return_(&[]);
+        b.seal_all_blocks();
+        b.finalize(self.module.target_config());
+        (self.module.define_function(stub, &mut ctx)).map_err(|_| FAILED)?;
+        self.stubs.insert(callee, Some(stub));
+        Ok(Some(stub))
     }
 
     /// Define the exported data `name`: `size` bytes, zero but for `fields` at
@@ -1982,5 +2078,42 @@ mod tests {
         let inverse = vec![I::F64Const(1.0.into()), I::LocalGet(0), I::F64Div, I::End];
         let ops = opcodes(inverse, VTy::F64);
         assert!(ops.contains("vconst extractlane fdiv"), "{ops}");
+    }
+
+    #[test]
+    fn an_unlikely_call_needs_no_registers() {
+        let g = std::sync::Arc::new(CFn::runtime("g", &[VTy::F64], Some(VTy::F64)));
+        let call = [I::LocalGet(0).into(), Op::CCall(g), I::LocalSet(0).into()];
+        let calls_conv = |start: &[I<'static>], end: &[I<'static>]| {
+            let wasm = |ops: &[I<'static>]| ops.iter().cloned().map(Op::Wasm).collect::<Vec<_>>();
+            let ops = [wasm(start), call.to_vec(), wasm(end)].concat();
+            let mut module = NativeModule::new("m").unwrap();
+            module
+                .define(&[Def {
+                    name: "f",
+                    params: &[VTy::F64, VTy::I32],
+                    result: Some(VTy::F64),
+                    locals: &[],
+                    ops: &ops,
+                    agg: None,
+                }])
+                .unwrap();
+            let func = &module.ctx.func;
+            cranelift_codegen::verify_function(func, module.module.isa()).unwrap();
+            (func.layout.blocks())
+                .flat_map(|b| func.layout.block_insts(b))
+                .filter_map(|i| func.dfg.call_signature(i))
+                .map(|s| func.dfg.signatures[s].call_conv.to_string())
+                .collect::<Vec<_>>()
+        };
+        let end = [I::End, I::LocalGet(0), I::End];
+        let test = [I::LocalGet(1), I::Nop, I::If(we::BlockType::Empty)];
+        assert_eq!(calls_conv(&test, &end), ["preserve_all"]);
+        assert_ne!(
+            calls_conv(&test[..1], &[I::Drop, I::LocalGet(0), I::End]),
+            ["preserve_all"]
+        );
+        let likely = [I::LocalGet(1), I::If(we::BlockType::Empty)];
+        assert_ne!(calls_conv(&likely, &end), ["preserve_all"]);
     }
 }

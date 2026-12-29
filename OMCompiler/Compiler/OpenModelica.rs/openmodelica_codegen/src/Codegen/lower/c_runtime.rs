@@ -1482,7 +1482,7 @@ pub(super) fn emit_function_assert(
     let c = compile_exp(ctx, cond)?;
     coerce(ctx, c, WTy::I32);
     ctx.emit(I::I32Eqz);
-    ctx.emit(I::If(we::BlockType::Empty));
+    emit_unlikely_if(ctx, we::BlockType::Empty);
     let message = emit_string(ctx, msg)?;
     let (name, inputs) = ctx.assert_fn.clone().unwrap_or_default();
     let message_only = inputs.is_empty() && matches!(&**cond, DAE::Exp::BCONST { bool: false });
