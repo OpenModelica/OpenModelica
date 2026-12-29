@@ -249,6 +249,7 @@ private:
   void updateSaveButton(bool shift);
 protected:
   bool eventFilter(QObject *pObject, QEvent *pEvent) override;
+  void keyPressEvent(QKeyEvent *pEvent) override;
 private:
   bool alignYAxisZero();
   void updateStack(bool stack);

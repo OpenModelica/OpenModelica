@@ -160,6 +160,10 @@ set(OMEDIT_TEST_PLOTANNOTATION_SOURCES PlotAnnotation/PlotAnnotationTest.cpp
                                        PlotAnnotation/PlotAnnotationTest.h)
 add_omedit_test(PlotAnnotation "${OMEDIT_TEST_PLOTANNOTATION_SOURCES}")
 
+set(OMEDIT_TEST_PLOTWINDOW_SOURCES PlotWindow/PlotWindowTest.cpp
+                                   PlotWindow/PlotWindowTest.h)
+add_omedit_test(PlotWindow "${OMEDIT_TEST_PLOTWINDOW_SOURCES}")
+
 set(OMEDIT_TEST_RECENTMODELS_SOURCES RecentModels/RecentModelsTest.cpp
                                      RecentModels/RecentModelsTest.h)
 add_omedit_test(RecentModels "${OMEDIT_TEST_RECENTMODELS_SOURCES}")
