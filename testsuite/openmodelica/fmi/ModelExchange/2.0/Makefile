@@ -8,6 +8,7 @@ EnumerationTest.mos \
 ExportFMUCLI.mos \
 FmuCompletedStep.mos \
 FmuDefaultExperiment.mos \
+FmuDomainError.mos \
 FmuContainerDigestMismatch.mos \
 FmuContainerReferenceInvalid.mos \
 FmuFileNamePrefixDash.mos \
