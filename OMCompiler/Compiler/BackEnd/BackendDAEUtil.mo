@@ -6355,6 +6355,7 @@ algorithm
       Boolean b,b1;
       Absyn.Path path;
       list<DAE.Exp> expLst;
+      DAE.CallAttributes attr;
       Option<AvlTreePathFunction.Tree> funcs;
       tuple<BackendVarTransform.VariableReplacements,BackendDAE.Variables,Option<AvlTreePathFunction.Tree>,Boolean> tpl;
     case (e as DAE.CREF(),(repl,_,_,_))
@@ -6380,6 +6381,17 @@ algorithm
 
     case (e as DAE.CALL(path = Absyn.IDENT(name = "previous")),_)
       then (e,false,inTpl);
+
+    // the value is the value of the argument
+    case (DAE.CALL(path = path as Absyn.IDENT(name = "noEvent"), expLst = {e}, attr = attr), _)
+      algorithm
+        (e, tpl) := Expression.traverseExpTopDown(e, getEqnsysRhsExp1, inTpl);
+      then (DAE.CALL(path, {e}, attr), false, tpl);
+
+    case (DAE.CALL(path = path as Absyn.IDENT(name = "smooth"), expLst = {e1, e}, attr = attr), _)
+      algorithm
+        (e, tpl) := Expression.traverseExpTopDown(e, getEqnsysRhsExp1, inTpl);
+      then (DAE.CALL(path, {e1, e}, attr), false, tpl);
 
     case (e as DAE.CALL(path = Absyn.IDENT(name = "semiLinear"), expLst={cond,t,f}),_)
        algorithm
