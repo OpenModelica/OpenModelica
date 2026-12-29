@@ -5656,7 +5656,7 @@ algorithm
   aliases := Dangerous.listReverseInPlace(aliases);
 end extractExtObjInfo2;
 
-protected function createAlgorithmAndEquationAsserts
+public function createAlgorithmAndEquationAsserts
   input BackendDAE.EqSystem syst;
   input BackendDAE.Shared shared;
   input tuple<Integer, list<SimCode.SimEqSystem>> acc;

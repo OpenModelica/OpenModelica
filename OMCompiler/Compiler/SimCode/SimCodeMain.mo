@@ -2214,6 +2214,7 @@ protected
   list<SimCode.SimEqSystem> minValueEquations = {};          // --> updateBoundMinValues
   list<SimCode.SimEqSystem> nominalValueEquations = {};      // --> updateBoundNominalValues
   list<SimCode.SimEqSystem> parameterEquations = {};         // --> updateBoundParameters
+  list<SimCode.SimEqSystem> algorithmAndEquationAsserts;
   list<SimCode.SimEqSystem> jacobianEquations = {};
 
   Boolean isFMU = false, translateOnly = false;
@@ -2307,6 +2308,9 @@ algorithm
 
     (uniqueEqIndex, parameterEquations, _) := SimCodeUtil.createParameterEquations(uniqueEqIndex, parameterEquations, inBackendDAE.shared.globalKnownVars);
     if debug then ExecStat.execStat("simCode: createParameterEquations"); end if;
+
+    (uniqueEqIndex, algorithmAndEquationAsserts) := BackendDAEUtil.foldEqSystem(emptyBDAE, SimCodeUtil.createAlgorithmAndEquationAsserts, (uniqueEqIndex, {}));
+    if debug then ExecStat.execStat("simCode: createAlgorithmAndEquationAsserts"); end if;
 
     discreteModelVars := BackendDAEUtil.foldEqSystem(inBackendDAE, SimCodeUtil.extractDiscreteModelVars, {});
 
@@ -2484,7 +2488,7 @@ algorithm
       maxValueEquations           = maxValueEquations,
       parameterEquations          = parameterEquations,
       removedEquations            = {},
-      algorithmAndEquationAsserts = {},
+      algorithmAndEquationAsserts = algorithmAndEquationAsserts,
       equationsForZeroCrossings   = {},
       jacobianEquations           = jacobianEquations,
       stateSets                   = {},
