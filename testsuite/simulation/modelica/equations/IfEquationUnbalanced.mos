@@ -9,6 +9,7 @@
 loadFile("IfEquationUnbalanced.mo"); getErrorString();
 simulate(IfEquationUnbalanced); getErrorString();
 simulate(IfEquationUnbalancedMissingElse); getErrorString();
+simulate(IfEquationUnbalancedElseif); getErrorString();
 
 // Result:
 // true
@@ -53,5 +54,18 @@ simulate(IfEquationUnbalancedMissingElse); getErrorString();
 //   y = 2.0
 //   x = 1.0
 // end if, which needs to solve for y,
+// "
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-06, method = 'auto', fileNamePrefix = 'IfEquationUnbalancedElseif', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Failed to build model: IfEquationUnbalancedElseif"
+// end SimulationResult;
+// "[simulation/modelica/equations/IfEquationUnbalanced.mo:28:3-36:9:writable] Error: If-equation with conditions that are not parameter expressions must have the same number of equations in each branch, equation count is {2,1,2} for each respective branch:
+// 1 : y = 2.0 * x
+// 2 : x = time
+// 1 : y = 2.0
+// 1 : x = 3.0 * time
+// 2 : y = 2.0 * time
+// Error: pre-optimization module simplifyIfEquations (simulation) failed.
 // "
 // endResult
