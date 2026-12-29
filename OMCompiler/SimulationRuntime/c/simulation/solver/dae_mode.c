@@ -78,6 +78,22 @@ int evaluateDAEResiduals_wrapperZeroCrossingsEquations(DATA* data, threadData_t*
   return retVal;
 }
 
+/*! \fn void evaluateDAEAlgebraicsHoldAsserts
+ *
+ *  Evaluates the algebraic stage inside a solver step. simulationUpdate checks
+ *  the asserts after the step, so a violated assert raises no error here.
+ */
+void evaluateDAEAlgebraicsHoldAsserts(DATA* data, threadData_t* threadData)
+{
+  SIMULATION_INFO *info = data->simulationInfo;
+  const modelica_boolean noThrowAsserts = info->noThrowAsserts, needToReThrow = info->needToReThrow;
+
+  info->noThrowAsserts = 1;
+  info->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_ALGEBRAIC);
+  info->noThrowAsserts = noThrowAsserts;
+  info->needToReThrow = needToReThrow;
+}
+
 /*! \fn void getAlgebraicDAEVarNominals
  *
  *  collects DAE mode algebraic nominal values from modelData

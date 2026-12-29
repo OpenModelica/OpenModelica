@@ -4271,7 +4271,7 @@ pub fn commit_spatial(e: &mut dyn SimEngine, sim_data: u32) -> Result<()> {
 
 fn store_spatial(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Result<()> {
     if layout.compiled_dae_mode {
-        e.call2(MODEL_FN_DAE, sim_data, eval_stage::ALGEBRAIC)?;
+        eval_dae_algebraics_holding_asserts(e, sim_data)?;
     } else {
         eval_ode(e, sim_data, layout)?;
     }
@@ -7239,6 +7239,11 @@ fn probe_holding_asserts(e: &mut dyn SimEngine, probe: impl FnOnce(&mut dyn SimE
     probed
 }
 
+/// The algebraic stage inside a solver step. The asserts are checked after the step.
+fn eval_dae_algebraics_holding_asserts(e: &mut dyn SimEngine, sim_data: u32) -> Result<()> {
+    probe_holding_asserts(e, |e| e.call2(MODEL_FN_DAE, sim_data, eval_stage::ALGEBRAIC))
+}
+
 /// DASKR root (constraint) function: fills `rval[i]` with `g_i(t, y)`, the value
 /// whose sign change is a state event. Writes the candidate `t`/`y` into SimData,
 /// evaluates the continuous equations (`functionODE`) so any algebraics a
@@ -9442,7 +9447,7 @@ impl IdaState {
             // Other delays need the values before the event, too.
             self.setup.dae_store(e, sim_data, y, yp)?;
             write_time(e, sim_data, tout)?;
-            let evaluated = e.call2(MODEL_FN_DAE, sim_data, eval_stage::ALGEBRAIC);
+            let evaluated = eval_dae_algebraics_holding_asserts(e, sim_data);
             write_time(e, sim_data, end)?;
             if evaluated.is_ok() {
                 e.call1_if_present("functionStoreDelayed", sim_data)?;
