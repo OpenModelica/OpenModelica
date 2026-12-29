@@ -4,6 +4,7 @@ TESTFILES = \
 fixedStartParameterAlias.mos \
 partialFixedArray.mos \
 startCycleJacobian.mos \
+recordParameterAlias.mos \
 impureParameterBinding.mos \
 functionParameterBinding.mos \
 attributeInitParameter.mos \
