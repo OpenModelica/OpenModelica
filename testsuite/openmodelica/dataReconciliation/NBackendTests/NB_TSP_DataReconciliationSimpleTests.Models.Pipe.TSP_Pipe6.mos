@@ -1538,7 +1538,7 @@ getErrorString();
 // [ThermoSysPro 4.2.0/Properties/C3H3F5/C3H3F5_Ph.mo:28:3-28:10:writable] Warning: Variable $fDER_C3 of the generated function $fDER0.ThermoSysPro.Properties.C3H3F5.C3H3F5_Ph will be initialized to 0.0 because it could not be proven that it is always assigned before it is used.
 // Error: Internal error NBResolveSingularities.balanceInitialization failed because following non-fixable variables could not be solved:
 // 	[DDER] (1) Real $DER.volumeB1.pro.T (StateSelect = avoid)
-// 	[DER-] (1) input Real $DER.volumeB1.P
+// 	[DER-] (1) Real $DER.volumeB1.P
 //
 // Use -d=initialization for more debug output.
 // Use -d=bltdump for more verbose debug output.

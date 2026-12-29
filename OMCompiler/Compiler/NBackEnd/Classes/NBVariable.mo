@@ -1339,14 +1339,17 @@ function isJacobianResultVar
         PointerWeak<Variable> dummy_ptr =
           PointerWeak.downgrade(Pointer.createImmutable(DUMMY_VARIABLE));
         Variable var;
+        Attributes attributes;
       case InstNode.VAR_NODE()
         algorithm
           state := getVarPointer(state_cref, sourceInfo());
+          attributes := Variable.attributes(Pointer.access(state));
+          attributes.direction := Prefixes.Direction.NONE;
           // append the $DER to the name
           derNode := InstNode.VAR_NODE(DERIVATIVE_STR, dummy_ptr);
           der_cref := ComponentRef.append(state_cref, ComponentRef.fromNode(derNode, ComponentRef.scalarType(state_cref)));
           // make the actual derivative variable and make cref and the variable cyclic
-          var := fromCref(ComponentRef.stripSubscriptsAll(der_cref), Variable.attributes(Pointer.access(state)));
+          var := fromCref(ComponentRef.stripSubscriptsAll(der_cref), attributes);
           var.visibility := Variable.visibility(Pointer.access(state));
           var.backendinfo := BackendInfo.setVarKind(var.backendinfo, VariableKind.STATE_DER(PointerWeak.downgrade(state), NONE()));
           (var_ptr, der_cref) := makeVarPtr(var, der_cref);

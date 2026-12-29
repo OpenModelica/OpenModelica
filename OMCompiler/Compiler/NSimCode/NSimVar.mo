@@ -1215,7 +1215,9 @@ public
                           intAlgVars, intAlgVars2, intAlgVars3,
                           boolAlgVars, boolAlgVars2, boolAlgVars3,
                           stringAlgVars, stringAlgVars2, stringAlgVars3,
-                          enumAlgVars, enumAlgVars2, enumAlgVars3}),
+                          enumAlgVars, enumAlgVars2, enumAlgVars3,
+                          nonTrivialAlias, intNonTrivialAlias, boolNonTrivialAlias, stringNonTrivialAlias, enumNonTrivialAlias,
+                          aliasVars, intAliasVars, boolAliasVars, stringAliasVars, enumAliasVars}),
             SimVar.isOutputSimVar);
         then ();
         case BVariable.VAR_DATA_JAC() then ();
