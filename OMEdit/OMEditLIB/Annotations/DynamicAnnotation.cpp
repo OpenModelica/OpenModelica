@@ -242,6 +242,40 @@ FlatModelica::Expression DynamicAnnotation::evaluate_wrap_helper(FlatModelica::E
 }
 
 /*!
+ * \brief readArrayVariable
+ * Reads the elements of a vector or a matrix, which are separate variables in the result file.
+ * \param name
+ * \param time
+ * \return the array, or a null expression if there is no such array.
+ */
+static FlatModelica::Expression readArrayVariable(const QString &name, double time)
+{
+  auto readElements = [&](const QString &subscripts) {
+    std::vector<FlatModelica::Expression> elements;
+    while (true) {
+      const QString element = QString("%1[%2%3]").arg(name, subscripts).arg(elements.size() + 1);
+      const QPair<double, bool> value = MainWindow::instance()->getVariablesWidget()->readVariableValue(element, time, false);
+      if (!value.second) {
+        return elements;
+      }
+      elements.emplace_back(value.first);
+    }
+  };
+
+  std::vector<FlatModelica::Expression> elements = readElements("");
+  if (elements.empty()) {
+    for (int row = 1; ; ++row) {
+      std::vector<FlatModelica::Expression> columns = readElements(QString("%1,").arg(row));
+      if (columns.empty()) {
+        break;
+      }
+      elements.emplace_back(std::move(columns));
+    }
+  }
+  return elements.empty() ? FlatModelica::Expression() : FlatModelica::Expression(std::move(elements));
+}
+
+/*!
  * \brief DynamicAnnotation::evaluate_helper
  * Helper function for DynamicAnnotation::evaluate_wrap_helper
  * \param pExpression
@@ -260,6 +294,10 @@ FlatModelica::Expression DynamicAnnotation::evaluate_helper(FlatModelica::Expres
         QPair<double, bool> value = MainWindow::instance()->getVariablesWidget()->readVariableValue(vname, time, false);
         if (value.second) {
           return FlatModelica::Expression(value.first);
+        }
+        const FlatModelica::Expression array = readArrayVariable(vname, time);
+        if (!array.isNull()) {
+          return array;
         }
         ModelInstance::Name variableName(vname);
         const ModelInstance::Model *pCurrentModel = pModel;
