@@ -406,39 +406,16 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (9)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_34[5]
 //   (10)[SEED] (1) Real $SEED_INI_NLS_JAC_1.plant.TIP
 //
-// TmpVars (size = 31)
-// *********************
-//   (0)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[1]
-//   (1)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[2]
-//   (2)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[3]
-//   (3)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[4]
-//   (4)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[5]
-//   (5)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[6]
-//   (6)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[1]
-//   (7)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[2]
-//   (8)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[3]
-//   (9)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[4]
-//   (10)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[5]
-//   (11)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[6]
-//   (12)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[1]
-//   (13)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[2]
-//   (14)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[3]
-//   (15)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[4]
-//   (16)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[5]
-//   (17)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[6]
+// TmpVars (size = 8)
+// ********************
+//   (0)[JTMP] (6) Real[6] $pDER_INI_NLS_JAC_1.plant.Tfg
+//   (6)[JTMP] (6) Real[6] $pDER_INI_NLS_JAC_1.plant.T
+//   (12)[JTMP] (6) Real[6] $pDER_INI_NLS_JAC_1.plant.p
 //   (18)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.TIT
-//   (19)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Q[1]
-//   (20)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Q[2]
-//   (21)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Q[3]
-//   (22)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Q[4]
-//   (23)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Q[5]
+//   (19)[JTMP] (5) Real[5] $pDER_INI_NLS_JAC_1.plant.Q
 //   (24)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.$FUN_1
 //   (25)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.w
-//   (26)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.G[1]
-//   (27)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.G[2]
-//   (28)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.G[3]
-//   (29)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.G[4]
-//   (30)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.G[5]
+//   (26)[JTMP] (5) Real[5] $pDER_INI_NLS_JAC_1.plant.G
 //
 // ResultVars (size = 11)
 // ************************
@@ -495,25 +472,11 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (8)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_42[4]
 //   (9)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_42[5]
 //
-// TmpVars (size = 17)
-// *********************
-//   (0)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[1]
-//   (1)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[2]
-//   (2)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[3]
-//   (3)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[4]
-//   (4)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[5]
-//   (5)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[6]
-//   (6)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[1]
-//   (7)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[2]
-//   (8)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[3]
-//   (9)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[4]
-//   (10)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[5]
-//   (11)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[6]
-//   (12)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Q[1]
-//   (13)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Q[2]
-//   (14)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Q[3]
-//   (15)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Q[4]
-//   (16)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Q[5]
+// TmpVars (size = 3)
+// ********************
+//   (0)[JTMP] (6) Real[6] $pDER_INI_0_LS_JAC_1.plant.Tfg
+//   (6)[JTMP] (6) Real[6] $pDER_INI_0_LS_JAC_1.plant.T
+//   (12)[JTMP] (5) Real[5] $pDER_INI_0_LS_JAC_1.plant.Q
 //
 // ResultVars (size = 10)
 // ************************
@@ -582,26 +545,11 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (26)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.G[4]
 //   (27)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.G[5]
 //
-// TmpVars (size = 18)
-// *********************
-//   (0)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[1]
-//   (1)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[2]
-//   (2)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[3]
-//   (3)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[4]
-//   (4)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[5]
-//   (5)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[6]
-//   (6)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[1]
-//   (7)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[2]
-//   (8)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[3]
-//   (9)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[4]
-//   (10)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[5]
-//   (11)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[6]
-//   (12)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[1]
-//   (13)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[2]
-//   (14)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[3]
-//   (15)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[4]
-//   (16)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[5]
-//   (17)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[6]
+// TmpVars (size = 3)
+// ********************
+//   (0)[JTMP] (6) Real[6] $pDER_ALG_NLS_JAC_1.plant.Tfg
+//   (6)[JTMP] (6) Real[6] $pDER_ALG_NLS_JAC_1.plant.p
+//   (12)[JTMP] (6) Real[6] $pDER_ALG_NLS_JAC_1.plant.T
 //
 // ResultVars (size = 28)
 // ************************
@@ -765,26 +713,11 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   end for;
 //
 //
-// columnVars(18)
+// columnVars(3)
 // ----------------------
-// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_ALG_NLS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_ALG_NLS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_ALG_NLS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_ALG_NLS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_ALG_NLS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_ALG_NLS_JAC_1.plant.p[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.p index:(7) []
-// index:7: $pDER_ALG_NLS_JAC_1.plant.p[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_ALG_NLS_JAC_1.plant.p[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_ALG_NLS_JAC_1.plant.p[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_ALG_NLS_JAC_1.plant.p[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_ALG_NLS_JAC_1.plant.p[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_ALG_NLS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.T index:(13) []
-// index:13: $pDER_ALG_NLS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_ALG_NLS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_ALG_NLS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_ALG_NLS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(17) []
-// index:17: $pDER_ALG_NLS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(18) []
+// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_ALG_NLS_JAC_1.plant.p (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_ALG_NLS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(3) [6]
 //
 // 95: alias of 31
 // 96: alias of 32
@@ -857,26 +790,11 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   end for;
 //
 //
-// columnVars(18)
+// columnVars(3)
 // ----------------------
-// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_ALG_NLS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_ALG_NLS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_ALG_NLS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_ALG_NLS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_ALG_NLS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_ALG_NLS_JAC_1.plant.p[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.p index:(7) []
-// index:7: $pDER_ALG_NLS_JAC_1.plant.p[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_ALG_NLS_JAC_1.plant.p[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_ALG_NLS_JAC_1.plant.p[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_ALG_NLS_JAC_1.plant.p[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_ALG_NLS_JAC_1.plant.p[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_ALG_NLS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.T index:(13) []
-// index:13: $pDER_ALG_NLS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_ALG_NLS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_ALG_NLS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_ALG_NLS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(17) []
-// index:17: $pDER_ALG_NLS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(18) []
+// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_ALG_NLS_JAC_1.plant.p (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_ALG_NLS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(3) [6]
 //
 // 95: alias of 31
 // 96: alias of 32
@@ -940,39 +858,16 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // 	19: $pDER_INI_NLS_JAC_1.$RES_SIM_6=$pDER_INI_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $pDER_INI_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_INI_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 [Real]
 //
-// columnVars(31)
+// columnVars(8)
 // ----------------------
-// index:0: $pDER_INI_NLS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_INI_NLS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_INI_NLS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_INI_NLS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_INI_NLS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_INI_NLS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_INI_NLS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.T index:(7) []
-// index:7: $pDER_INI_NLS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_INI_NLS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_INI_NLS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_INI_NLS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_INI_NLS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_INI_NLS_JAC_1.plant.p[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.p index:(13) []
-// index:13: $pDER_INI_NLS_JAC_1.plant.p[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_INI_NLS_JAC_1.plant.p[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_INI_NLS_JAC_1.plant.p[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_INI_NLS_JAC_1.plant.p[5] (no alias)  initial: 	no arrCref index:(17) []
-// index:17: $pDER_INI_NLS_JAC_1.plant.p[6] (no alias)  initial: 	no arrCref index:(18) []
-// index:18: $pDER_INI_NLS_JAC_1.plant.TIT (no alias)  initial: 	no arrCref index:(19) []
-// index:19: $pDER_INI_NLS_JAC_1.plant.Q[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.Q index:(20) []
-// index:20: $pDER_INI_NLS_JAC_1.plant.Q[2] (no alias)  initial: 	no arrCref index:(21) []
-// index:21: $pDER_INI_NLS_JAC_1.plant.Q[3] (no alias)  initial: 	no arrCref index:(22) []
-// index:22: $pDER_INI_NLS_JAC_1.plant.Q[4] (no alias)  initial: 	no arrCref index:(23) []
-// index:23: $pDER_INI_NLS_JAC_1.plant.Q[5] (no alias)  initial: 	no arrCref index:(24) []
-// index:24: $pDER_INI_NLS_JAC_1.$FUN_1 (no alias)  initial: 	no arrCref index:(25) []
-// index:25: $pDER_INI_NLS_JAC_1.plant.w (no alias)  initial: 	no arrCref index:(26) []
-// index:26: $pDER_INI_NLS_JAC_1.plant.G[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.G index:(27) []
-// index:27: $pDER_INI_NLS_JAC_1.plant.G[2] (no alias)  initial: 	no arrCref index:(28) []
-// index:28: $pDER_INI_NLS_JAC_1.plant.G[3] (no alias)  initial: 	no arrCref index:(29) []
-// index:29: $pDER_INI_NLS_JAC_1.plant.G[4] (no alias)  initial: 	no arrCref index:(30) []
-// index:30: $pDER_INI_NLS_JAC_1.plant.G[5] (no alias)  initial: 	no arrCref index:(31) []
+// index:0: $pDER_INI_NLS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_INI_NLS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_INI_NLS_JAC_1.plant.p (no alias)  initial: 	no arrCref index:(3) [6]
+// index:18: $pDER_INI_NLS_JAC_1.plant.TIT (no alias)  initial: 	no arrCref index:(4) []
+// index:19: $pDER_INI_NLS_JAC_1.plant.Q (no alias)  initial: 	no arrCref index:(5) [5]
+// index:24: $pDER_INI_NLS_JAC_1.$FUN_1 (no alias)  initial: 	no arrCref index:(6) []
+// index:25: $pDER_INI_NLS_JAC_1.plant.w (no alias)  initial: 	no arrCref index:(7) []
+// index:26: $pDER_INI_NLS_JAC_1.plant.G (no alias)  initial: 	no arrCref index:(8) [5]
 //
 // 31:  (SES_RESIZABLE_ASSIGN)  call index: 6
 //
@@ -1030,25 +925,11 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   end for;
 //
 //
-// columnVars(17)
+// columnVars(3)
 // ----------------------
-// index:0: $pDER_INI_0_LS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_INI_0_LS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_INI_0_LS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_INI_0_LS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_INI_0_LS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_INI_0_LS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_INI_0_LS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.T index:(7) []
-// index:7: $pDER_INI_0_LS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_INI_0_LS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_INI_0_LS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_INI_0_LS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_INI_0_LS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_INI_0_LS_JAC_1.plant.Q[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.Q index:(13) []
-// index:13: $pDER_INI_0_LS_JAC_1.plant.Q[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_INI_0_LS_JAC_1.plant.Q[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_INI_0_LS_JAC_1.plant.Q[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_INI_0_LS_JAC_1.plant.Q[5] (no alias)  initial: 	no arrCref index:(17) []
+// index:0: $pDER_INI_0_LS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_INI_0_LS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_INI_0_LS_JAC_1.plant.Q (no alias)  initial: 	no arrCref index:(3) [5]
 // 	simJac:
 //
 //
@@ -1151,39 +1032,16 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // 	19: $pDER_INI_NLS_JAC_1.$RES_SIM_6=$pDER_INI_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $pDER_INI_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_INI_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 [Real]
 //
-// columnVars(31)
+// columnVars(8)
 // ----------------------
-// index:0: $pDER_INI_NLS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_INI_NLS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_INI_NLS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_INI_NLS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_INI_NLS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_INI_NLS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_INI_NLS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.T index:(7) []
-// index:7: $pDER_INI_NLS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_INI_NLS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_INI_NLS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_INI_NLS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_INI_NLS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_INI_NLS_JAC_1.plant.p[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.p index:(13) []
-// index:13: $pDER_INI_NLS_JAC_1.plant.p[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_INI_NLS_JAC_1.plant.p[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_INI_NLS_JAC_1.plant.p[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_INI_NLS_JAC_1.plant.p[5] (no alias)  initial: 	no arrCref index:(17) []
-// index:17: $pDER_INI_NLS_JAC_1.plant.p[6] (no alias)  initial: 	no arrCref index:(18) []
-// index:18: $pDER_INI_NLS_JAC_1.plant.TIT (no alias)  initial: 	no arrCref index:(19) []
-// index:19: $pDER_INI_NLS_JAC_1.plant.Q[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.Q index:(20) []
-// index:20: $pDER_INI_NLS_JAC_1.plant.Q[2] (no alias)  initial: 	no arrCref index:(21) []
-// index:21: $pDER_INI_NLS_JAC_1.plant.Q[3] (no alias)  initial: 	no arrCref index:(22) []
-// index:22: $pDER_INI_NLS_JAC_1.plant.Q[4] (no alias)  initial: 	no arrCref index:(23) []
-// index:23: $pDER_INI_NLS_JAC_1.plant.Q[5] (no alias)  initial: 	no arrCref index:(24) []
-// index:24: $pDER_INI_NLS_JAC_1.$FUN_1 (no alias)  initial: 	no arrCref index:(25) []
-// index:25: $pDER_INI_NLS_JAC_1.plant.w (no alias)  initial: 	no arrCref index:(26) []
-// index:26: $pDER_INI_NLS_JAC_1.plant.G[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.G index:(27) []
-// index:27: $pDER_INI_NLS_JAC_1.plant.G[2] (no alias)  initial: 	no arrCref index:(28) []
-// index:28: $pDER_INI_NLS_JAC_1.plant.G[3] (no alias)  initial: 	no arrCref index:(29) []
-// index:29: $pDER_INI_NLS_JAC_1.plant.G[4] (no alias)  initial: 	no arrCref index:(30) []
-// index:30: $pDER_INI_NLS_JAC_1.plant.G[5] (no alias)  initial: 	no arrCref index:(31) []
+// index:0: $pDER_INI_NLS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_INI_NLS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_INI_NLS_JAC_1.plant.p (no alias)  initial: 	no arrCref index:(3) [6]
+// index:18: $pDER_INI_NLS_JAC_1.plant.TIT (no alias)  initial: 	no arrCref index:(4) []
+// index:19: $pDER_INI_NLS_JAC_1.plant.Q (no alias)  initial: 	no arrCref index:(5) [5]
+// index:24: $pDER_INI_NLS_JAC_1.$FUN_1 (no alias)  initial: 	no arrCref index:(6) []
+// index:25: $pDER_INI_NLS_JAC_1.plant.w (no alias)  initial: 	no arrCref index:(7) []
+// index:26: $pDER_INI_NLS_JAC_1.plant.G (no alias)  initial: 	no arrCref index:(8) [5]
 // 	Jacobian idx: 1
 // 	49:  (SES_RESIZABLE_ASSIGN)  call index: 2
 //
@@ -1200,25 +1058,11 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   end for;
 //
 //
-// columnVars(17)
+// columnVars(3)
 // ----------------------
-// index:0: $pDER_INI_0_LS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_INI_0_LS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_INI_0_LS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_INI_0_LS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_INI_0_LS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_INI_0_LS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_INI_0_LS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.T index:(7) []
-// index:7: $pDER_INI_0_LS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_INI_0_LS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_INI_0_LS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_INI_0_LS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_INI_0_LS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_INI_0_LS_JAC_1.plant.Q[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.Q index:(13) []
-// index:13: $pDER_INI_0_LS_JAC_1.plant.Q[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_INI_0_LS_JAC_1.plant.Q[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_INI_0_LS_JAC_1.plant.Q[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_INI_0_LS_JAC_1.plant.Q[5] (no alias)  initial: 	no arrCref index:(17) []
+// index:0: $pDER_INI_0_LS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_INI_0_LS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_INI_0_LS_JAC_1.plant.Q (no alias)  initial: 	no arrCref index:(3) [5]
 // 	Jacobian idx: 2
 // 	93:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
@@ -1250,26 +1094,11 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   end for;
 //
 //
-// columnVars(18)
+// columnVars(3)
 // ----------------------
-// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_ALG_NLS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_ALG_NLS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_ALG_NLS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_ALG_NLS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_ALG_NLS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_ALG_NLS_JAC_1.plant.p[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.p index:(7) []
-// index:7: $pDER_ALG_NLS_JAC_1.plant.p[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_ALG_NLS_JAC_1.plant.p[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_ALG_NLS_JAC_1.plant.p[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_ALG_NLS_JAC_1.plant.p[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_ALG_NLS_JAC_1.plant.p[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_ALG_NLS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.T index:(13) []
-// index:13: $pDER_ALG_NLS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_ALG_NLS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_ALG_NLS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_ALG_NLS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(17) []
-// index:17: $pDER_ALG_NLS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(18) []
+// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_ALG_NLS_JAC_1.plant.p (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_ALG_NLS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(3) [6]
 // 	Jacobian idx: 3
 //
 // 	Jacobian idx: 5

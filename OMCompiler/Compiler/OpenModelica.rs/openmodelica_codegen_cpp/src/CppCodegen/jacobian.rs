@@ -37,7 +37,7 @@ fn initial_analytic_jacobian(w: &mut W, m: &JacobianMatrix) -> Result<()> {
         if k > 0 {
             tmp.push('\n');
         }
-        push_i(&mut tmp, c.columnVars.len() as i64);
+        push_i(&mut tmp, i64::from(U::numScalarElems(&c.columnVars)?));
     }
     let n = m.seedVars.len();
     let name = &m.matrixName;
