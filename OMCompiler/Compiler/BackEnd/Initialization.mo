@@ -526,7 +526,7 @@ protected
   DAE.ComponentRef cr;
   list<DAE.ComponentRef > crefLst;
   Boolean active;
-  DAE.ElementSource source;
+  list<DAE.Statement> calls = {};
 algorithm
   outEqns := match inWEqn
     case BackendDAE.WHEN_STMTS(condition=condition,whenStmtLst=whenStmtLst) algorithm
@@ -564,18 +564,24 @@ algorithm
             end if;
           then ();
 
-          case BackendDAE.NORETCALL(exp=e, source=source) algorithm
-            if active then
-              //eqn := BackendEquation.generateEquation(DAE.CREF(DAE.emptyCref, DAE.T_UNKNOWN_DEFAULT), e, inSource, inEqAttr);
-              eqn := BackendDAE.ALGORITHM(0, DAE.ALGORITHM_STMTS({DAE.STMT_NORETCALL(e, source)}), inSource, DAE.EXPAND(), BackendDAE.EQ_ATTR_DEFAULT_INITIAL);
-              outEqns := eqn::outEqns;
-            end if;
+          case BackendDAE.NORETCALL() algorithm
+            calls := DAE.STMT_NORETCALL(stmt.exp, stmt.source) :: calls;
           then ();
 
-          // Everything else doesn't have to be handled
+          case BackendDAE.ASSERT() algorithm
+            calls := DAE.STMT_ASSERT(stmt.condition, stmt.message, stmt.level, stmt.source) :: calls;
+          then ();
+
+          case BackendDAE.TERMINATE() algorithm
+            calls := DAE.STMT_TERMINATE(stmt.message, stmt.source) :: calls;
+          then ();
+
           else ();
         end match;
       end for;
+      if active and not listEmpty(calls) then
+        outEqns := BackendDAE.ALGORITHM(0, DAE.ALGORITHM_STMTS(listReverse(calls)), inSource, DAE.EXPAND(), BackendDAE.EQ_ATTR_DEFAULT_INITIAL) :: outEqns;
+      end if;
     then outEqns;
     else outEqns;
   end match;

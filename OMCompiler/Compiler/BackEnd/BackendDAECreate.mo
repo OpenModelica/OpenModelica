@@ -883,7 +883,7 @@ algorithm
             outREqns := listAppend(List.map1(reqns, BackendEquation.setEquationAttributes, eq_attrs), outREqns);
           else
             (eqns, reqns, outVars) := lowerWhenEqn(el, inFunctions, {}, {}, outVars);
-            reqns := listAppend(lowerWhenEqnStmts(el), reqns);
+            reqns := listAppend(lowerWhenEqnStmts(el), List.filterOnTrue(reqns, hasWhenOperators));
             outEqns := listAppend(outEqns, eqns) annotation(__OpenModelica_DisableListAppendWarning=true);
             outREqns := listAppend(outREqns, reqns) annotation(__OpenModelica_DisableListAppendWarning=true);
           end if;
@@ -2553,7 +2553,7 @@ algorithm
         (DAE.PARTIAL_EQUATION(cond), _) := ExpressionSimplify.simplifyAddSymbolicOperation(DAE.PARTIAL_EQUATION(cond),source);
         (res, rEqns, outVars) := lowerWhenEqn2(listReverse(eqnl), cond, functionTree, {}, {}, outVars);
         res := mergeWhenBranches(inEquationLst, res);
-        rEqns := mergeWhenEqns(inREquationLst, rEqns, {});
+        rEqns := mergeWhenCalls(inREquationLst, rEqns, cond, source);
       then
         (res, rEqns);
 
@@ -2563,7 +2563,7 @@ algorithm
         (DAE.PARTIAL_EQUATION(cond), _) := ExpressionSimplify.simplifyAddSymbolicOperation(DAE.PARTIAL_EQUATION(cond),source);
         (trueEqnLst, trueREqns, outVars) := lowerWhenEqn2(listReverse(eqnl), cond, functionTree, {}, {}, outVars);
         res := mergeWhenBranches(inEquationLst, trueEqnLst);
-        rEqns := mergeWhenEqns(inREquationLst, trueREqns, {});
+        rEqns := mergeWhenCalls(inREquationLst, trueREqns, cond, source);
         (res, rEqns, outVars) := lowerWhenEqn(elsePart, functionTree, res, rEqns, outVars);
       then
         (res, rEqns);
@@ -3270,6 +3270,51 @@ algorithm
   eqns := listAppend(eqns, mergeWhenEqns(listReverse(trueRest), elseRest, {}));
 end mergeWhenBranches;
 
+protected function mergeWhenCalls
+  "Adds the reinit, assert, terminate and calls of a branch of a when-equation
+   to the equation of the branches before it. A branch without them is kept,
+   because its condition has priority."
+  input list<BackendDAE.Equation> previous "one equation, or none for the first branch";
+  input list<BackendDAE.Equation> calls;
+  input DAE.Exp condition;
+  input DAE.ElementSource source;
+  output list<BackendDAE.Equation> merged;
+protected
+  BackendDAE.WhenEquation whenEq;
+algorithm
+  whenEq := BackendDAE.WHEN_STMTS(condition, List.flatten(list(whenEqnOperators(eq) for eq in calls)), NONE());
+  merged := match previous
+    local
+      BackendDAE.Equation eqn;
+    case {eqn as BackendDAE.WHEN_EQUATION()} algorithm
+      eqn.whenEquation := BackendEquation.setWhenElsePart(eqn.whenEquation, whenEq);
+    then {eqn};
+    else {BackendDAE.WHEN_EQUATION(0, whenEq, source, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC)};
+  end match;
+end mergeWhenCalls;
+
+protected function hasWhenOperators
+  input BackendDAE.Equation eqn;
+  output Boolean b;
+protected
+  BackendDAE.WhenEquation whenEq;
+algorithm
+  b := match eqn
+    case BackendDAE.WHEN_EQUATION(whenEquation = whenEq) then hasWhenOperators2(whenEq);
+    else true;
+  end match;
+end hasWhenOperators;
+
+protected function hasWhenOperators2
+  input BackendDAE.WhenEquation whenEq;
+  output Boolean b;
+algorithm
+  b := match whenEq
+    case BackendDAE.WHEN_STMTS()
+      then not listEmpty(whenEq.whenStmtLst) or Util.applyOptionOrDefault(whenEq.elsewhenPart, hasWhenOperators2, false);
+  end match;
+end hasWhenOperators2;
+
 protected function whenEqnOperators
   input BackendDAE.Equation eqn;
   output list<BackendDAE.WhenOperator> ops;
@@ -3488,7 +3533,6 @@ algorithm
               for elem in whenStmtLst loop
                 () := match elem
                   local
-                    DAE.ComponentRef crleft;
                     DAE.Exp eleft;
                   case BackendDAE.ASSIGN(left=eleft) algorithm
                     for stmt in whenStmtLst2 loop
@@ -3509,31 +3553,7 @@ algorithm
                       end matchcontinue;
                     end for;
                   then ();
-                  case BackendDAE.REINIT(stateVar=crleft) algorithm
-                    for stmt in whenStmtLst2 loop
-                      () := matchcontinue stmt
-                        local
-                          DAE.ComponentRef crleft2;
-                        case BackendDAE.REINIT(stateVar=crleft2) algorithm
-                          true := ComponentReferenceBasics.crefEqualNoStringCompare(crleft, crleft2);
-                          //print(" added when else case: \n" + BackendDump.whenEquationString(eq, true) + "\n");
-                          whenEqRes := BackendEquation.setWhenElsePart(whenEq, eq);
-                          res := BackendDAE.WHEN_EQUATION(size, whenEqRes, source, attr);
-                          result := res::result;
-                          added := true;
-                        then ();
-                        else algorithm
-                          elseEqnsRest := eqn::elseEqnsRest;
-                        then ();
-                      end matchcontinue;
-                    end for;
-                  then ();
-                  else algorithm
-                    whenEqRes := BackendEquation.setWhenElsePart(whenEq, eq);
-                    res := BackendDAE.WHEN_EQUATION(size, whenEqRes, source, attr);
-                    result := res::result;
-                    added := true;
-                  then ();
+                  else ();
                 end match;
               end for;
             then ();
