@@ -766,8 +766,15 @@ author: vwaurich 2017-06"
   input DAE.ClockKind refClock;
   input DAE.ClockKind clk;
   output BackendDAE.SubClock subClk;
+protected
+  DAE.ClockKind ref_clock, sub_clock;
+  Option<String> solver;
 algorithm
-  subClk := match(refClock,clk)
+  // the solver methods do not change the relation of the clocks
+  (ref_clock, _) := setSolverSubClock(refClock, BackendDAE.DEFAULT_SUBCLOCK);
+  (sub_clock, BackendDAE.SUBCLOCK(solver = solver)) := setSolverSubClock(clk, BackendDAE.DEFAULT_SUBCLOCK);
+
+  subClk := match(ref_clock, sub_clock)
     local
       Integer i1,i2,i3,i4;
       Real r1,r2;
@@ -785,6 +792,7 @@ algorithm
         Error.addInternalError(getInstanceName() + " failed.\n", sourceInfo());
       then fail();
   end match;
+  subClk := setSubClockSolver(subClk, solver);
 end getSubClockForClkConstructor;
 
 protected function setSolverSubClock
