@@ -6854,7 +6854,7 @@ public
           cls := InstNode.getClass(node);
           index := Class.lookupComponentIndex(elementName, cls);
           ty := Type.liftArrayLeftList(
-            InstNode.getType(Class.nthComponent(index, cls)),
+            recordFieldType(Class.nthComponent(index, cls), recordExp),
             Type.arrayDims(ty));
         then
           RECORD_ELEMENT(recordExp, index, elementName, ty);
@@ -6963,10 +6963,29 @@ public
           node := Type.complexNode(typeOf(recordExp));
           node := Class.nthComponent(index, InstNode.getClass(node));
         then
-          RECORD_ELEMENT(recordExp, index, InstNode.name(node), InstNode.getType(node));
+          RECORD_ELEMENT(recordExp, index, InstNode.name(node), recordFieldType(node, recordExp));
 
     end match;
   end nthRecordElement;
+
+  function recordFieldType
+    "The type of a record field. A size in the record output of a function can
+     depend on the inputs of the function."
+    input InstNode field;
+    input Expression recordExp;
+    output Type ty = InstNode.getType(field);
+  algorithm
+    ty := match recordExp
+      case CALL() then Call.evaluateFieldType(ty, recordExp.call);
+
+      // The sizes in the branches can be different until the condition is evaluated.
+      case IF()
+        then Type.mergeDims(recordFieldType(field, recordExp.trueBranch),
+                            recordFieldType(field, recordExp.falseBranch));
+
+      else ty;
+    end match;
+  end recordFieldType;
 
   function getRecordElements
     input Expression exp;

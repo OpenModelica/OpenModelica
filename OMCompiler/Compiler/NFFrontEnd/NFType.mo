@@ -999,6 +999,24 @@ public
     end match;
   end hasZeroDimension;
 
+  function mergeDims
+    "Returns ty1, but with unknown dimensions where ty2 has another size."
+    input output Type ty1;
+    input Type ty2;
+  algorithm
+    () := match (ty1, ty2)
+      case (ARRAY(), ARRAY())
+        guard listLength(ty1.dimensions) == listLength(ty2.dimensions)
+        algorithm
+          ty1.dimensions := list(if Dimension.isEqualKnown(d1, d2) then d1 else Dimension.UNKNOWN()
+                                 threaded for d1 in ty1.dimensions, d2 in ty2.dimensions);
+        then
+          ();
+
+      else ();
+    end match;
+  end mergeDims;
+
   function mapDims
     input output Type ty;
     input FuncT func;

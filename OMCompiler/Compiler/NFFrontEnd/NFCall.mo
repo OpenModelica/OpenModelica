@@ -496,6 +496,32 @@ public
     end match;
   end retypeCall;
 
+  function evaluateFieldType
+    "Replaces inputs and local variables of the function in the type of a field
+     of a record returned by the call."
+    input output Type ty;
+    input Call call;
+  protected
+    ParameterTree ptree;
+  algorithm
+    () := match (ty, call)
+      case (Type.ARRAY(), TYPED_CALL())
+        guard List.any(ty.dimensions, isFunctionDim)
+        algorithm
+          ptree := buildParameterTree(call.fn, call.arguments, ParameterTree.EMPTY());
+
+          for dim in ty.dimensions loop
+            ptree := addLocalVariables(Dimension.sizeExp(dim), call.fn, ptree);
+          end for;
+
+          ty := evaluateCallType(ty, call.fn, call.arguments, ptree = ptree);
+        then
+          ();
+
+      else ();
+    end match;
+  end evaluateFieldType;
+
   function typeOf
     input NFCall call;
     output Type ty;
@@ -3954,6 +3980,69 @@ protected
       else dim;
     end match;
   end inputSize;
+
+  function isFunctionDim
+    "True if the dimension refers to an input or a local variable of a function."
+    input Dimension dim;
+    output Boolean res;
+  algorithm
+    res := match dim
+      case Dimension.EXP() then Expression.contains(dim.exp, function isFunctionVariable(name = ""));
+      else false;
+    end match;
+  end isFunctionDim;
+
+  function addLocalVariables
+    "Adds the bindings of the local variables that the expression uses."
+    input Expression exp;
+    input Function fn;
+    input output ParameterTree ptree;
+  protected
+    String name;
+    Binding binding;
+    Expression binding_exp;
+  algorithm
+    for l in fn.locals loop
+      name := InstNode.name(l);
+
+      if isNone(ParameterTree.getOpt(ptree, name)) and Expression.contains(exp, function isFunctionVariable(name = name)) then
+        // Avoid endless recursion if the binding depends on the variable itself.
+        ptree := ParameterTree.add(ptree, name, Expression.EMPTY(InstNode.getType(l)));
+        Typing.typeComponentBinding(l, NFInstContext.FUNCTION);
+        binding := Component.getBinding(InstNode.component(l));
+
+        if Binding.isTyped(binding) then
+          binding_exp := Binding.getExp(binding);
+          ptree := addLocalVariables(binding_exp, fn, ptree);
+          binding_exp := Expression.map(binding_exp, function evaluateCallTypeDimExp(ptree = ptree));
+          ptree := ParameterTree.add(ptree, name, binding_exp, ParameterTree.addConflictReplace);
+        end if;
+      end if;
+    end for;
+  end addLocalVariables;
+
+  function isFunctionVariable
+    "True for a reference to a variable that is declared in a function, and that
+     has the given name if it isn't empty. The nodes of a redeclared record field
+     aren't the ones of the function, so they can't be compared."
+    input Expression exp;
+    input String name;
+    output Boolean res;
+  protected
+    InstNode node;
+  algorithm
+    res := match exp
+      case Expression.CREF(cref = ComponentRef.CREF())
+        algorithm
+          node := ComponentRef.node(ComponentRef.last(exp.cref));
+        then
+          InstNode.isComponent(node) and
+          Restriction.isFunction(InstNode.restriction(InstNode.explicitParent(node))) and
+          (stringEmpty(name) or InstNode.name(node) == name);
+
+      else false;
+    end match;
+  end isFunctionVariable;
 
   function evaluateCallTypeDim
     input output Dimension dim;

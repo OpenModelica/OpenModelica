@@ -2125,6 +2125,7 @@ protected
   Component c;
   Type ty;
   array<Dimension> dims;
+  InstContext.Type node_context;
 algorithm
   // TODO: If the cref has subscripts it becomes trickier to correctly calculate
   //       the dimension. For now we take the easy way out and just type the
@@ -2142,6 +2143,7 @@ algorithm
   // error message.
   crl := ComponentRef.toListReverse(cref, includeScope = false);
   index := dimIndex;
+  node_context := InstContext.crefContext(cref, context);
 
   for cr in crl loop
     () := match cr
@@ -2155,7 +2157,7 @@ algorithm
           // we need to take into consideration. To avoid making this more complicated
           // than it already is we make sure that the component is typed in that case.
           if Class.hasDimensions(InstNode.getClass(Component.classInstance(c))) then
-            typeComponent(node, context);
+            typeComponent(node, node_context);
             c := InstNode.component(node);
           end if;
 
@@ -2165,7 +2167,7 @@ algorithm
                 dim_count := arrayLength(dims);
 
                 if index <= dim_count and index > 0 then
-                  dim := typeDimension(dims, index, node, c.binding, context, c.info);
+                  dim := typeDimension(dims, index, node, c.binding, node_context, c.info);
                   checkCyclicDimension(dim, node, index, c.info);
                   return;
                 end if;
@@ -2328,7 +2330,7 @@ algorithm
         // The context used when typing a component node depends on where the
         // component was declared, not where it's used. This can be different to
         // the given context, e.g. for package constants used in a function.
-        node_ty := typeComponent(cr_node, InstContext.nodeContext(cr_node, context), typeChildren = firstPart or not InstContext.inDimension(context));
+        node_ty := typeComponent(cr_node, InstContext.crefContext(cref, context), typeChildren = firstPart or not InstContext.inDimension(context));
 
         (subs, subs_var) := typeSubscripts(cref.subscripts, node_ty, Expression.CREF(node_ty, cref), context, info);
         (rest_cr, rest_var) := typeCref2(cref.restCref, context, info, false);

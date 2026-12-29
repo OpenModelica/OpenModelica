@@ -49,6 +49,7 @@ import NFInstNode.InstNode;
 import NFInstNode.CachedData;
 import NFInstNode.NodeHandle;
 import Record = NFRecord;
+import Restriction = NFRestriction;
 import Sections = NFSections;
 import Statement = NFStatement;
 import Subscript = NFSubscript;
@@ -414,6 +415,7 @@ algorithm
     case Dimension.EXP()
       algorithm
         exp := Expression.map(dim.exp, function applyReplacements2(map = map));
+        exp := Expression.map(exp, function applyLocalReplacement(map = map));
         exp := Ceval.evalExp(exp);
       then
         Dimension.fromExp(exp, Variability.CONSTANT);
@@ -421,6 +423,36 @@ algorithm
     else dim;
   end match;
 end applyReplacementsDim;
+
+function applyLocalReplacement
+  "Replaces a local variable that isn't in the map yet with its binding. The
+   size of an output can depend on it, and the outputs are added first."
+  input ArgumentMap map;
+  input output Expression exp;
+protected
+  InstNode node;
+  Binding binding;
+algorithm
+  () := match exp
+    case Expression.CREF(cref = ComponentRef.CREF(restCref = ComponentRef.EMPTY()))
+      algorithm
+        node := ComponentRef.node(exp.cref);
+
+        if InstNode.isComponent(node) and not UnorderedMap.contains(node, map) then
+          binding := Component.getBinding(InstNode.component(node));
+
+          if Binding.isBound(binding) and Restriction.isFunction(InstNode.restriction(InstNode.explicitParent(node))) then
+            exp := Expression.applySubscripts(ComponentRef.getSubscripts(exp.cref),
+              Expression.map(applyBindingReplacement(Binding.getExp(binding), map),
+                             function applyLocalReplacement(map = map)));
+          end if;
+        end if;
+      then
+        ();
+
+    else ();
+  end match;
+end applyLocalReplacement;
 
 function buildRecordBinding
   "Builds a binding for a record instance that doesn't have an explicit binding.
