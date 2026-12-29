@@ -40,6 +40,7 @@ homotopy2.mos \
 homotopy3.mos \
 homotopyAdaptiveEnd.mos \
 homotopyDisjoint.mos \
+homotopyJacobian.mos \
 homotopy4.mos \
 homotopy4_solver.mos \
 homotopy5.mos \
