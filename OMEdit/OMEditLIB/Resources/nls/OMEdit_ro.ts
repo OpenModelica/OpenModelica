@@ -965,6 +965,10 @@ The local copy and its synchronisation state are removed. Nothing in the cloud i
         <source>Specify the indexes below to connect to the parts of the connectors.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>The size of &lt;b&gt;%1&lt;/b&gt; is not known, so the number of connections can not be set. Select one element or declare &lt;b&gt;%1&lt;/b&gt; with a size.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>CreateModelDialog</name>

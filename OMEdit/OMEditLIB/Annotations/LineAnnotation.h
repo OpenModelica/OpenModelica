@@ -321,6 +321,7 @@ private:
   QList<QSpinBox*> createSpinBoxes(const QStringList &arrayIndexes);
   QSpinBox* createSpinBox(QString arrayIndex, int position, int length);
   static QString createElementNameFromLayout(QHBoxLayout *pLayout);
+  static QString arrayOfUnknownSize(Element *pElement, Element *pRootElement, const QList<QSpinBox*> &elementSpinBoxList, const QList<QSpinBox*> &rootElementSpinBoxList);
   static QString getElementConnectionName(GraphicsView *pGraphicsView, ExpandableConnectorTreeView *pExpandableConnectorTreeView, QHBoxLayout *pConnectionHorizontalLayout,
                                           Element *pElement1, Element *pRootElement1, QList<QSpinBox*> elementSpinBoxList1, QList<QSpinBox*> rootElementSpinBoxList1,
                                           Element *pElement2, Element *pRootElement2, QList<QSpinBox*> elementSpinBoxList2, QList<QSpinBox*> rootElementSpinBoxList2);

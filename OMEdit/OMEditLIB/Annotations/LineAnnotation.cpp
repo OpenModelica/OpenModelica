@@ -2385,6 +2385,29 @@ QString CreateConnectionDialog::getElementConnectionName(GraphicsView *pGraphics
 }
 
 /*!
+ * \brief CreateConnectionDialog::arrayOfUnknownSize
+ * Returns the name of the array if all its elements are connected and their number is not known, e.g., u[:].
+ * \param pElement
+ * \param pRootElement
+ * \param elementSpinBoxList
+ * \param rootElementSpinBoxList
+ * \return
+ */
+QString CreateConnectionDialog::arrayOfUnknownSize(Element *pElement, Element *pRootElement, const QList<QSpinBox*> &elementSpinBoxList,
+                                                   const QList<QSpinBox*> &rootElementSpinBoxList)
+{
+  const bool useRoot = pElement->getParentElement() && pRootElement->isArray();
+  Element *pArray = useRoot ? pRootElement : pElement;
+  const QList<QSpinBox*> &spinBoxList = useRoot ? rootElementSpinBoxList : elementSpinBoxList;
+  if (!pArray->isArray() || pArray->isConnectorSizing() || pElement->isExpandableConnector() || (!spinBoxList.isEmpty() && spinBoxList.at(0)->value() > 0)) {
+    return QString();
+  }
+  bool ok;
+  pArray->getArrayIndexAsNumber(&ok);
+  return ok ? QString() : pArray->getName();
+}
+
+/*!
  * \brief CreateConnectionDialog::startConnectorChanged
  * Updates the start element name in the connection.
  * \param current
@@ -2497,6 +2520,19 @@ void CreateConnectionDialog::endConnectorChanged(const QModelIndex &current, con
  */
 void CreateConnectionDialog::createConnection()
 {
+  // the connectorSizing parameter is set to the size of the other array
+  QString array;
+  if (mpStartElement->isConnectorSizing()) {
+    array = arrayOfUnknownSize(mpEndElement, mpEndRootElement, mEndElementSpinBoxList, mEndRootElementSpinBoxList);
+  } else if (mpEndElement->isConnectorSizing()) {
+    array = arrayOfUnknownSize(mpStartElement, mpStartRootElement, mStartElementSpinBoxList, mStartRootElementSpinBoxList);
+  }
+  if (!array.isEmpty()) {
+    QMessageBox::information(this, QString("%1 - %2").arg(Helper::applicationName, Helper::information),
+                             tr("The size of <b>%1</b> is not known, so the number of connections can not be set. Select one element or declare <b>%1</b> with a size.").arg(array),
+                             QMessageBox::Ok);
+    return;
+  }
   // set start element name
   QString startElementName = CreateConnectionDialog::getElementConnectionName(mpGraphicsView, mpStartExpandableConnectorTreeView, mpConnectionStartHorizontalLayout,
                                                                               mpStartElement, mpStartRootElement, mStartElementSpinBoxList, mStartRootElementSpinBoxList,
