@@ -604,7 +604,8 @@ uniontype Function
     // Set up an empty function cache to signal that this function is
     // currently being instantiated, so recursive functions can be handled.
     InstNode.cacheInitFunc(fnNode);
-    Inst.instExpressions(fnNode, context = context, settings = InstSettings.create());
+    // The instance API leaves out algorithm sections, but a function without its body can't be evaluated.
+    Inst.instExpressions(fnNode, context = InstContext.unset(context, NFInstContext.INSTANCE_API), settings = InstSettings.create());
   end instFunction3;
 
   function makeEnumConversionOp

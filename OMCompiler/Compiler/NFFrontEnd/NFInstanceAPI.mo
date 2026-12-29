@@ -52,6 +52,7 @@ protected
 import NFInst;
 import Inst = NFInst;
 import NFCall.Call;
+import NFFunction.Function;
 import NFInstContext;
 import NFModifier;
 import NFBinding.Binding;
@@ -1708,6 +1709,7 @@ algorithm
   try
     exp := Inst.instExp(absynExp, scope, INST_API_ANNOTATION_CONTEXT, info);
     exp := Typing.typeExp(exp, INST_API_ANNOTATION_CONTEXT, info);
+    exp := Expression.map(exp, evalAnnotationCall);
     exp := SimplifyExp.simplify(exp);
     json := Expression.toJSON(exp);
   else
@@ -1721,6 +1723,23 @@ algorithm
   end try;
   ErrorExt.delCheckpoint(getInstanceName());
 end dumpJSONAnnotationExp2;
+
+function evalAnnotationCall
+  "Clients can evaluate the builtin functions, but not the functions of a library."
+  input output Expression exp;
+algorithm
+  exp := match exp
+    local
+      Call call;
+
+    case Expression.CALL(call = call as Call.TYPED_CALL())
+      guard not Function.isBuiltin(call.fn) and
+            call.var <= Variability.PARAMETER and call.purity == Purity.PURE
+      then Ceval.tryEvalExp(exp);
+
+    else exp;
+  end match;
+end evalAnnotationCall;
 
 
 
