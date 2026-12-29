@@ -64,7 +64,8 @@ ScaleDraw::ScaleDraw(bool prefixLabel, Plot *pParent)
 /*!
  * \brief ScaleDraw::label
  * Override QwtAbstractScaleDraw::label since the default implementation uses 6 as precision value.
- * Fixes Ticket #2696. Uses more digits if two ticks would get the same label.
+ * Fixes Ticket #2696. Uses more digits if two ticks would get the same label. If the labels would be too long,
+ * only the tick with the roundest value shows it, and the others the difference to it.
  * \param value -  the actual value.
  * \return the display representation of the value.
  */
@@ -94,7 +95,16 @@ QwtText ScaleDraw::label(double value) const
     Plot::getUnitPrefixAndExponent(scaleDiv().lowerBound(), scaleDiv().upperBound(), mUnitPrefix, mExponent);
     value = value / qPow(10, mExponent);
   }
-  return QLocale().toString(value, 'g', labelDigits());
+  const int digits = labelDigits();
+  if (digits > 6) {
+    const double base = roundestTick(digits) / qPow(10, mExponent);
+    const QString difference = QLocale().toString(value - base, 'g', 4);
+    if (difference != "0") {
+      return value > base ? "+" + difference : difference;
+    }
+    return QwtText(QString("<b><u>%1</u></b>").arg(QLocale().toString(value, 'g', digits)), QwtText::RichText);
+  }
+  return QLocale().toString(value, 'g', digits);
 }
 
 /*!
@@ -116,6 +126,24 @@ int ScaleDraw::labelDigits() const
   // no exponent for values below one million
   const int integerDigits = largest >= 1 && largest < 1e6 ? qFloor(std::log10(largest)) + 1 : 0;
   return qBound(qMax(defaultDigits, integerDigits), qFloor(std::log10(largest)) - qFloor(std::log10(step)) + 2, 15);
+}
+
+/*!
+ * \brief ScaleDraw::roundestTick
+ * \param digits - the number of significant digits that the labels need.
+ * \return the major tick with the fewest significant digits.
+ */
+double ScaleDraw::roundestTick(int digits) const
+{
+  const QList<double> ticks = scaleDiv().ticks(QwtScaleDiv::MajorTick);
+  for (int n = 1; n < digits; ++n) {
+    for (double tick : ticks) {
+      if (QString::number(tick, 'g', n).toDouble() == QString::number(tick, 'g', digits).toDouble()) {
+        return tick;
+      }
+    }
+  }
+  return ticks.first();
 }
 
 /*!

@@ -62,6 +62,7 @@ protected:
   virtual void drawBackbone(QPainter *painter) const override;
 private:
   int labelDigits() const;
+  double roundestTick(int digits) const;
 
   bool mPrefixLabel;
   Plot *mpParentPlot;
