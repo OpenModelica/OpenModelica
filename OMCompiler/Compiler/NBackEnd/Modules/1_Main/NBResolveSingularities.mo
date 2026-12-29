@@ -58,6 +58,8 @@ protected
 
   // NB imports
   import Adjacency = NBAdjacency;
+  import NBAdjacency.{IntMatrix, Mapping};
+  import ASSC = NBASSC;
   import BackendDAE = NBackendDAE;
   import NBFunctionAlias.Call_Aux;
   import Differentiate = NBDifferentiate;
@@ -245,7 +247,7 @@ public
 
       // linear constraints with constant coefficients: choose the dummy states numerically,
       // a structural matching can choose dummy states with a singular Jacobian
-      numeric_dummies := numericDummySelection(constraint_ptrs, candidate_ptrs, orderCandidates(rest_candidates, stages));
+      numeric_dummies := numericDummySelection(constraint_ptrs, candidate_ptrs, orderCandidates(rest_candidates, stages), full_local);
       if isSome(numeric_dummies) then
         SOME(current_candidates) := numeric_dummies;
         dummy_set := UnorderedSet.fromList(list(BVariable.getVarName(var) for var in current_candidates), ComponentRef.hash, ComponentRef.isEqual);
@@ -1006,19 +1008,21 @@ protected
   end isDefaultWithoutStateOrder;
 
   function orderCandidates
-    "orders the candidates by the stages, the preferred dummy states first"
+    "orders the candidates by the stages, the preferred dummy states first. Arrays go
+    first in their stage, since they can only be a dummy state as a whole."
     input list<Pointer<Variable>> candidates;
     input list<tuple<String, BVariable.checkVar>> stages;
     output list<Pointer<Variable>> ordered;
   protected
-    list<Pointer<Variable>> rest = candidates, current;
+    list<Pointer<Variable>> rest = candidates, current, arrays;
     list<list<Pointer<Variable>>> parts = {};
     BVariable.checkVar stageFunc;
   algorithm
     for stage in stages loop
       (_, stageFunc) := stage;
       (current, rest) := List.splitOnTrue(rest, stageFunc);
-      parts := current :: parts;
+      (arrays, current) := List.splitOnTrue(current, BVariable.isArray);
+      parts := current :: arrays :: parts;
     end for;
     ordered := List.flatten(listReverse(rest :: parts));
   end orderCandidates;
@@ -1029,98 +1033,227 @@ protected
     increases the numerical rank of the coefficients of the dummy states. Returns NONE()
     if the constraints are not of this kind or have no full rank. The structural matching
     can choose dummy states with a singular Jacobian, e.g. for x1 = x2 + c*x3 and
-    c*x3 = x2 - x4 the dummy states x2, x3, since the coefficients cancel."
+    c*x3 = x2 - x4 the dummy states x2, x3, since the coefficients cancel.
+    Coefficients can only cancel in cycles of the constraint graph. Without a cycle the
+    structural matching is sufficient and NONE() is returned."
     input EquationPointers constraints;
     input VariablePointers candidates;
     input list<Pointer<Variable>> ordered "preferred dummy states first";
+    input Adjacency.Matrix full;
     output Option<list<Pointer<Variable>>> dummies = NONE();
   protected
     type SparseVector = list<tuple<Integer, Real>>;
-    UnorderedMap<ComponentRef, SparseVector> cols = UnorderedMap.new<SparseVector>(ComponentRef.hash, ComponentRef.isEqual);
-    Equation eqn;
-    Expression res, diff;
-    Differentiate.DifferentiationArguments args = Differentiate.DifferentiationArguments.default(NBDifferentiate.DifferentiationType.SIMPLE);
-    Integer m = EquationPointers.size(constraints), row = 0, rank = 0, pivot;
-    Real value, scale, pivot_val, a;
-    Boolean linear = true;
+    IntMatrix m, linear;
+    Mapping mapping;
+    Integer n_rows, n_cols, start, size, rank = 0, old_rank, pivot, k;
+    Real scale, pivot_val;
+    array<Boolean> cyclic;
+    array<SparseVector> rows, cols, basis_vec;
     SparseVector col;
-    array<Integer> basis_piv;
+    array<Integer> basis_piv, basis_of_row "row -> index of the basis vector with this pivot, 0 if none";
     array<Real> basis_val;
-    array<SparseVector> basis_vec;
     list<Pointer<Variable>> selected = {};
+    Boolean independent;
   algorithm
-    if m == 0 or List.any(ordered, BVariable.isArray) then
+    (m, mapping) := match Adjacency.Matrix.fullToFinal(full, candidates.map, constraints.map, constraints, NBAdjacency.MatrixStrictness.SORTING)
+      local
+        Adjacency.Matrix adj;
+      case adj as Adjacency.Matrix.FINAL() then (adj.m, adj.mapping);
+      else (IntMatrix.new(0), Mapping.empty());
+    end match;
+    n_rows := IntMatrix.rows(m);
+    n_cols := arrayLength(mapping.var_StA);
+    if n_rows == 0 then
+      return;
+    end if;
+    cyclic := cyclicRows(m, n_cols);
+    if not Array.any(cyclic, Util.id) then
       return;
     end if;
 
-    // coefficients of the candidates, column wise
-    for eqn_ptr in EquationPointers.toList(constraints) loop
-      row := row + 1;
-      eqn := Pointer.access(eqn_ptr);
-      linear := match eqn case Equation.SCALAR_EQUATION() then true; else false; end match;
-      if not linear then
+    linear := match Adjacency.Matrix.fullToFinal(full, candidates.map, constraints.map, constraints, NBAdjacency.MatrixStrictness.LINEAR)
+      local
+        Adjacency.Matrix adj;
+      case adj as Adjacency.Matrix.FINAL() then adj.m;
+      else IntMatrix.new(n_rows);
+    end match;
+    for r in 1:n_rows loop
+      if IntMatrix.rowLength(m, r) <> IntMatrix.rowLength(linear, r) then
         return;
       end if;
-      res := Equation.getResidualExp(eqn);
-      // user functions can not be differentiated here and are hardly linear
-      if Expression.contains(res, isUserFunctionCall) then
-        return;
+    end for;
+
+    // coefficients of the candidates. Outside of the cycles any nonzero value will do
+    rows := arrayCreate(n_rows, {});
+    for r in 1:n_rows loop
+      if not cyclic[r] then
+        rows[r] := list((c, 1.0) for c in UnorderedSet.unique_list(IntMatrix.toList(m, r), Util.id, intEq));
       end if;
-      for cref in Equation.collectCrefs(eqn, function Equation.collectFromMap(check_map = candidates.map)) loop
-        args.diffCref := cref;
-        try
-          diff := SimplifyExp.simplify(Differentiate.differentiateExpression(res, args));
-        else
-          return;
-        end try;
-        (value, linear) := match diff
-          case Expression.REAL() then (diff.value, true);
-          case Expression.INTEGER() then (intReal(diff.value), true);
-          else (0.0, false);
-        end match;
-        if not linear then
-          return;
-        end if;
-        if value <> 0.0 then
-          UnorderedMap.add(cref, (row, value) :: UnorderedMap.getOrDefault(cref, cols, {}), cols);
-        end if;
+    end for;
+    try
+      cyclicCoefficients(cyclic, constraints, candidates, mapping, rows);
+    else
+      return;
+    end try;
+    cols := arrayCreate(n_cols, {});
+    for r in n_rows:-1:1 loop
+      for e in rows[r] loop
+        cols[Util.tuple21(e)] := (r, Util.tuple22(e)) :: cols[Util.tuple21(e)];
       end for;
     end for;
 
     // greedy selection by incremental elimination
-    basis_piv := arrayCreate(m, 0);
-    basis_val := arrayCreate(m, 0.0);
-    basis_vec := arrayCreate(m, {});
+    basis_piv := arrayCreate(n_rows, 0);
+    basis_val := arrayCreate(n_rows, 0.0);
+    basis_vec := arrayCreate(n_rows, {});
+    basis_of_row := arrayCreate(n_rows, 0);
     for var in ordered loop
-      col := listReverse(UnorderedMap.getOrDefault(BVariable.getVarName(var), cols, {}));
-      scale := List.fold(list(abs(Util.tuple22(e)) for e in col), realMax, 0.0);
-      for k in 1:rank loop
-        a := sparseGet(col, basis_piv[k]);
-        if a <> 0.0 then
-          col := sparseAxpy(col, -a / basis_val[k], basis_vec[k], basis_piv[k]);
+      (start, size) := mapping.var_AtS[UnorderedMap.getSafe(BVariable.getVarName(var), candidates.map, sourceInfo())];
+      old_rank := rank;
+      independent := rank + size <= n_rows;
+      for c in start:start + size - 1 loop
+        if not independent then
+          break;
+        end if;
+        col := cols[c];
+        scale := List.fold(list(abs(Util.tuple22(e)) for e in col), realMax, 0.0);
+        k := firstBasisIndex(col, basis_of_row);
+        while k > 0 loop
+          col := sparseAxpy(col, -sparseGet(col, basis_piv[k]) / basis_val[k], basis_vec[k], basis_piv[k]);
+          k := firstBasisIndex(col, basis_of_row);
+        end while;
+        // the largest remaining entry is the pivot
+        pivot := 0;
+        pivot_val := 0.0;
+        for e in col loop
+          if abs(Util.tuple22(e)) > abs(pivot_val) then
+            (pivot, pivot_val) := e;
+          end if;
+        end for;
+        independent := pivot > 0 and abs(pivot_val) > 1e-10 * scale;
+        if independent then
+          rank := rank + 1;
+          basis_piv[rank] := pivot;
+          basis_val[rank] := pivot_val;
+          basis_vec[rank] := col;
+          basis_of_row[pivot] := rank;
         end if;
       end for;
-      // the largest remaining entry is the pivot
-      pivot := 0;
-      pivot_val := 0.0;
-      for e in col loop
-        if abs(Util.tuple22(e)) > abs(pivot_val) then
-          (pivot, pivot_val) := e;
-        end if;
-      end for;
-      if pivot > 0 and abs(pivot_val) > 1e-10 * scale then
-        rank := rank + 1;
-        basis_piv[rank] := pivot;
-        basis_val[rank] := pivot_val;
-        basis_vec[rank] := col;
+      if independent then
         selected := var :: selected;
-        if rank == m then
+        if rank == n_rows then
           dummies := SOME(listReverse(selected));
           return;
         end if;
+      else
+        for i in old_rank + 1:rank loop
+          basis_of_row[basis_piv[i]] := 0;
+        end for;
+        rank := old_rank;
       end if;
     end for;
   end numericDummySelection;
+
+  function cyclicRows
+    "true for the rows that are left after repeatedly removing rows and columns with a single entry"
+    input IntMatrix m;
+    input Integer n_cols;
+    output array<Boolean> cyclic;
+  protected
+    Integer n_rows = IntMatrix.rows(m), node;
+    array<list<Integer>> neighbors = arrayCreate(n_rows + n_cols, {}) "rows, then columns";
+    array<Integer> degree;
+    list<Integer> queue;
+  algorithm
+    for r in 1:n_rows loop
+      neighbors[r] := list(n_rows + c for c in UnorderedSet.unique_list(IntMatrix.toList(m, r), Util.id, intEq));
+      for c in neighbors[r] loop
+        neighbors[c] := r :: neighbors[c];
+      end for;
+    end for;
+    degree := listArray(list(listLength(n) for n in neighbors));
+    queue := list(i for i guard(degree[i] == 1) in 1:arrayLength(degree));
+    while not listEmpty(queue) loop
+      node :: queue := queue;
+      degree[node] := 0;
+      for n in neighbors[node] loop
+        if degree[n] > 0 then
+          degree[n] := degree[n] - 1;
+          if degree[n] == 1 then
+            queue := n :: queue;
+          end if;
+        end if;
+      end for;
+    end while;
+    cyclic := listArray(list(degree[r] > 0 for r in 1:n_rows));
+  end cyclicRows;
+
+  function cyclicCoefficients
+    "sets the coefficients of the candidates in the cyclic rows. Fails if one is not
+    constant or if an equation can not be scalarized."
+    input array<Boolean> cyclic;
+    input EquationPointers constraints;
+    input VariablePointers candidates;
+    input Mapping mapping;
+    input array<list<tuple<Integer, Real>>> rows;
+  protected
+    Integer start, size, row, col;
+    list<Integer> indices;
+    list<Expression> residuals;
+    Expression coeff;
+    Option<Expression> opt_coeff;
+    Differentiate.DifferentiationArguments args = Differentiate.DifferentiationArguments.default(NBDifferentiate.DifferentiationType.SIMPLE);
+    array<Boolean> all_cols = arrayCreate(arrayLength(mapping.var_StA), true);
+    Real value;
+  algorithm
+    for i in 1:arrayLength(mapping.eqn_AtS) loop
+      (start, size) := mapping.eqn_AtS[i];
+      indices := list(r - start for r guard(cyclic[r]) in start:start + size - 1);
+      if not listEmpty(indices) then
+        residuals := ASSC.IntegerRows.scalarRows(EquationPointers.getEqnAt(constraints, i), indices);
+        true := listLength(residuals) == listLength(indices);
+        for res in residuals loop
+          row :: indices := indices;
+          row := start + row;
+          // user functions can not be differentiated here and are hardly linear
+          false := Expression.contains(res, isUserFunctionCall);
+          for cref in UnorderedSet.toList(Expression.extractCrefs(res)) loop
+            if UnorderedMap.contains(ComponentRef.stripSubscriptsAll(cref), candidates.map) then
+              col := ASSC.IntegerRows.column(cref, candidates.map, mapping, all_cols);
+              true := col > 0;
+              (args, opt_coeff) := Adjacency.Solvability.coefficient(res, cref, args);
+              SOME(coeff) := opt_coeff;
+              coeff := Adjacency.Solvability.evaluateCoefficient(coeff);
+              value := match coeff
+                case Expression.REAL() then coeff.value;
+                case Expression.INTEGER() then intReal(coeff.value);
+                else fail();
+              end match;
+              if value <> 0.0 then
+                rows[row] := (col, value) :: rows[row];
+              end if;
+            end if;
+          end for;
+        end for;
+      end if;
+    end for;
+  end cyclicCoefficients;
+
+  function firstBasisIndex
+    "the smallest index of a basis vector with its pivot in the column, 0 if there is none"
+    input list<tuple<Integer, Real>> col;
+    input array<Integer> basis_of_row;
+    output Integer index = 0;
+  protected
+    Integer i;
+  algorithm
+    for e in col loop
+      i := basis_of_row[Util.tuple21(e)];
+      if i > 0 and (index == 0 or i < index) then
+        index := i;
+      end if;
+    end for;
+  end firstBasisIndex;
 
   function isUserFunctionCall
     input Expression exp;
