@@ -3826,7 +3826,7 @@ protected
   SourceInfo info = ElementSource.getInfo(source);
   Expression e1, e2;
   Type ty1, ty2, ty;
-  Variability var1;
+  Variability var1, var2;
   MatchKind mk;
 algorithm
   if InstContext.inWhen(context) and not InstContext.inClocked(context) then
@@ -3839,7 +3839,7 @@ algorithm
   end if;
 
   (e1, ty1, var1) := typeExp(lhsExp, InstContext.set(context, NFInstContext.LHS), info);
-  (e2, ty2) := typeExp(rhsExp, InstContext.set(context, NFInstContext.RHS), info);
+  (e2, ty2, var2) := typeExp(rhsExp, InstContext.set(context, NFInstContext.RHS), info);
   (e2, e1, ty, mk) := TypeCheck.matchExpressions(e2, ty2, e1, ty1);
 
   if TypeCheck.isIncompatibleMatch(mk) then
@@ -3851,6 +3851,17 @@ algorithm
 
   if InstContext.inWhen(context) then
     checkAssignment(e1, e2, var1, context, info);
+  end if;
+
+  // MLS 3.7 section 3.8.5: both sides of a non-Real equation must be
+  // discrete-time expressions.
+  if Type.isDiscrete(ty) and
+     not (InstContext.inDiscreteScope(context) or InstContext.inClocked(context)) and
+     Prefixes.variabilityMax(var1, var2) == Variability.CONTINUOUS then
+    Error.addSourceMessage(Error.NON_DISCRETE_EQUATION,
+      {Expression.toString(lhsExp) + " = " + Expression.toString(rhsExp),
+       Expression.toString(if var1 == Variability.CONTINUOUS then lhsExp else rhsExp)}, info);
+    fail();
   end if;
 
   eq := Equation.EQUALITY(e1, e2, ty, scope, source, NFEquation.ScalarizeMode.NO_PREFERENCE, DAE.EquationOrigin.EQUATION);

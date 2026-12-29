@@ -116,10 +116,10 @@ package recordMemberForms
   end two;
 
   model NoEventRecord
-    Boolean b;
+    Real b;
     Real r;
   equation
-    b = noEvent(two(time)).b;
+    b = if noEvent(two(time)).b then 1 else 0;
     r = time;
   end NoEventRecord;
 end recordMemberForms;

@@ -202,10 +202,14 @@ equation
    c2 = not(c1);
 
    // logical 'and' on arrays.
-   b = c1 and c2;  // This should be vectorized
+   when time > 0.5 then
+     b = c1 and c2;  // This should be vectorized
+   end when;
 
    // String() operator on arrays
-   s = {String(c1[i],"j",5) for i in 1:3};
+   when time > 0.5 then
+     s = {String(c1[i],"j",5) for i in 1:3};
+   end when;
 
    // Mix
    // === ((c6 ./ c5 ) * c4) .+ (c3 .* 1) .- (c2 .* c1)
@@ -379,10 +383,14 @@ end Test;
 //   c2[1] = Complex.'not'(c1[1]);
 //   c2[2] = Complex.'not'(c1[2]);
 //   c2[3] = Complex.'not'(c1[3]);
-//   b[1] = Complex.'and'(c1[1], c2[1]);
-//   b[2] = Complex.'and'(c1[2], c2[2]);
-//   b[3] = Complex.'and'(c1[3], c2[3]);
-//   s = array(Complex.'String'(c1[i], "j", 5) for i in 1:3);
+//   when time > 0.5 then
+//     b[1] = Complex.'and'(c1[1], c2[1]);
+//     b[2] = Complex.'and'(c1[2], c2[2]);
+//     b[3] = Complex.'and'(c1[3], c2[3]);
+//   end when;
+//   when time > 0.5 then
+//     s = array(Complex.'String'(c1[i], "j", 5) for i in 1:3);
+//   end when;
 //   c1[1] = Complex.'-'.subtract(Complex.'+'(Complex.'*'.multiply(Complex.'/'(c1[1], c2[1]), c1[1]), Complex.'*'.multiply(c2[1], Complex.'constructor'.fromReal(1.0, 0.0))), Complex.'*'.multiply(c2[1], c1[1]));
 //   c1[2] = Complex.'-'.subtract(Complex.'+'(Complex.'*'.multiply(Complex.'/'(c1[2], c2[2]), c1[2]), Complex.'*'.multiply(c2[2], Complex.'constructor'.fromReal(1.0, 0.0))), Complex.'*'.multiply(c2[2], c1[2]));
 //   c1[3] = Complex.'-'.subtract(Complex.'+'(Complex.'*'.multiply(Complex.'/'(c1[3], c2[3]), c1[3]), Complex.'*'.multiply(c2[3], Complex.'constructor'.fromReal(1.0, 0.0))), Complex.'*'.multiply(c2[3], c1[3]));

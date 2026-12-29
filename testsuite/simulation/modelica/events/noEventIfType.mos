@@ -6,19 +6,19 @@ loadString("
 model noEventIfType
   Real x(start = 0, fixed = true);
   Real y;
-  Integer i;
+  Real z;
 equation
   der(x) = 1;
   y = noEvent(if x > 10 then mod(x, 0.5) else x);
-  i = noEvent(if x > 10 then integer(x) else 3);
+  z = noEvent(if x > 10 then integer(x) else 3);
 end noEventIfType;
 "); getErrorString();
 
 simulate(noEventIfType, stopTime = 12); getErrorString();
 val(y, 0.5);
 val(y, 11.3);
-val(i, 0.5);
-val(i, 11.3);
+val(z, 0.5);
+val(z, 11.3);
 
 // Result:
 // true

@@ -341,6 +341,8 @@ public constant ErrorTypes.Message DUPLICATE_CLASSES_NOT_EQUIVALENT = ErrorTypes
   "Duplicate class definitions (due to inheritance) not equivalent, first definition is: %s, second definition is: %s.");
 public constant ErrorTypes.Message HIGHER_VARIABILITY_BINDING = ErrorTypes.MESSAGE(130, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Component %s of variability %s has binding %s of higher variability %s.");
+public constant ErrorTypes.Message NON_DISCRETE_EQUATION = ErrorTypes.MESSAGE(637, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "Equation %s is not of type Real, but '%s' is not a discrete-time expression.");
 public constant ErrorTypes.Message IF_EQUATION_WARNING = ErrorTypes.MESSAGE(131, ErrorTypes.SYMBOLIC(), ErrorTypes.WARNING(),
   "If-equations are only partially supported. Ignoring %s.");
 public constant ErrorTypes.Message IF_EQUATION_UNBALANCED_2 = ErrorTypes.MESSAGE(132, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
