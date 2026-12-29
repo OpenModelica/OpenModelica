@@ -791,18 +791,10 @@ int ida_event_update(DATA* data, threadData_t *threadData)
     return -1;
   }
 
-  /* get initial step to provide a direction of the solution */
+  /* get initial step to provide a direction of the solution for IDACalcIC */
   flag = IDAGetActualInitStep(idaData->ida_mem, &init_h);
   checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDAGetActualInitStep");
-  /* provide a feasible step-size if it's too small */
-  if (init_h < DBL_EPSILON){
-    init_h = DBL_EPSILON;
-    flag = IDASetInitStep(idaData->ida_mem, init_h);
-    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetInitStep")) {
-      return -1;
-    }
-    infoStreamPrint(OMC_LOG_SOLVER, 0, "##IDA## corrected step-size at %.15g", init_h);
-  }
+  init_h = fmax(init_h, DBL_EPSILON);
 
   /* increase limits of the non-linear solver */
   IDASetMaxNumStepsIC(idaData->ida_mem, 2*idaData->N*10);
@@ -839,9 +831,6 @@ int ida_event_update(DATA* data, threadData_t *threadData)
   if (predictedChange && !anyDiscreteChange(data)) {
     data->simulationInfo->needToIterate = 1 /* TRUE */;
   }
-
-  /* reset initial step size again to default */
-  IDASetInitStep(idaData->ida_mem, 0.0);
 
   return 0;
 }
