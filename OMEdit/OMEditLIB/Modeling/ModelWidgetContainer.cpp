@@ -5829,7 +5829,7 @@ WelcomePageWidget::WelcomePageWidget(QWidget *pParent)
   // top frame heading
   Label *pHeadingLabel = Utilities::getHeadingLabel(QString(Helper::applicationName).append(" - ").append(Helper::applicationIntroText));
   pHeadingLabel->setStyleSheet("background-color : transparent; color : white;");
-#ifndef Q_OS_MAC
+#ifndef Q_OS_MACOS
   pHeadingLabel->setGraphicsEffect(new QGraphicsDropShadowEffect);
 #endif
   pHeadingLabel->setElideMode(Qt::ElideMiddle);
@@ -8626,7 +8626,7 @@ bool ModelWidgetContainer::eventFilter(QObject *object, QEvent *event)
     if (subWindowList(QMdiArea::ActivationHistoryOrder).size() > 0) {
       QKeyEvent *keyEvent = static_cast<QKeyEvent*>(event);
       // Ingore key events without a Ctrl modifier (except for press/release on the modifier itself).
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
       if (!(keyEvent->modifiers() & Qt::AltModifier) && keyEvent->key() != Qt::Key_Alt) {
 #else
       if (!(keyEvent->modifiers() & Qt::ControlModifier) && keyEvent->key() != Qt::Key_Control) {
@@ -8637,7 +8637,7 @@ bool ModelWidgetContainer::eventFilter(QObject *object, QEvent *event)
       const bool keyPress = (event->type() == QEvent::KeyPress) ? true : false;
       ModelWidget *pCurrentModelWidget = getCurrentModelWidget();
       switch (keyEvent->key()) {
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
         case Qt::Key_Alt:
 #else
         case Qt::Key_Control:

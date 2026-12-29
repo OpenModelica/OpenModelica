@@ -443,7 +443,7 @@ QString Helper::switchModel;
 void Helper::initHelperVariables()
 {
   /* Global translated variables */
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
   Helper::toolsOptionsPath = tr("OMEdit->Preferences");
 #else
   Helper::toolsOptionsPath = tr("Tools->Options");
