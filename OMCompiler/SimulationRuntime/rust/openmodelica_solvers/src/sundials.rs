@@ -952,8 +952,7 @@ impl Ida {
         let set = |flag: c_int| flag == IDA_SUCCESS;
         unsafe {
             o.max_order.is_none_or(|v| set(IDASetMaxOrd(self.mem, v)))
-                && o.max_err_test_fails
-                    .is_none_or(|v| set(IDASetMaxErrTestFails(self.mem, v)))
+                && set(IDASetMaxErrTestFails(self.mem, o.max_err_test_fails.unwrap_or(100)))
                 && o.max_nonlin_iters
                     .is_none_or(|v| set(IDASetMaxNonlinIters(self.mem, v)))
                 && o.max_conv_fails.is_none_or(|v| set(IDASetMaxConvFails(self.mem, v)))

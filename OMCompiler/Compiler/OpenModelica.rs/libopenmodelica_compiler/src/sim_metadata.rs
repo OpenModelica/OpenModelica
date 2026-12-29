@@ -216,7 +216,7 @@ pub static FLAG_DETAILED_DESC: CStrTable<160> = CStrTable([
     c"  Maximum homotopy step size tau for the homotopy process (default: 10).".as_ptr(),
     c"  Minimum homotopy step size tau for the homotopy process (default: 1e-4).".as_ptr(),
     c"  Homotopy step size tau at the beginning of the homotopy process (default: 0.2).".as_ptr(),
-    c"  Value specifies the maximum number of error test failures in attempting one step. The default value is 7.".as_ptr(),
+    c"  Value specifies the maximum number of error test failures in attempting one step. The default value is 100.".as_ptr(),
     c"  Value specifies the maximum number of nonlinear solver iterations at one step. The default value is 3.".as_ptr(),
     c"  Value specifies the maximum number of nonlinear solver convergence failures at one step. The default value is 10.".as_ptr(),
     c"  Value specifies the safety factor in the nonlinear convergence test. The default value is 0.33.".as_ptr(),

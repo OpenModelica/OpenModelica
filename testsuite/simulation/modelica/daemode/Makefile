@@ -17,6 +17,7 @@ testDAEModeFileSplit_Issue4851.mos \
 testDAEModeNominal.mos \
 testDAEModeEventJacobianProbe.mos \
 testDAEModeNewPivots.mos \
+testDAEModeInitialStep.mos \
 testDAEModeNoResiduals.mos \
 testDAEModeVariableIndex.mos \
 illegalDerInput.mos \

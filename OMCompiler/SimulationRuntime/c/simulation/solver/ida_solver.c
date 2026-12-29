@@ -526,13 +526,10 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   infoStreamPrint(OMC_LOG_SOLVER, 0, "Jacobian is calculated by \"%s\"", JACOBIAN_METHOD_DESC[idaData->jacobianMethod]);
 
   /* Set max error test fails */
-  if (omc_flag[FLAG_IDA_MAXERRORTESTFAIL])
-  {
-    int maxErrorTestFails = atoi(omc_flagValue[FLAG_IDA_MAXERRORTESTFAIL]);
-    flag = IDASetMaxErrTestFails(idaData->ida_mem, maxErrorTestFails);
-    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxErrTestFails")) {
-      return -1;
-    }
+  flag = IDASetMaxErrTestFails(idaData->ida_mem,
+      omc_flag[FLAG_IDA_MAXERRORTESTFAIL] ? atoi(omc_flagValue[FLAG_IDA_MAXERRORTESTFAIL]) : 100);
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxErrTestFails")) {
+    return -1;
   }
 
   /* set maximum number of nonlinear solver iterations at one step */
