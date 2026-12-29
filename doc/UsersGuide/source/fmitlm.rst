@@ -214,6 +214,11 @@ root finding, as in the simulation, and Forward Euler by bisection between the
 two ends of the step. The FMU handles the event at that time. An FMI 3.0 FMU
 that is used with Event Mode and early return stops there instead.
 
+The FMU state from ``fmi2GetFMUstate`` or ``fmi3GetFMUState`` has the values of all
+variables, but not the history of CVODE. After the state is set again, CVODE starts as
+after an event. So the results are not identical to the first run, but the difference is
+within the tolerance. Forward Euler has no history and gives identical results.
+
 The FMU carries the SUNDIALS sources in ``sources/3rdParty``. Built for the platform
 OpenModelica runs on, it links the SUNDIALS libraries of the OpenModelica installation
 instead. The sources are listed with the other source files of the FMU, so an importer
