@@ -256,6 +256,7 @@ private:
   void enableDisableUnitComboBox(const QString &value);
   void updateValueBinding(const FlatModelica::Expression& expression);
   bool isValueModifiedHelper() const;
+  QString evaluateBinding(const QString &name) const;
   void resetUnitCombobox();
   void valueTextBoxChanged(const QString &text);
 private slots:

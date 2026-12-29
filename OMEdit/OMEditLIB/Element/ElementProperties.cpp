@@ -1440,6 +1440,44 @@ void Parameter::updateValueBinding(const FlatModelica::Expression& expression)
 }
 
 /*!
+ * \brief Parameter::evaluateBinding
+ * Evaluates the binding of a variable of the parameter's class, using the bindings of the model instance.
+ * \param name
+ * \return the literal value, or an empty string if there is none.
+ */
+QString Parameter::evaluateBinding(const QString &name) const
+{
+  const ModelInstance::Model *pModel = mpModelInstanceElement->getModel();
+  const ModelInstance::Model *pModelInstance = mpElementParameters->getGraphicsView()->getModelWidget()->getModelInstance();
+  const FlatModelica::Expression *pBinding = pModel ? pModel->getVariableValueOrBinding(name, false) : nullptr;
+  if (!pBinding || pBinding->isNull() || !pModelInstance) {
+    return QString();
+  }
+
+  auto getBinding = [&](std::string variable) -> FlatModelica::Expression {
+    const FlatModelica::Expression *pExpression = pModelInstance->getVariableValueOrBinding(QString::fromStdString(variable), false);
+    if (!pExpression || pExpression->isNull()) {
+      throw std::runtime_error(variable + " has no binding");
+    }
+    return *pExpression;
+  };
+
+  FlatModelica::Expression expression = *pBinding;
+  try {
+    const int maxIterations = 100;
+    for (int i = 0; !expression.isLiteral() && i < maxIterations; ++i) {
+      expression = expression.evaluate(getBinding);
+    }
+  } catch (const std::exception &e) {
+    if (MainWindow::instance()->isDebug()) {
+      qDebug() << "Failed to evaluate the binding of" << name << ":" << e.what();
+    }
+    return QString();
+  }
+  return expression.isLiteral() ? expression.toQString() : QString();
+}
+
+/*!
  * \brief Parameter::isValueModifiedHelper
  * \return
  */
@@ -1584,6 +1622,12 @@ void Parameter::editClassButtonClicked()
         }
         if (!parameterValue.isEmpty()) {
           pModifier->setValue(parameterValue);
+        }
+      } else {
+        // The value can depend on variables that the dialog does not show, e.g. protected parameters. See issue #16646
+        const QString bindingValue = evaluateBinding(pModifier->getName());
+        if (!bindingValue.isEmpty()) {
+          pModifier->setValue(bindingValue);
         }
       }
     }
