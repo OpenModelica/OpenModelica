@@ -593,6 +593,7 @@ public slots:
   void updateLibraryIndex(bool forceUpdate);
   void importModelfromOMNotebook();
   void importNgspiceNetlist();
+  ModelWidget* getModelWidgetToExport();
   bool checkModelActiveExportModelAsImage();
   void exportModelAsImage();
   QImage exportModelAsImage(QString fileName, bool drawExtents = false, ViewSelection diagramSelection = ViewSelection::SelectedInGUI, ModelWidget *pModelWidget = nullptr, QSize size = QSize());
