@@ -58,6 +58,7 @@ InverseAlgorithm1.mos \
 InverseAlgorithm2.mos \
 InverseAlgorithm3.mos \
 InverseAlgorithm4.mos \
+InverseAlgorithm5.mos \
 Issue16192.mos \
 Issue16198.mos \
 LiteralLocalAlias.mos \
