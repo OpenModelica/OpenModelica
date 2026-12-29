@@ -1971,7 +1971,8 @@ uniontype Function
     end if;
 
     // Sort the local variables based on their dependencies.
-    fn.locals := sortLocals(fn.locals, InstNode.info(InstNode.fromHandle(fn.node)));
+    fn.locals := sortLocals(fn.locals, list(InstNode.fromHandle(o) for o in fn.outputs),
+      InstNode.info(InstNode.fromHandle(fn.node)));
   end typeFunctionBody;
 
   function checkPureCall
@@ -3585,17 +3586,21 @@ protected
 
   function sortLocals
     "Sorts local components in a function such that they can be initialized in
-     order, or gives an error if there are mutually dependent components."
+     order, or gives an error if there are cyclically dependent components,
+     including the outputs."
     input output list<InstNode> locals;
+    input list<InstNode> outputs;
     input SourceInfo info;
   protected
-    UnorderedSet<InstNode> locals_set;
+    list<InstNode> comps = listAppend(outputs, locals);
+    UnorderedSet<InstNode> comps_set;
     list<tuple<InstNode, list<InstNode>>> dep_graph, cycles;
     String cycles_str;
   algorithm
-    locals_set := UnorderedSet.fromList(locals, InstNode.hash, InstNode.refEqual);
-    dep_graph := Graph.buildGraph(locals, getLocalDependencies, locals_set);
-    (locals, cycles) := Graph.topologicalSort(dep_graph, InstNode.refEqual);
+    comps_set := UnorderedSet.fromList(comps, InstNode.hash, InstNode.refEqual);
+    dep_graph := Graph.buildGraph(comps, getLocalDependencies, comps_set);
+    (comps, cycles) := Graph.topologicalSort(dep_graph, InstNode.refEqual);
+    locals := list(c for c guard not InstNode.isOutput(c) in comps);
 
     if not listEmpty(cycles) then
       cycles_str := stringDelimitList(
@@ -3621,7 +3626,9 @@ protected
     // If we have a record instance with fields that have bindings that refer to
     // other fields we'll get a dependency on the record instance itself here.
     // But that's actually fine, so remove it to avoid a false cycle being detected.
-    UnorderedSet.remove(node, deps);
+    if not Binding.hasExp(Component.getBinding(InstNode.component(node))) then
+      UnorderedSet.remove(node, deps);
+    end if;
 
     deps := Type.foldDims(InstNode.getType(node),
       function getLocalDependenciesDim(locals = locals), deps);

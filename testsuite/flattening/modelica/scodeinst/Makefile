@@ -740,6 +740,9 @@ FunctionCompOrder1.mo \
 FunctionCompOrder2.mo \
 FunctionCompOrder3.mo \
 FunctionCompOrder4.mo \
+FunctionCompOrder5.mo \
+FunctionCompOrder6.mo \
+FunctionCompOrder7.mo \
 FunctionDerivative1.mo \
 FunctionDerivativeInvalidInput1.mo \
 FunctionDerivativeInvalidOrder1.mo \
