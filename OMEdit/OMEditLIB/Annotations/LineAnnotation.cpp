@@ -150,7 +150,7 @@ LineAnnotation::LineAnnotation(LineAnnotation::LineType lineType, Element *pStar
 {
   mpOriginItem = 0;
   mLineType = lineType;
-  setZValue(1000);
+  setZValue(3000);
   // set the default values
   GraphicItem::setDefaults();
   ShapeAnnotation::setDefaults();
@@ -290,7 +290,7 @@ LineAnnotation::LineAnnotation(QString annotation, QString text, Element *pStart
   mpOriginItem = 0;
   setFlag(QGraphicsItem::ItemIsSelectable);
   mLineType = LineAnnotation::TransitionType;
-  setZValue(1000);
+  setZValue(3000);
   // set the default values
   GraphicItem::setDefaults();
   ShapeAnnotation::setDefaults();
@@ -333,7 +333,7 @@ LineAnnotation::LineAnnotation(ModelInstance::Transition *pTransition, Element *
   mpOriginItem = 0;
   setFlag(QGraphicsItem::ItemIsSelectable);
   mLineType = LineAnnotation::TransitionType;
-  setZValue(1000);
+  setZValue(3000);
   mpLine = pTransition->getAnnotation()->getLine();
   // set the default values
   GraphicItem::setDefaults();
@@ -345,7 +345,7 @@ LineAnnotation::LineAnnotation(ModelInstance::Transition *pTransition, Element *
   setEndElement(pEndComponent);
   setEndElementName(pTransition->getEndConnector()->getName());
   mStartAndEndElementsSelected = false;
-  setCondition(pTransition->getCondition() ? "true" : "false");
+  setCondition(pTransition->getCondition());
   setImmediate(pTransition->getImmediate());
   setReset(pTransition->getReset());
   setSynchronize(pTransition->getSynchronize());
@@ -381,7 +381,7 @@ LineAnnotation::LineAnnotation(QString annotation, Element *pComponent, Graphics
   mpOriginItem = 0;
   setFlag(QGraphicsItem::ItemIsSelectable);
   mLineType = LineAnnotation::InitialStateType;
-  setZValue(1000);
+  setZValue(3000);
   // set the default values
   GraphicItem::setDefaults();
   ShapeAnnotation::setDefaults();
@@ -424,7 +424,7 @@ LineAnnotation::LineAnnotation(ModelInstance::InitialState *pInitialState, Eleme
   mpOriginItem = 0;
   setFlag(QGraphicsItem::ItemIsSelectable);
   mLineType = LineAnnotation::InitialStateType;
-  setZValue(1000);
+  setZValue(3000);
   mpLine = pInitialState->getAnnotation()->getLine();
   // set the default values
   GraphicItem::setDefaults();
@@ -2637,12 +2637,16 @@ void LineAnnotation::setProperties(const QString& condition, const bool immediat
   setReset(rest);
   setSynchronize(synchronize);
   setPriority(priority);
-  getTextAnnotation()->setTextString("%condition");
+  if (mpTextAnnotation) {
+    mpTextAnnotation->setTextString("%condition");
+  }
 }
 
 void LineAnnotation::updateTransistion()
 {
-  getTextAnnotation()->updateTextString();
+  if (mpTextAnnotation) {
+    mpTextAnnotation->updateTextString();
+  }
   updateTransitionTextPosition();
   updateToolTip();
 }
