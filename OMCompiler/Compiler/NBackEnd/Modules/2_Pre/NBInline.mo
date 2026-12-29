@@ -236,6 +236,8 @@ public
   end inlineRecordSliceFields;
 
   function inlineArrayConstructorSingle
+    "replaces an array constructor equation by exactly one for-equation, elements that are
+    records or arrays are not split up."
     input output Equation eqn;
     input Iterator iter;
     input VariablePointers variables;
@@ -253,11 +255,11 @@ public
 
         // CREF = {... for i in []} array constructor equation
         case Equation.ARRAY_EQUATION(lhs = lhs as Expression.CREF(), rhs=Expression.CALL(call = call as Call.TYPED_ARRAY_CONSTRUCTOR())) algorithm
-        then (inlineArrayConstructor(eqn, lhs.cref, call.exp, call.iters, eqn.attr, iter, variables, new_eqns, set, index), true);
+        then (inlineArrayConstructor(eqn, lhs.cref, call.exp, call.iters, eqn.attr, iter, variables, new_eqns, set, index, false), true);
 
         // {... for i in []} = CREF array constructor equation
         case Equation.ARRAY_EQUATION(lhs=Expression.CALL(call = call as Call.TYPED_ARRAY_CONSTRUCTOR()), rhs = rhs as Expression.CREF()) algorithm
-        then (inlineArrayConstructor(eqn, rhs.cref, call.exp, call.iters, eqn.attr, iter, variables, new_eqns, set, index), true);
+        then (inlineArrayConstructor(eqn, rhs.cref, call.exp, call.iters, eqn.attr, iter, variables, new_eqns, set, index, false), true);
 
         // apply on for-equation. assumed to be split up
         case Equation.FOR_EQUATION(body = {body}) algorithm
@@ -268,8 +270,11 @@ public
         // nothing happens
         else (eqn, false);
       end match;
-      // unpack the equation
-      eqn := if Equation.isDummy(eqn) then Pointer.access(listHead(Pointer.access(new_eqns))) else eqn;
+      // unpack the equation and resolve nested array constructors
+      if Equation.isDummy(eqn) then
+        eqn := Pointer.access(listHead(Pointer.access(new_eqns)));
+        eqn := inlineArrayConstructorSingle(eqn, Iterator.EMPTY(), variables, set, index);
+      end if;
     else
       changed := false;
       if Flags.isSet(Flags.FAILTRACE) then
@@ -742,15 +747,18 @@ public
           list<Expression> elements;
           Integer size;
 
-        // don't inline simple cref equalities
+        // don't inline simple cref equalities, except for arrays of records
         case Equation.RECORD_EQUATION(lhs = Expression.CREF(), rhs = Expression.CREF()) guard(not inlineSimple) then eqn;
-        case Equation.ARRAY_EQUATION(lhs = Expression.CREF(), rhs = Expression.CREF())  guard(not inlineSimple) then eqn;
+        case Equation.ARRAY_EQUATION(lhs = Expression.CREF(), rhs = Expression.CREF())
+          guard(not inlineSimple and isNone(eqn.recordSize)) then eqn;
 
         // try to inline other record equations. try catch to be sure to not discard
         case Equation.RECORD_EQUATION(ty = Type.COMPLEX()) then inlineRecordEquation(eqn, eqn.lhs, eqn.rhs, iter, eqn.attr, eqn.recordSize, variables, new_eqns, set, index, inlineSimple);
 
-        // only if record size is not NONE()
-        case Equation.ARRAY_EQUATION(recordSize = SOME(size)) then inlineRecordEquation(eqn, eqn.lhs, eqn.rhs, iter, eqn.attr, size, variables, new_eqns, set, index, inlineSimple);
+        // only if record size is not NONE(), it is the scalar size and not the number of fields
+        case Equation.ARRAY_EQUATION(recordSize = SOME(_)) algorithm
+          size := Type.recordFieldCount(Type.arrayElementType(eqn.ty));
+        then inlineRecordEquation(eqn, eqn.lhs, eqn.rhs, iter, eqn.attr, size, variables, new_eqns, set, index, inlineSimple);
 
         // inlining potential tuple equations
         case Equation.RECORD_EQUATION() then inlineTupleEquation(eqn, eqn.lhs, eqn.rhs, eqn.attr, iter, variables, new_eqns, set, index);
@@ -1008,6 +1016,7 @@ protected
     input Pointer<list<Pointer<Equation>>> new_eqns;
     input UnorderedSet<VariablePointer> set "new iterators";
     input Pointer<Integer> index;
+    input Boolean split = true "false: create one equation, do not inline it further";
   protected
     list<tuple<ComponentRef, Expression, Option<Iterator>>> frames;
     list<Subscript> subs;
@@ -1038,7 +1047,11 @@ protected
     cref_exp  := Expression.map(cref_exp, function BackendDAE.lowerComponentReferenceExp(variables = local_it, complete = false));
     new_rhs   := Expression.map(rhs, function BackendDAE.lowerComponentReferenceExp(variables = local_it, complete = false));
 
-    eqns      := createInlinedEquation(eqns, cref_exp, new_rhs, attr, Iterator.addFrames(iter, frames), variables, set, index);
+    if split then
+      eqns    := createInlinedEquation(eqns, cref_exp, new_rhs, attr, Iterator.addFrames(iter, frames), variables, set, index);
+    else
+      eqns    := Equation.makeAssignment(cref_exp, new_rhs, index, NBEquation.SIMULATION_STR, Iterator.addFrames(iter, frames), attr) :: eqns;
+    end if;
     Pointer.update(new_eqns, eqns);
     eqn := Equation.DUMMY_EQUATION();
   end inlineArrayConstructor;

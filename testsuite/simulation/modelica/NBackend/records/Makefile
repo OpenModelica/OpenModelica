@@ -18,6 +18,8 @@ recordArrayFunctionCall.mos \
 recordFieldSolve.mos \
 recordArrayFieldSize.mos \
 recordMemberForms.mos \
+recordArrayConstructor.mos \
+recordArrayDiscreteField.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

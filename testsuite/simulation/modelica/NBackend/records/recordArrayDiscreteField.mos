@@ -1,0 +1,60 @@
+// name: recordArrayDiscreteField
+// keywords: NewBackend, records, algebraic loop, tearing
+// status: correct
+//
+// The Real field of a record with an Integer field is part of a nonlinear loop.
+// Its equation is continuous, although the record has a discrete field.
+
+loadString("
+model recordArrayDiscreteField
+  record State
+    Real d;
+    Integer phase;
+  end State;
+  function setState
+    input Real p;
+    output State s;
+  algorithm
+    s.d := p^3 + p;
+    s.phase := if p > 1 then 1 else 2;
+    annotation(Inline = false);
+  end setState;
+  model Flow
+    input State states[2];
+    Real rhos[2] = states.d;
+  end Flow;
+  Real x(start = 1), y;
+  Flow pipe(states = {setState(x), setState(time)});
+equation
+  y = x + time;
+  pipe.rhos[1] = 10 - y^2;
+end recordArrayDiscreteField;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+
+simulate(recordArrayDiscreteField); getErrorString();
+abs(val(x, 1.0)^3 + val(x, 1.0) - val(pipe.rhos[1], 1.0)) < 1e-6; getErrorString();
+abs(10 - val(y, 1.0)^2 - val(pipe.rhos[1], 1.0)) < 1e-6; getErrorString();
+val(pipe.states[1].phase, 1.0); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "recordArrayDiscreteField_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'recordArrayDiscreteField', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// ""
+// true
+// ""
+// 1.0
+// ""
+// endResult

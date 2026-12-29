@@ -6904,6 +6904,7 @@ public
         Type ty;
         array<Expression> arr;
         Expression trueBranch, falseBranch;
+        Call call;
 
       case RECORD() then listGet(recordExp.elements, index);
 
@@ -6947,6 +6948,15 @@ public
           falseBranch := nthRecordElement(index, recordExp.falseBranch);
         then
           IF(typeOf(trueBranch), recordExp.condition, trueBranch, falseBranch);
+
+      case CALL(call = call as Call.TYPED_ARRAY_CONSTRUCTOR())
+        algorithm
+          node := Type.complexNode(Type.arrayElementType(call.ty));
+          node := Class.nthComponent(index, InstNode.getClass(node));
+          call.ty := Type.liftArrayLeftList(InstNode.getType(node), Type.arrayDims(call.ty));
+          call.exp := nthRecordElement(index, call.exp);
+        then
+          CALL(call);
 
       else
         algorithm
