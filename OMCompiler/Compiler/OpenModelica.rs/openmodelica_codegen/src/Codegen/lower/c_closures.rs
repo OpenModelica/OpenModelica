@@ -32,7 +32,7 @@ fn scalar(t: &SigTy) -> bool {
 /// Whether native code passes and calls a function value of type `t`.
 pub(crate) fn lowered(t: &SigTy) -> bool {
     matches!(t, SigTy::Func { params, results }
-        if params.iter().all(c_runtime::c_param) && results.iter().all(c_runtime::c_value))
+        if params.iter().chain(results.iter()).all(c_runtime::c_value))
 }
 
 /// Whether `e` is a call through a function value, or an output of one.

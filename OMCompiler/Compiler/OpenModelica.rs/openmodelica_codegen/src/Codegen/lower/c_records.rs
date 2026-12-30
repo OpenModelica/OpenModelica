@@ -26,16 +26,11 @@ fn member(t: &SigTy) -> Option<(u32, u32, Vec<(u32, VTy)>)> {
         SigTy::Int | SigTy::Bool => Some((4, 4, vec![(0, VTy::I32)])),
         SigTy::Str | SigTy::Ptr => Some((c_layout::ptr_size(), c_layout::ptr_size(), vec![(0, VTy::Ptr)])),
         SigTy::Record { .. } => layout(t).map(|l| (l.size, l.align, l.scalars)),
-        _ if c_arrays::value_array(t).is_some()
-            || c_arrays::record_array(t).is_some()
-            || c_arrays::struct_record_array(t).is_some() =>
-        {
-            Some((
-                c_arrays::base_array_size(),
-                c_layout::ptr_size(),
-                c_arrays::base_array().fields.clone(),
-            ))
-        }
+        _ if c_arrays::base_array_type(t) => Some((
+            c_arrays::base_array_size(),
+            c_layout::ptr_size(),
+            c_arrays::base_array().fields.clone(),
+        )),
         _ => None,
     }
 }
@@ -262,7 +257,8 @@ fn emit_construct(ctx: &mut FnCtx, ty: &DAE::Type, t: &SigTy, ptr: u32, declared
 fn array_element(ctx: &mut FnCtx, a: &DAE::Exp, sub: &List<metamodelica::Ref<DAE::Subscript>>) -> Result<u32> {
     use we::Instruction as I;
     let t = exp_sigty(a)?;
-    let (elem, 1) = c_arrays::record_array(&t).ok_or_else(|| not_lowered("compile_struct:asub"))? else {
+    let array = c_arrays::record_array(&t).or_else(|| c_arrays::struct_record_array(&t));
+    let (elem, 1) = array.ok_or_else(|| not_lowered("compile_struct:asub"))? else {
         return Err(not_lowered("compile_struct:asub"));
     };
     let size = c_arrays::elem_size(elem);
@@ -285,6 +281,19 @@ fn array_element(ctx: &mut FnCtx, a: &DAE::Exp, sub: &List<metamodelica::Ref<DAE
     Ok(out)
 }
 
+/// The address of the record that `cref` names in the variables of the
+/// function: a variable, a member, or an element of an array of records.
+fn record_addr(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<u32> {
+    let (ptr, t, subs) = member_addr(ctx, cref)?;
+    if subs.is_empty() && struct_record(&t).is_some() {
+        return Ok(ptr);
+    }
+    match c_arrays::struct_record_array(&t) {
+        Some((elem, rank)) if is_scalar_index(&subs, rank) => c_arrays::struct_element(ctx, ptr, elem, rank, &subs),
+        _ => Err(not_lowered("record_addr")),
+    }
+}
+
 /// The value of a record expression: a local that points at its struct, a
 /// variable or a temporary of the function.
 pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
@@ -292,24 +301,7 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
     match e {
         E::SHARED_LITERAL { exp, .. } => compile_struct(ctx, exp),
         E::CREF { componentRef, .. } if ctx.native_fn.is_none() => compile_sim_record(ctx, componentRef),
-        E::CREF { componentRef, .. } => {
-            let (ptr, t, subs) = member_addr(ctx, componentRef)?;
-            if subs.is_empty() && struct_record(&t).is_some() {
-                return Ok(ptr);
-            }
-            // `d[i]` of an array of records.
-            match c_arrays::struct_record_array(&t) {
-                Some((elem, rank)) if is_scalar_index(&subs, rank) => {
-                    let elem = elem.clone();
-                    let idx = index_subscripts(&subs, rank)?;
-                    c_arrays::emit_element_addr(ctx, ptr, &elem, &idx)?;
-                    let at = ctx.alloc_temp(VTy::Ptr);
-                    ctx.emit(we::Instruction::LocalSet(at));
-                    Ok(at)
-                }
-                _ => Err(not_lowered("compile_struct:209")),
-            }
-        }
+        E::CREF { componentRef, .. } => record_addr(ctx, componentRef),
         E::RSUB { exp, fieldName, .. } => {
             let t = exp_sigty(exp)?;
             let base = compile_struct(ctx, exp)?;
@@ -514,12 +506,7 @@ pub(super) fn member_addr(
     let (local, t) = match c_arrays::struct_record_array(&t) {
         // `<R>_array_get(d, 1, i).m` of an array input `d`.
         Some((elem, rank)) if is_scalar_index(subs, rank) => {
-            let elem = elem.clone();
-            let idx = index_subscripts(subs, rank)?;
-            c_arrays::emit_element_addr(ctx, local, &elem, &idx)?;
-            let at = ctx.alloc_temp(VTy::Ptr);
-            ctx.emit(we::Instruction::LocalSet(at));
-            (at, elem)
+            (c_arrays::struct_element(ctx, local, elem, rank, subs)?, elem.clone())
         }
         _ if !subs.is_empty() || struct_record(&t).is_none() => return Err(not_lowered("member_addr:299")),
         _ => (local, t),
@@ -561,13 +548,8 @@ pub(super) fn member_addr(
                 if !is_scalar_index(subscriptLst, rank) {
                     return Err(not_lowered("member_addr:324"));
                 }
-                let elem = elem.clone();
-                let subs = index_subscripts(subscriptLst, rank)?;
-                c_arrays::emit_element_addr(ctx, ptr, &elem, &subs)?;
-                let at = ctx.alloc_temp(VTy::Ptr);
-                ctx.emit(we::Instruction::LocalSet(at));
-                base = at;
-                ty = elem;
+                base = c_arrays::struct_element(ctx, ptr, elem, rank, subscriptLst)?;
+                ty = elem.clone();
                 cur = componentRef;
             }
             _ => return Err(not_lowered("member_addr:324")),
@@ -655,26 +637,16 @@ pub(super) fn assign_output(ctx: &mut FnCtx, target: &DAE::Exp, r: &SigTy, vals:
     };
     if struct_record(r).is_some() {
         // A record output nobody takes goes at `_return:` with its slot.
-        match &**componentRef {
-            DAE::ComponentRef::WILD => return Ok(true),
-            DAE::ComponentRef::CREF_IDENT {
-                ident, subscriptLst, ..
-            } if subscriptLst.is_empty() => {
-                if let Some((local, t)) = ctx.locals.get(ident.as_str()).cloned()
-                    && struct_record(&t).is_some()
-                {
-                    ctx.emit(I::LocalGet(vals[0]));
-                    ctx.emit(I::LocalGet(local));
-                    ctx.emit(call(format!("{}_copy_p", c_type(&t)?), &[A::P, A::P], None));
-                    return Ok(true);
-                }
-            }
-            _ => {}
+        if matches!(&**componentRef, DAE::ComponentRef::WILD) {
+            return Ok(true);
         }
         if ctx.native_fn.is_none() && ctx.sim.is_some() {
             store_to_vars(ctx, vals[0], componentRef)?;
             return Ok(true);
         }
+        let dst = record_addr(ctx, componentRef)?;
+        copy_member(ctx, r, vals[0], dst)?;
+        return Ok(true);
     }
     if !is_member(ctx, componentRef) {
         return Ok(false);
@@ -699,7 +671,7 @@ pub(super) fn assign_output(ctx: &mut FnCtx, target: &DAE::Exp, r: &SigTy, vals:
             ctx.emit(Op::PtrStore(0));
             c_runtime::release_string(ctx, old);
         }
-        _ if c_arrays::value_array(&t).is_some() => c_arrays::copy_into(ctx, vals[0], ptr, &t)?,
+        _ if c_arrays::base_array_type(&t) => copy_member(ctx, &t, vals[0], ptr)?,
         _ => return Err(not_lowered("assign_output")),
     }
     Ok(true)
@@ -730,7 +702,7 @@ fn assign_member(ctx: &mut FnCtx, t: &SigTy, dst: u32, rhs: &DAE::Exp, fresh: bo
                 c_runtime::release_string(ctx, old);
             }
         }
-        _ if c_arrays::value_array(t).is_some() || c_arrays::record_array(t).is_some() => {
+        _ if c_arrays::base_array_type(t) => {
             let src = c_arrays::compile_array(ctx, rhs)?;
             match fresh {
                 // `omc_array_release(&m); m = a; omc_array_retain(&m);`
@@ -744,7 +716,7 @@ fn assign_member(ctx: &mut FnCtx, t: &SigTy, dst: u32, rhs: &DAE::Exp, fresh: bo
                     ctx.emit(I::LocalGet(dst));
                     ctx.emit(call("omc_array_retain", &[A::P], None));
                 }
-                false => c_arrays::copy_into(ctx, src, dst, t)?,
+                false => copy_member(ctx, t, src, dst)?,
             }
         }
         SigTy::Record { .. } if flat_fields(t).is_some() => {
@@ -868,7 +840,7 @@ pub(super) fn sim_store_flat(ctx: &mut FnCtx, cref: &DAE::ComponentRef, vals: &[
 
 /// Fill the struct at `dst` from the variables of the model record `cref`, as
 /// `<R>_wrap_vars` does.
-fn fill_from_vars(ctx: &mut FnCtx, dst: u32, cref: &DAE::ComponentRef) -> Result<()> {
+pub(super) fn fill_from_vars(ctx: &mut FnCtx, dst: u32, cref: &DAE::ComponentRef) -> Result<()> {
     use we::Instruction as I;
     let (_, members) = sim_members(cref)?;
     let leaf_ty = cref_leaf_value_type(cref)?;
@@ -1510,13 +1482,7 @@ fn register_member(ctx: &mut FnCtx, name: &str, t: &SigTy, at: u32) {
             ctx.emit(I::LocalSet(v));
             v
         }
-        _ if c_arrays::value_array(t).is_some()
-            || struct_record(t).is_some()
-            || c_arrays::record_array(t).is_some()
-            || c_arrays::struct_record_array(t).is_some() =>
-        {
-            at
-        }
+        _ if c_arrays::base_array_type(t) || struct_record(t).is_some() => at,
         _ => return,
     };
     ctx.locals.insert(name.to_string(), (local, t.clone()));
@@ -1631,7 +1597,7 @@ pub(super) fn copy_member(ctx: &mut FnCtx, t: &SigTy, src: u32, dst: u32) -> Res
 }
 
 /// `rcRelease`, `rcRetain` or `rcDisown` of one member.
-fn rc_member(ctx: &mut FnCtx, t: &SigTy, at: u32, what: &str) -> Result<()> {
+pub(super) fn rc_member(ctx: &mut FnCtx, t: &SigTy, at: u32, what: &str) -> Result<()> {
     use we::Instruction as I;
     match t {
         _ if c_arrays::value_array(t).is_some() || c_arrays::record_array(t).is_some() => match what {

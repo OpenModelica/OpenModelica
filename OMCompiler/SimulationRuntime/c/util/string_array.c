@@ -143,6 +143,11 @@ void omc_string_array_copy_data(const string_array source, string_array *dest)
     size_t i, nr_of_elements;
 
     omc_check(base_array_ok(&source));
+    // A member of a new record in generic_array_alloc_copy.
+    if (!dest->dim_size) {
+        omc_string_array_alloc_copy(source, dest);
+        return;
+    }
     omc_check(base_array_ok(dest));
 
     nr_of_elements = base_array_nr_of_elements(source);

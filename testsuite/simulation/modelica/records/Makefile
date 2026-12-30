@@ -10,6 +10,7 @@ constVar4.mos \
 InOutRecord.mos \
 QuotedRecordMembers.mos \
 InputRecord.mos \
+RecordArrayOutputs.mos \
 RecordArrayFields.mos \
 RecordPartialFunction.mos \
 RecordCoercion1.mos \
