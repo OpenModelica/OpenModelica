@@ -7212,10 +7212,10 @@ bool ModelWidget::modelicaEditorTextChanged(LibraryTreeItem **pLibraryTreeItem)
 bool ModelWidget::omsimulatorEditorTextChanged()
 {
   QString newCref, newRootCref;
+  LibraryTreeModel *pLibraryTreeModel = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel();
   if (mpLibraryTreeItem->isTopLevel()) {
-    // TODO: model rename via text editor (newCref != mpLibraryTreeItem->getNameStructure()) is not yet
-    // supported — exportSnapshot and reLoadOMSimulatorModel both need the old→new name threading.
     if (OMSProxy::instance()->importSnapshot(mpLibraryTreeItem->getNameStructure(), mpEditor->getPlainTextEdit()->toPlainText(), newCref, newRootCref)) {
+      pLibraryTreeModel->renameOMSimulatorModel(mpLibraryTreeItem, newCref);
       createOMSimulatorUndoCommand("Text edited", true, false, mpLibraryTreeItem->getNameStructure(), newCref);
       return true;
     }
@@ -7227,6 +7227,7 @@ bool ModelWidget::omsimulatorEditorTextChanged()
       // For a direct child of the model (root system), newRootCref is authoritative.
       // For deeper nesting fall back to the old relative suffix; the safety fallback in
       // reLoadOMSimulatorModel will handle the widget correctly even if the name changed.
+      pLibraryTreeModel->renameOMSimulatorModel(pModelLibraryTreeItem, newCref);
       QString newEditedCref;
       if (mpLibraryTreeItem->parent() == pModelLibraryTreeItem && !newRootCref.isEmpty()) {
         newEditedCref = newCref + "." + newRootCref;
@@ -7518,8 +7519,7 @@ void ModelWidget::createOMSimulatorRenameModelUndoCommand(const QString &command
   }
   QString oldSnapshot = pModelLibraryTreeItem->getClassText(pLibraryTreeModel);
   if (OMSProxy::instance()->rename(cref, newCref)) {
-    pModelLibraryTreeItem->setName(newCref);
-    pModelLibraryTreeItem->setNameStructure(newCref);
+    pLibraryTreeModel->renameOMSimulatorModel(pModelLibraryTreeItem, newCref);
     QString newSnapshot;
     OMSProxy::instance()->exportSnapshot(newCref, newSnapshot);
     mpUndoStack->push(new OMSimulatorUndoCommand(newCref, oldSnapshot, newSnapshot, mpLibraryTreeItem->getNameStructure(), true, true, "", "", "OMSimulator " + commandText));

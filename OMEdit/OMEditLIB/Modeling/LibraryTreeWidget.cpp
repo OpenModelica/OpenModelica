@@ -2050,6 +2050,35 @@ void LibraryTreeModel::expandLibraryTreeItems(LibraryTreeItem *pLibraryTreeItem,
 }
 
 /*!
+ * \brief updateNameStructure
+ * Updates the name structure of the children after a new name of pLibraryTreeItem.
+ */
+static void updateNameStructure(LibraryTreeItem *pLibraryTreeItem)
+{
+  for (int i = pLibraryTreeItem->childrenSize(); --i >= 0; ) {
+    LibraryTreeItem *pChildLibraryTreeItem = pLibraryTreeItem->childAt(i);
+    pChildLibraryTreeItem->setNameStructure(pLibraryTreeItem->getNameStructure() + "." + pChildLibraryTreeItem->getName());
+    updateNameStructure(pChildLibraryTreeItem);
+  }
+}
+
+/*!
+ * \brief LibraryTreeModel::renameOMSimulatorModel
+ * Gives the LibraryTreeItems of the model the name that the model has in OMSimulator.
+ * \param pModelLibraryTreeItem
+ * \param newName
+ */
+void LibraryTreeModel::renameOMSimulatorModel(LibraryTreeItem *pModelLibraryTreeItem, const QString &newName)
+{
+  pModelLibraryTreeItem->setName(newName);
+  pModelLibraryTreeItem->setNameStructure(newName);
+  updateNameStructure(pModelLibraryTreeItem);
+  if (pModelLibraryTreeItem->getModelWidget()) {
+    pModelLibraryTreeItem->getModelWidget()->setWindowTitle(QString(newName).append(pModelLibraryTreeItem->isSaved() ? "" : "*"));
+  }
+}
+
+/*!
  * \brief LibraryTreeModel::reLoadOMSimulatorModel
  * Reloads the OMSimulator model LibraryTreeItems and ModelWidgets
  * \param modelName
