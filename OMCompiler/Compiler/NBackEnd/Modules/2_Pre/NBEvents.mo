@@ -1658,14 +1658,14 @@ protected
         // into plain discrete CREFs so that getBodyAttributes can process them.
         // This handles boolean expressions like (not x.u) that were not turned into
         // zero-crossings (e.g. purely discrete conditions).
-        (wc_vars, wc_eqns) := simplifyWhenConditions(eqData.simulation, eqData.uniqueIndex, wc_cnt);
+        (wc_vars, wc_eqns) := simplifyWhenConditions(eqData.simulation, varData.variables, eqData.uniqueIndex, wc_cnt);
         auxiliary_vars := listAppend(wc_vars, auxiliary_vars);
         auxiliary_eqns := listAppend(wc_eqns, auxiliary_eqns);
-        (wc_vars, wc_eqns) := simplifyWhenConditions(eqData.clocked, eqData.uniqueIndex, wc_cnt);
+        (wc_vars, wc_eqns) := simplifyWhenConditions(eqData.clocked, varData.variables, eqData.uniqueIndex, wc_cnt);
         auxiliary_vars := listAppend(wc_vars, auxiliary_vars);
         auxiliary_eqns := listAppend(wc_eqns, auxiliary_eqns);
         // also for the removed equations, e.g. when equations that only have reinit
-        (wc_vars, wc_eqns) := simplifyWhenConditions(eqData.removed, eqData.uniqueIndex, wc_cnt);
+        (wc_vars, wc_eqns) := simplifyWhenConditions(eqData.removed, varData.variables, eqData.uniqueIndex, wc_cnt);
         auxiliary_vars := listAppend(wc_vars, auxiliary_vars);
         auxiliary_eqns := listAppend(wc_eqns, auxiliary_eqns);
 
@@ -1941,6 +1941,7 @@ protected
     can always find a simple CREF, regardless of whether the original expression
     involved zero-crossings or was a purely discrete boolean like (not x.u)."
     input EquationPointers equations;
+    input VariablePointers variables;
     input Pointer<Integer> idx;
     input Pointer<Integer> cnt "shared by all calls, the names of the auxiliary variables have to be unique";
     output list<Pointer<Variable>> new_vars = {};
@@ -1950,7 +1951,7 @@ protected
     Pointer<list<Pointer<Equation>>> eqns_ptr = Pointer.create({});
   algorithm
     EquationPointers.mapPtr(equations, function simplifyWhenConditionEqn(
-      idx = idx, cnt = cnt, vars_ptr = vars_ptr, eqns_ptr = eqns_ptr));
+      variables = variables, idx = idx, cnt = cnt, vars_ptr = vars_ptr, eqns_ptr = eqns_ptr));
     new_vars := Pointer.access(vars_ptr);
     new_eqns := Pointer.access(eqns_ptr);
   end simplifyWhenConditions;
@@ -1958,6 +1959,7 @@ protected
   function simplifyWhenConditionEqn
     "Worker for simplifyWhenConditions: processes a single equation pointer."
     input output Pointer<Equation> eqn_ptr;
+    input VariablePointers variables;
     input Pointer<Integer> idx;
     input Pointer<Integer> cnt;
     input Pointer<list<Pointer<Variable>>> vars_ptr;
@@ -1991,7 +1993,7 @@ protected
         end for;
         stmts := {};
         for stmt in alg.statements loop
-          stmts := simplifyWhenConditionStmt(stmt, idx, cnt, vars_ptr, eqns_ptr, pre_set) :: stmts;
+          stmts := simplifyWhenConditionStmt(stmt, variables, idx, cnt, vars_ptr, eqns_ptr, pre_set, not listEmpty(alg.outputs)) :: stmts;
           (_, outputs) := Algorithm.getInputsOutputs({stmt});
           for cref in outputs loop
             UnorderedSet.remove(ComponentRef.stripSubscriptsAll(cref), pre_set);
@@ -1999,6 +2001,7 @@ protected
         end for;
         alg.statements := listReverse(stmts);
         eqn.alg := Equation.setAlgorithmInputsOutputs(alg);
+        eqn.size := sum(ComponentRef.size(out, true) for out in eqn.alg.outputs);
       then eqn;
 
       else eqn;
@@ -2010,25 +2013,30 @@ protected
   end simplifyWhenConditionEqn;
 
   function simplifyWhenConditionStmt
-    "Replaces the non-CREF conditions of when statements, also the ones nested in if statements.
-    Loops are skipped, since the condition can depend on the iterator."
+    "Replaces the non-CREF conditions of when statements, also the ones nested in if and for statements."
     input output Statement stmt;
+    input VariablePointers variables;
     input Pointer<Integer> idx;
     input Pointer<Integer> cnt;
     input Pointer<list<Pointer<Variable>>> vars_ptr;
     input Pointer<list<Pointer<Equation>>> eqns_ptr;
     input UnorderedSet<ComponentRef> pre_set "variables that are read as pre() in conditions";
+    input Boolean loop_stmts "compute the conditions in loops with statements of the loop, not with equations";
+    input list<Frame> frames = {} "surrounding for-statements";
+    input Option<Pointer<list<Statement>>> stmts_ptr = NONE() "collects the statements that compute the conditions";
   algorithm
     stmt := match stmt
       local
         list<tuple<Expression, list<Statement>>> branches = {};
-        Expression cond;
+        Expression cond, range;
         list<Statement> body;
+        ComponentRef name;
+        Pointer<list<Statement>> body_ptr;
 
       case Statement.WHEN() algorithm
         for branch in stmt.branches loop
           (cond, body) := branch;
-          cond := simplifyWhenConditionExp(cond, idx, cnt, vars_ptr, eqns_ptr, pre_set = SOME(pre_set));
+          cond := simplifyWhenConditionExp(cond, idx, cnt, vars_ptr, eqns_ptr, Iterator.fromFrames(listReverse(frames)), SOME(pre_set), stmts_ptr);
           branches := (cond, body) :: branches;
         end for;
         stmt.branches := listReverse(branches);
@@ -2037,10 +2045,21 @@ protected
       case Statement.IF() algorithm
         for branch in stmt.branches loop
           (cond, body) := branch;
-          body := list(simplifyWhenConditionStmt(s, idx, cnt, vars_ptr, eqns_ptr, pre_set) for s in body);
+          body := list(simplifyWhenConditionStmt(s, variables, idx, cnt, vars_ptr, eqns_ptr, pre_set, loop_stmts, frames, stmts_ptr) for s in body);
           branches := (cond, body) :: branches;
         end for;
         stmt.branches := listReverse(branches);
+      then stmt;
+
+      case Statement.FOR(range = SOME(range)) algorithm
+        name := BackendDAE.lowerComponentReference(ComponentRef.fromNode(stmt.iterator, Type.INTEGER()), variables);
+        body_ptr := Pointer.create({});
+        for s in stmt.body loop
+          s := simplifyWhenConditionStmt(s, variables, idx, cnt, vars_ptr, eqns_ptr, pre_set, loop_stmts,
+            (name, range, NONE()) :: frames, if loop_stmts then SOME(body_ptr) else NONE());
+          Pointer.update(body_ptr, s :: Pointer.access(body_ptr));
+        end for;
+        stmt.body := listReverse(Pointer.access(body_ptr));
       then stmt;
 
       else stmt;
@@ -2063,7 +2082,7 @@ protected
 
   function simplifyWhenConditionExp
     "Replaces a non-CREF when-condition expression with a fresh $WC_n discrete
-    variable and records the assignment equation $WC_n = exp."
+    variable and records the assignment $WC_n = exp as equation or statement."
     input output Expression cond;
     input Pointer<Integer> idx;
     input Pointer<Integer> cnt;
@@ -2071,10 +2090,12 @@ protected
     input Pointer<list<Pointer<Equation>>> eqns_ptr;
     input Iterator iter = Iterator.EMPTY() "surrounding for-loop iterator";
     input Option<UnorderedSet<ComponentRef>> pre_set = NONE() "variables that are read as pre()";
+    input Option<Pointer<list<Statement>>> stmts_ptr = NONE() "records a statement instead of an equation";
   protected
     Pointer<Variable> aux_var;
     ComponentRef aux_cref;
     Pointer<Equation> aux_eqn;
+    Pointer<list<Statement>> aux_stmts;
     Integer i;
     Iterator aux_iter;
   algorithm
@@ -2085,7 +2106,7 @@ protected
       // array of conditions (e.g. when {c1, c2} then) – recurse per element
       case Expression.ARRAY() algorithm
         cond.elements := Array.map(cond.elements,
-          function simplifyWhenConditionExp(idx = idx, cnt = cnt, vars_ptr = vars_ptr, eqns_ptr = eqns_ptr, iter = iter, pre_set = pre_set));
+          function simplifyWhenConditionExp(idx = idx, cnt = cnt, vars_ptr = vars_ptr, eqns_ptr = eqns_ptr, iter = iter, pre_set = pre_set, stmts_ptr = stmts_ptr));
       then cond;
 
       // initial() is a special built-in allowed in when-conditions – leave it
@@ -2093,7 +2114,7 @@ protected
 
       // any other expression: extract into $WC_n
       else algorithm
-        if isSome(pre_set) then
+        if isSome(pre_set) and isNone(stmts_ptr) then
           cond := Expression.map(cond, function replacePreCref(pre_set = Util.getOption(pre_set)));
         end if;
         i := Pointer.access(cnt);
@@ -2102,11 +2123,19 @@ protected
         aux_iter := TimeEvent.eventIterator(iter, {cond});
         (aux_var, aux_cref) := BVariable.makeEventVar(NBVariable.WHEN_CONDITION_STR, i,
                                                        Expression.typeOf(cond), aux_iter);
-        aux_eqn := Equation.makeAssignment(Expression.fromCref(aux_cref), cond, idx, "WC",
-                                           aux_iter,
-                                           EquationAttributes.default(EquationKind.DISCRETE, false));
+        if isSome(stmts_ptr) then
+          SOME(aux_stmts) := stmts_ptr;
+          Pointer.update(aux_stmts, Statement.makeAssignment(Expression.fromCref(aux_cref), cond,
+            Expression.typeOf(cond), DAE.emptyElementSource) :: Pointer.access(aux_stmts));
+        else
+          aux_eqn := Equation.makeAssignment(Expression.fromCref(aux_cref), cond, idx, "WC",
+                                             aux_iter,
+                                             EquationAttributes.default(EquationKind.DISCRETE, false));
+          Pointer.update(eqns_ptr, aux_eqn :: Pointer.access(eqns_ptr));
+        end if;
+        // remove the iterator subscripts from the variable name
+        BVariable.setVarName(aux_var, ComponentRef.stripSubscriptsAll(BVariable.getVarName(aux_var)));
         Pointer.update(vars_ptr, aux_var :: Pointer.access(vars_ptr));
-        Pointer.update(eqns_ptr, aux_eqn :: Pointer.access(eqns_ptr));
         cond := Expression.fromCref(aux_cref);
       then cond;
     end match;

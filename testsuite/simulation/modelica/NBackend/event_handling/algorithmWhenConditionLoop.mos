@@ -1,0 +1,52 @@
+// name: algorithmWhenConditionLoop
+// keywords: NewBackend, algorithm, when, component array
+// status: correct
+//
+// The algorithms of a component array are for-loops. The discrete when condition
+// needs a variable for each component, otherwise the when clause is never active.
+
+loadString("
+model algorithmWhenConditionLoop
+  block C
+    parameter Boolean on = true;
+    input Integer x(start = 0, fixed = true);
+    output Integer n(start = 0, fixed = true);
+    output Real t(start = 0, fixed = true);
+  algorithm
+    when {initial(), on and change(x) and not initial()} then
+      n := pre(n) + 1;
+      t := time + 0.15;
+    elsewhen time >= t then
+      n := pre(n) + 10;
+    end when;
+  end C;
+  C c[4](x = {integer(4*time + 0.5), integer(2*time + 0.5), 0, integer(4*time + 0.5)},
+         on = {true, true, true, false});
+end algorithmWhenConditionLoop;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(algorithmWhenConditionLoop); getErrorString();
+val(c[1].n, {0.1, 0.2, 0.3, 1.0});
+val(c[2].n, {0.1, 0.2, 0.3, 1.0});
+val(c[3].n, {0.1, 0.2, 0.3, 1.0});
+val(c[4].n, {0.1, 0.2, 0.3, 1.0});
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "algorithmWhenConditionLoop_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'algorithmWhenConditionLoop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 2.0, 12.0, 35.0}
+// {1.0, 11.0, 12.0, 33.0}
+// {1.0, 11.0, 11.0, 11.0}
+// {1.0, 11.0, 11.0, 11.0}
+// endResult

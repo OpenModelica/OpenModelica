@@ -30,6 +30,7 @@ noEventReduction.mos\
 infoJsonEquationOrder.mos\
 discreteSampleCondition.mos\
 algorithmWhenConditionOrder.mos\
+algorithmWhenConditionLoop.mos \
 whenForLoopEdge.mos\
 whenBranchSplit.mos \
 whenTupleGroups.mos \
