@@ -472,7 +472,7 @@ Then cross compile the sources with a suitable toolchain file.
   # Optional: Work inside interactive Docker container
   docker run --rm -it \
     -v $PWD:/fmu \
-    -v $OPENMODELICAHOME/include/omc/FMI2:/fmiInclude \
+    -v $OPENMODELICAHOME/include/omc/c/fmi:/fmiInclude \
     -w/fmu \
     ghcr.io/openmodelica/crossbuild:v1.28.0 bash
 

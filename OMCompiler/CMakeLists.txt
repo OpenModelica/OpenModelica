@@ -146,7 +146,7 @@ if(NOT OM_OMC_WASM)
   omc_add_subdirectory(3rdParty)
   # The libraries install the headers they configure for the target next to the
   # others. Move them to OM_INSTALL_ARCH_INCLUDEDIR, after the rules above ran.
-  foreach(_om_header fmilib_config.h suitesparse/SuiteSparse_config.h sundials/sundials/sundials_config.h)
+  foreach(_om_header FMIL/fmilib_config.h suitesparse/SuiteSparse_config.h sundials/sundials/sundials_config.h)
     install(CODE "
       set(_from \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_INCLUDEDIR}/${_om_header}\")
       set(_to \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${OM_INSTALL_ARCH_INCLUDEDIR}/${_om_header}\")
