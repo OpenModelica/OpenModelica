@@ -1936,49 +1936,6 @@ fn record_element(ctx: &FnCtx, cref: &DAE::ComponentRef) -> Option<(u32, SigTy, 
     Some((*local, elem.clone(), index_subscripts(subscriptLst, rank).ok()?))
 }
 
-/// `R_array_get1(a, 1, i).f` of a variable `a` of the function that is an
-/// array of records of scalars; `None` if `cref` is not such a member.
-pub(super) fn compile_record_element_member(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<WTy>> {
-    let DAE::ComponentRef::CREF_QUAL {
-        ident,
-        subscriptLst,
-        componentRef,
-        ..
-    } = cref
-    else {
-        return Ok(None);
-    };
-    let Some((arr, t)) = ctx.locals.get(ident.as_str()).cloned() else {
-        return Ok(None);
-    };
-    let Some((elem, rank)) = record_array(&t) else {
-        return Ok(None);
-    };
-    let elem = elem.clone();
-    let DAE::ComponentRef::CREF_IDENT {
-        ident: field,
-        subscriptLst: field_subs,
-        ..
-    } = &**componentRef
-    else {
-        return Err(not_lowered("compile_record_element_member"));
-    };
-    if !field_subs.is_empty() || !is_scalar_index(subscriptLst, rank) {
-        return Err(not_lowered("compile_record_element_member"));
-    }
-    let fields = flat_fields(&elem).ok_or(NOT_LOWERED)?.clone();
-    let k = fields
-        .iter()
-        .position(|(n, _)| n.as_str() == field.as_str())
-        .ok_or_else(|| not_lowered("compile_record_element_member"))?;
-    let off = c_runtime::c_struct(&fields).fields[k].0;
-    let subs = index_subscripts(subscriptLst, rank)?;
-    emit_element_addr(ctx, arr, &elem, &subs)?;
-    let ft = fields[k].1.clone();
-    ctx.emit(c_runtime::scalar_load(ft.vty(), off));
-    Ok(Some(ft.wty()))
-}
-
 /// `a[i, ...]` of an array expression.
 pub(super) fn compile_asub(
     ctx: &mut FnCtx,
@@ -3749,6 +3706,13 @@ pub(super) fn assign_element(
         let src = c_records::compile_struct(ctx, rhs)?;
         let at = struct_element(ctx, arr, elem, rank, subs)?;
         return c_records::copy_member(ctx, elem, src, at);
+    }
+    if let Some((elem, rank)) = record_array(t) {
+        if !is_scalar_index(subs, rank) {
+            return Err(not_lowered("assign_element:slice of records"));
+        }
+        let at = struct_element(ctx, arr, elem, rank, subs)?;
+        return c_records::assign_member(ctx, elem, at, rhs, false);
     }
     let (elem, rank) = value_array(t).ok_or_else(|| not_lowered("assign_element:1008"))?;
     let elem = elem.clone();

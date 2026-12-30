@@ -32,9 +32,17 @@ end Record7;
 // package 'Record7'
 //   function 'Record7.f'
 //     input Real 'u';
-//     output 'S' 's'[2]('r'('x' = fill(2.0*'u', 2)), 'z' = {{'u', 1.0}, {2.0, 3.0}});
+//     output 'S' 's'[2];
 //     'R' 'q'('x' = 'u');
 //   algorithm
+//     for '$i0' in 1:2 loop
+//       's'['$i0'].'r'.'x' := 2.0*'u';
+//     end for;
+//
+//     for '$i0' in 1:2 loop
+//       's'['$i0'].'z' := ({{'u', 1.0}, {2.0, 3.0}})['$i0'];
+//     end for;
+//
 //     's'[1].'r'.'y' := 'q'.'x';
 //   end 'Record7.f';
 //

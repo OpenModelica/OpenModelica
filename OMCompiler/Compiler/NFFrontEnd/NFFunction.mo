@@ -1928,6 +1928,7 @@ uniontype Function
     Boolean pure;
     DAE.FunctionAttributes attr;
     InstContext.Type fn_context;
+    list<InstNode> variables;
   algorithm
     fn_context := InstContext.set(context, NFInstContext.FUNCTION);
 
@@ -1971,8 +1972,10 @@ uniontype Function
     end if;
 
     // Sort the local variables based on their dependencies.
-    fn.locals := sortLocals(fn.locals, list(InstNode.fromHandle(o) for o in fn.outputs),
+    (fn.locals, variables) := sortLocals(fn.locals, list(InstNode.fromHandle(o) for o in fn.outputs),
       InstNode.info(InstNode.fromHandle(fn.node)));
+
+    assignRecordModifiers(InstNode.fromHandle(fn.node), variables);
   end typeFunctionBody;
 
   function checkPureCall
@@ -3614,8 +3617,8 @@ protected
     input output list<InstNode> locals;
     input list<InstNode> outputs;
     input SourceInfo info;
+          output list<InstNode> comps = listAppend(outputs, locals) "The outputs and locals, sorted.";
   protected
-    list<InstNode> comps = listAppend(outputs, locals);
     UnorderedSet<InstNode> comps_set;
     list<tuple<InstNode, list<InstNode>>> dep_graph, cycles;
     String cycles_str;
@@ -3634,6 +3637,449 @@ protected
       fail();
     end if;
   end sortLocals;
+
+  function assignRecordModifiers
+    "The code generation only knows the modifiers of the fields of a single
+     record, e.g. R r(x = 1). The modified fields of an array of records or of a
+     nested record are instead assigned at the start of the algorithm section,
+     together with the variables that depend on them."
+    input InstNode fnNode;
+    input list<InstNode> variables "The outputs and locals in the order they are initialized.";
+  protected
+    InstNode cls_node = Class.lastBaseClass(fnNode);
+    Class cls = InstNode.getClass(cls_node);
+    Sections sections = Class.getSections(cls);
+    UnorderedMap<InstNode, Boolean> assigned, unset;
+    list<Statement> stmts = {};
+    Algorithm alg;
+  algorithm
+    if not Restriction.isFunction(Class.restriction(cls)) or Class.isExternalFunction(cls) or
+       not List.any(variables, hasNestedModifier) then
+      return;
+    end if;
+
+    // The value is false for a record of which only some fields are included.
+    assigned := UnorderedMap.new<Boolean>(InstNode.hash, InstNode.refEqual);
+    unset := UnorderedMap.new<Boolean>(InstNode.hash, InstNode.refEqual);
+
+    for var in variables loop
+      stmts := assignVariableModifiers(var, assigned, unset, stmts);
+    end for;
+
+    for var in variables loop
+      checkSizeDependencies(var, assigned);
+    end for;
+
+    stmts := listReverseInPlace(stmts);
+
+    sections := match sections
+      case Sections.SECTIONS(algorithms = {alg})
+        algorithm
+          alg.statements := listAppend(stmts, alg.statements);
+          sections.algorithms := {alg};
+        then
+          sections;
+
+      else Sections.new({}, {}, {Algorithm.ALGORITHM(stmts, {}, {}, NONE(), InstNode.scopeRef(cls_node),
+        ElementSource.createElementSource(InstNode.info(cls_node)))}, {});
+    end match;
+
+    InstNode.updateClass(Class.setSections(sections, cls), cls_node);
+  end assignRecordModifiers;
+
+  function hasNestedModifier
+    "Returns true if a record variable without a binding has modifiers that the
+     code generation doesn't know."
+    input InstNode node;
+    output Boolean res;
+  protected
+    Component comp = InstNode.component(node);
+    Type ty = Component.getType(comp);
+  algorithm
+    res := Component.variability(comp) > Variability.CONSTANT and
+           Type.isRecord(Type.arrayElementType(ty)) and not Binding.hasExp(Component.getBinding(comp)) and
+           (Array.any(recordFields(node), hasModifiedFields) or
+            Type.isArray(ty) and Array.any(recordFields(node), isModifiedField));
+  end hasNestedModifier;
+
+  function isModifiedField
+    input InstNode field;
+    output Boolean res;
+  protected
+    Binding binding = Component.getBinding(InstNode.component(field));
+  algorithm
+    res := if Binding.hasExp(binding) then Binding.source(binding) == NFBinding.Source.MODIFIER
+           else hasModifiedFields(field);
+  end isModifiedField;
+
+  function hasModifiedFields
+    input InstNode node;
+    output Boolean res;
+  protected
+    Component comp = InstNode.component(node);
+  algorithm
+    res := Type.isRecord(Type.arrayElementType(Component.getType(comp))) and
+           not Binding.hasExp(Component.getBinding(comp)) and
+           Array.any(recordFields(node), isModifiedField);
+  end hasModifiedFields;
+
+  function recordFields
+    input InstNode node;
+    output array<InstNode> fields = ClassTree.getComponents(Class.classTree(InstNode.getClass(node)));
+  end recordFields;
+
+  function assignVariableModifiers
+    input InstNode node;
+    input UnorderedMap<InstNode, Boolean> assigned;
+    input UnorderedMap<InstNode, Boolean> unset;
+    input output list<Statement> stmts;
+  protected
+    Component comp = InstNode.component(node);
+    Type ty = Component.getType(comp);
+    type SubscriptList = list<Subscript>;
+    UnorderedMap<InstNode, SubscriptList> scopes;
+  algorithm
+    if Component.variability(comp) > Variability.CONSTANT then
+      scopes := UnorderedMap.new<SubscriptList>(InstNode.hash, InstNode.refEqual);
+      stmts := assignField(node, ComponentRef.fromNode(node, ty), true, not Type.isArray(ty),
+        scopes, assigned, unset, stmts);
+    end if;
+  end assignVariableModifiers;
+
+  function assignField
+    "Assigns the binding of a component, or the fields of a record without a
+     binding that are modified or depend on something that is assigned. A
+     binding that uses a variable without a value is not assigned."
+    input InstNode node;
+    input ComponentRef cref;
+    input Boolean isKnown "True if the code generation knows a modifier of the component.";
+    input Boolean areFieldsKnown "True if it knows the modifiers of the fields.";
+    input UnorderedMap<InstNode, list<Subscript>> scopes "The subscripts of the enclosing records.";
+    input UnorderedMap<InstNode, Boolean> assigned;
+    input UnorderedMap<InstNode, Boolean> unset;
+    input output list<Statement> stmts;
+  protected
+    Component comp = InstNode.component(node);
+    Binding binding = Component.getBinding(comp);
+    Type ty = Component.getType(comp);
+    Expression exp;
+  algorithm
+    if Binding.hasExp(binding) then
+      exp := Binding.getExp(binding);
+
+      if refersTo(exp, unset) then
+        UnorderedMap.add(node, true, unset);
+      elseif not isKnown and Binding.source(binding) == NFBinding.Source.MODIFIER or refersTo(exp, assigned) then
+        exp := Expression.map(exp, function qualifyFieldReferences(scopes = scopes));
+        stmts := listAppend(assignBinding(cref, exp, ty, scopes, Component.info(comp)), stmts);
+        InstNode.updateComponent(Component.setBinding(NFBinding.EMPTY_BINDING, comp), node);
+        UnorderedMap.add(node, true, assigned);
+      end if;
+    elseif Type.isRecord(Type.arrayElementType(ty)) then
+      stmts := assignRecordFields(node, cref, ty, areFieldsKnown, scopes, assigned, unset, stmts);
+    else
+      UnorderedMap.add(node, true, unset);
+    end if;
+  end assignField;
+
+  function assignBinding
+    "The code generation can't assign a slice of an array of records, so its
+     elements are assigned."
+    input ComponentRef cref;
+    input Expression exp;
+    input Type ty;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+    input SourceInfo info;
+    output list<Statement> stmts;
+  protected
+    list<Dimension> dims = Type.arrayDims(ty);
+    list<InstNode> iters;
+    list<Subscript> subs;
+    DAE.ElementSource source = ElementSource.createElementSource(info);
+  algorithm
+    if not listEmpty(dims) and Type.isRecord(Type.arrayElementType(ty)) and isSlice(exp) and
+       not List.any(dims, Dimension.isUnknown) then
+      (iters, subs) := makeDimensionIterators(dims, info);
+      stmts := {Statement.makeAssignment(Expression.fromCref(ComponentRef.setSubscripts(subs, cref)),
+        Expression.applySubscripts(subs, exp), Type.arrayElementType(ty), source)};
+      stmts := makeDimensionLoops(iters, dims, stmts, scopes, source);
+    else
+      stmts := {Statement.makeAssignment(Expression.fromCref(cref), exp, ty, source)};
+    end if;
+  end assignBinding;
+
+  function isSlice
+    input Expression exp;
+    output Boolean res;
+  algorithm
+    res := match exp
+      case Expression.CREF() then ComponentRef.hasSubscripts(exp.cref);
+      else false;
+    end match;
+  end isSlice;
+
+  function makeDimensionIterators
+    input list<Dimension> dims;
+    input SourceInfo info;
+    output list<InstNode> iters;
+    output list<Subscript> subs;
+  algorithm
+    iters := list(InstNode.newUniqueIterator(info, Dimension.typeOf(d)) for d in dims);
+    subs := list(Subscript.INDEX(Expression.fromCref(ComponentRef.makeIterator(i))) for i in iters);
+  end makeDimensionIterators;
+
+  function makeDimensionLoops
+    "Each statement gets its own loops, since a modifier can use other elements
+     of the array."
+    input list<InstNode> iters;
+    input list<Dimension> dims;
+    input output list<Statement> stmts;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+    input DAE.ElementSource source;
+  protected
+    list<Dimension> rest_dims = listReverse(dims);
+    Dimension dim;
+    Expression range;
+  algorithm
+    for iter in listReverse(iters) loop
+      dim :: rest_dims := rest_dims;
+      range := Expression.map(Dimension.toRange(dim), function qualifyFieldReferences(scopes = scopes));
+      stmts := list(Statement.FOR(iter, SOME(range), {s}, Statement.ForType.NORMAL(), source, {}) for s in stmts);
+    end for;
+  end makeDimensionLoops;
+
+  function assignRecordFields
+    input InstNode node;
+    input ComponentRef cref;
+    input Type ty;
+    input Boolean areFieldsKnown;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+    input UnorderedMap<InstNode, Boolean> assigned;
+    input UnorderedMap<InstNode, Boolean> unset;
+    input output list<Statement> stmts;
+  protected
+    list<Dimension> dims = Type.arrayDims(ty);
+    list<InstNode> iters;
+    list<Subscript> subs;
+    ComponentRef elem_cref;
+    list<Statement> body = {};
+    UnorderedSet<InstNode> fields, visited;
+  algorithm
+    if List.any(dims, Dimension.isUnknown) then
+      UnorderedMap.add(node, true, unset);
+      return;
+    end if;
+
+    (iters, subs) := makeDimensionIterators(dims, InstNode.info(node));
+    elem_cref := ComponentRef.setSubscripts(subs, cref);
+    UnorderedMap.add(node, subs, scopes);
+
+    fields := UnorderedSet.fromList(arrayList(recordFields(node)), InstNode.hash, InstNode.refEqual);
+    visited := UnorderedSet.new(InstNode.hash, InstNode.refEqual);
+
+    for field in recordFields(node) loop
+      body := assignFieldInOrder(field, fields, visited, elem_cref, areFieldsKnown, scopes, assigned, unset, body);
+    end for;
+
+    if Array.any(recordFields(node), function UnorderedMap.contains(map = unset)) then
+      UnorderedMap.add(node, false, unset);
+    end if;
+
+    if not listEmpty(body) then
+      UnorderedMap.add(node, false, assigned);
+      stmts := listAppend(makeDimensionLoops(iters, dims, body, scopes,
+        ElementSource.createElementSource(InstNode.info(node))), stmts);
+    end if;
+  end assignRecordFields;
+
+  function assignFieldInOrder
+    "Assigns the fields that the given field depends on first."
+    input InstNode field;
+    input UnorderedSet<InstNode> fields;
+    input UnorderedSet<InstNode> visited;
+    input ComponentRef recordCref;
+    input Boolean isKnown;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+    input UnorderedMap<InstNode, Boolean> assigned;
+    input UnorderedMap<InstNode, Boolean> unset;
+    input output list<Statement> stmts;
+  protected
+    Component comp = InstNode.component(field);
+    ComponentRef cref;
+  algorithm
+    if UnorderedSet.contains(field, visited) or Component.variability(comp) <= Variability.CONSTANT then
+      return;
+    end if;
+
+    UnorderedSet.add(field, visited);
+
+    for node in referencedNodes(field) loop
+      if UnorderedSet.contains(node, fields) then
+        stmts := assignFieldInOrder(node, fields, visited, recordCref, isKnown, scopes, assigned, unset, stmts);
+      end if;
+    end for;
+
+    cref := ComponentRef.prefixCref(field, Component.getType(comp), {}, recordCref);
+    stmts := assignField(field, cref, isKnown, false, scopes, assigned, unset, stmts);
+  end assignFieldInOrder;
+
+  function checkSizeDependencies
+    "Variables are allocated before the algorithm section, so their sizes can't
+     depend on something that is assigned in it."
+    input InstNode node;
+    input UnorderedMap<InstNode, Boolean> assigned;
+  protected
+    Type ty = InstNode.getType(node);
+  algorithm
+    for dim in Type.arrayDims(ty) loop
+      if not Dimension.isUnknown(dim) and refersTo(Dimension.sizeExp(dim), assigned) then
+        Error.addSourceMessage(Error.UNSUPPORTED_LANGUAGE_FEATURE,
+          {"\"size of " + InstNode.name(node) + " that depends on a modifier of a record\"",
+           "Use a size that does not depend on " + Dimension.toString(dim)}, InstNode.info(node));
+        fail();
+      end if;
+    end for;
+
+    if Type.isRecord(Type.arrayElementType(ty)) then
+      for field in recordFields(node) loop
+        checkSizeDependencies(field, assigned);
+      end for;
+    end if;
+  end checkSizeDependencies;
+
+  function refersTo
+    "Returns true if the expression uses the value of one of the nodes, or of
+     something that is a part of it."
+    input Expression exp;
+    input UnorderedMap<InstNode, Boolean> nodes "True if the whole variable or field is included.";
+    output Boolean res = Expression.contains(Expression.map(exp, removeSizeCall), function refersToCref(nodes = nodes));
+  end refersTo;
+
+  function refersToCref
+    input Expression exp;
+    input UnorderedMap<InstNode, Boolean> nodes;
+    output Boolean res = false;
+  protected
+    list<ComponentRef> parts;
+    InstNode node;
+  algorithm
+    () := match exp
+      case Expression.CREF()
+        algorithm
+          parts := ComponentRef.toListReverse(exp.cref, includeScope = true);
+
+          while not res and not listEmpty(parts) loop
+            node := ComponentRef.node(listHead(parts));
+            parts := listRest(parts);
+            res := if UnorderedMap.contains(node, nodes) then
+              listEmpty(parts) or UnorderedMap.getOrFail(node, nodes) else false;
+          end while;
+        then
+          ();
+
+      else ();
+    end match;
+  end refersToCref;
+
+  function removeSizeCall
+    "The size of a variable is known when it's allocated."
+    input output Expression exp;
+  algorithm
+    exp := match exp
+      case Expression.SIZE() then Expression.INTEGER(0);
+      else exp;
+    end match;
+  end removeSizeCall;
+
+  function referencedNodes
+    "Returns the nodes that the binding of a component refers to, or the bindings
+     of the fields if it's a record without a binding."
+    input InstNode node;
+    input output list<InstNode> nodes = {};
+  protected
+    Component comp = InstNode.component(node);
+    Binding binding = Component.getBinding(comp);
+  algorithm
+    if Binding.hasExp(binding) then
+      nodes := Expression.fold(Binding.getExp(binding), referencedNodesExp, nodes);
+    elseif Type.isRecord(Type.arrayElementType(Component.getType(comp))) then
+      nodes := Array.fold(recordFields(node), referencedNodes, nodes);
+    end if;
+  end referencedNodes;
+
+  function referencedNodesExp
+    input Expression exp;
+    input output list<InstNode> nodes;
+  algorithm
+    () := match exp
+      case Expression.CREF()
+        algorithm
+          for cr in ComponentRef.toListReverse(exp.cref, includeScope = true) loop
+            nodes := ComponentRef.node(cr) :: nodes;
+          end for;
+        then
+          ();
+
+      else ();
+    end match;
+  end referencedNodesExp;
+
+  function qualifyFieldReferences
+    "Makes references to fields of the enclosing records refer to the current
+     element, and replaces the split indices of the modifiers."
+    input output Expression exp;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+  protected
+    list<Subscript> subs;
+  algorithm
+    exp := match exp
+      case Expression.CREF()
+        algorithm
+          exp.cref := qualifyFieldCref(exp.cref, scopes);
+        then
+          exp;
+
+      case Expression.SUBSCRIPTED_EXP(split = true)
+        algorithm
+          subs := list(replaceSplitIndex(s, scopes) for s in exp.subscripts);
+        then
+          Expression.applySubscripts(subs, exp.exp);
+
+      else exp;
+    end match;
+  end qualifyFieldReferences;
+
+  function qualifyFieldCref
+    input output ComponentRef cref;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+  algorithm
+    cref := match cref
+      case ComponentRef.CREF(origin = NFComponentRef.Origin.SCOPE)
+        guard UnorderedMap.contains(ComponentRef.node(cref), scopes)
+        then ComponentRef.prefixCref(ComponentRef.node(cref), cref.ty,
+          UnorderedMap.getOrFail(ComponentRef.node(cref), scopes), qualifyFieldCref(cref.restCref, scopes));
+
+      case ComponentRef.CREF()
+        algorithm
+          cref.subscripts := list(replaceSplitIndex(s, scopes) for s in cref.subscripts);
+          cref.restCref := qualifyFieldCref(cref.restCref, scopes);
+        then
+          cref;
+
+      else cref;
+    end match;
+  end qualifyFieldCref;
+
+  function replaceSplitIndex
+    input output Subscript sub;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+  algorithm
+    sub := match sub
+      case Subscript.SPLIT_INDEX() guard UnorderedMap.contains(InstNode.borrow(sub.node), scopes)
+        then listGet(UnorderedMap.getOrFail(InstNode.borrow(sub.node), scopes), sub.dimIndex);
+      else sub;
+    end match;
+  end replaceSplitIndex;
 
   function getLocalDependencies
     input InstNode node;
@@ -3672,7 +4118,7 @@ protected
 
     if Binding.hasExp(binding) then
       dependencies := getLocalDependenciesExp(Binding.getExp(binding), locals, dependencies);
-    elseif Type.isRecord(Component.getType(comp)) then
+    elseif Type.isRecord(Type.arrayElementType(Component.getType(comp))) then
       // If the component is a record instance without a binding, check the
       // bindings on the record fields instead.
       dependencies := ClassTree.foldComponents(

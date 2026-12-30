@@ -41,11 +41,6 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
                 return c_records::compile_member(ctx, componentRef);
             }
             if ctx.native_fn.is_some()
-                && let Some(wty) = c_arrays::compile_record_element_member(ctx, componentRef)?
-            {
-                return Ok(wty);
-            }
-            if ctx.native_fn.is_some()
                 && let Some(wty) = c_arrays::compile_cref(ctx, componentRef)?
             {
                 return Ok(wty);

@@ -699,6 +699,8 @@ FuncOverloadExactPrefer.mo \
 FuncOverloadMulti.mo \
 FuncOverloadNoMatch.mo \
 FuncOverloadSimple.mo \
+FuncRecordModifier.mo \
+FuncRecordModifierSize.mo \
 FuncSimple.mo \
 FuncString.mo \
 FuncStringInvalid1.mo \

@@ -437,7 +437,7 @@ pub(super) fn compile_record_exp(
     comp: &List<ArcStr>,
 ) -> Result<u32> {
     let t = t.clone();
-    let l = struct_record(&t).ok_or_else(|| not_lowered("compile_record_exp:243"))?;
+    let l = layout(&t).ok_or_else(|| not_lowered("compile_record_exp:243"))?;
     let exps: Vec<&metamodelica::Ref<DAE::Exp>> = (&**exps).into_iter().collect();
     let comp: Vec<&ArcStr> = (&**comp).into_iter().collect();
     if exps.len() != l.members.len() || comp.len() != l.members.len() {
@@ -503,8 +503,8 @@ pub(super) fn member_addr(
     let Some(rest) = rest else {
         return Ok((local, t, subs.clone()));
     };
-    let (local, t) = match c_arrays::struct_record_array(&t) {
-        // `<R>_array_get(d, 1, i).m` of an array input `d`.
+    let (local, t) = match c_arrays::struct_record_array(&t).or_else(|| c_arrays::record_array(&t)) {
+        // `<R>_array_get(d, 1, i).m` of an array `d`.
         Some((elem, rank)) if is_scalar_index(subs, rank) => {
             (c_arrays::struct_element(ctx, local, elem, rank, subs)?, elem.clone())
         }
@@ -558,13 +558,16 @@ pub(super) fn member_addr(
 }
 
 /// Whether `cref` names a member of a struct record variable of the function,
-/// or of an element of an array input.
+/// or of an element of an array of records.
 pub(super) fn is_member(ctx: &FnCtx, cref: &DAE::ComponentRef) -> bool {
     match cref {
-        DAE::ComponentRef::CREF_QUAL { ident, .. } => ctx
-            .locals
-            .get(ident.as_str())
-            .is_some_and(|(_, t)| struct_record(t).is_some() || c_arrays::struct_record_array(t).is_some()),
+        DAE::ComponentRef::CREF_QUAL {
+            ident, subscriptLst, ..
+        } => ctx.locals.get(ident.as_str()).is_some_and(|(_, t)| {
+            struct_record(t).is_some()
+                || c_arrays::struct_record_array(t).is_some()
+                || c_arrays::record_array(t).is_some_and(|(_, rank)| is_scalar_index(subscriptLst, rank))
+        }),
         _ => false,
     }
 }
@@ -680,7 +683,7 @@ pub(super) fn assign_output(ctx: &mut FnCtx, target: &DAE::Exp, r: &SigTy, vals:
 /// Store `rhs` in the member of type `t` at `dst`. A fresh member (of a new
 /// record) holds nothing yet; else what it held is released or copied over, as
 /// `rcAssignRetain` and `<R>_copy` do.
-fn assign_member(ctx: &mut FnCtx, t: &SigTy, dst: u32, rhs: &DAE::Exp, fresh: bool) -> Result<()> {
+pub(super) fn assign_member(ctx: &mut FnCtx, t: &SigTy, dst: u32, rhs: &DAE::Exp, fresh: bool) -> Result<()> {
     use we::Instruction as I;
     match t {
         SigTy::Real | SigTy::Int | SigTy::Bool => {

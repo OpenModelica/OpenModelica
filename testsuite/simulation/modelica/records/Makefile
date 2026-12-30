@@ -4,6 +4,7 @@ TESTFILES = \
 ATotal.mos \
 ImplicitRecordEquation.mos \
 constVar1.mos \
+FunctionRecordModifiers.mos \
 ConstantInRecordArray.mos \
 constVar2.mos \
 constVar4.mos \
