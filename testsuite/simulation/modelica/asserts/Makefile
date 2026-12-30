@@ -20,6 +20,7 @@ AssertEqualityConstraint.mos \
 AssertSolverFailure.mos \
 AssertStopsCvode.mos \
 AssertValues.mos \
+WarnRollback.mos \
 testAssertSolve.mos \
 TestAssert.mos \
 powAssert1.mos \

@@ -92,6 +92,11 @@ pub(crate) fn assert_common(
     } else {
         false
     };
+    // A warning of the end of a step waits for the event location (holdWarnings),
+    // except in a when-body, which runs only at its event.
+    let hold_warning = matches!(&**level, E::ENUM_LITERAL { index: 1, .. })
+        && !matches!(ctx, Context::SIMULATION_CONTEXT { whenBody: true, .. });
+    let warning_triggered = temp_decl_zero("static int", d.vars)?;
     let assert_code = if let Context::FUNCTION_CONTEXT {
         assert_function,
         assert_inputs,
@@ -132,6 +137,26 @@ pub(crate) fn assert_common(
             &omc_assert_func, "info, equationIndexes, ", &info_text_context, ");\n",
             &assert_check
         )
+    } else if hold_warning {
+        txt!(
+            "const char* assert_cond = \"(", &assert_exp_str, ")\";\n"
+            "if (data->simulationInfo->holdWarnings) {\n"
+            "  data->simulationInfo->holdWarnings = 2;\n"
+            "} else if (data->simulationInfo->noThrowAsserts) {\n",
+            in 2 {
+                "FILE_INFO info = {", info_args(info)?, "};\n"
+                "infoStreamPrintWithEquationIndexes(OMC_LOG_ASSERT, info, 0, equationIndexes, ", &info_text_context,
+                ");\n",
+                &warning_triggered, " = 1;", SNL
+            },
+            "} else {\n",
+            in 2 {
+                "FILE_INFO info = {", info_args(info)?, "};\n",
+                &omc_assert_func, "info, equationIndexes, ", &info_text_context, ");\n",
+                &warning_triggered, " = 1;", SNL
+            },
+            "}"
+        )
     } else {
         txt!(
             "const char* assert_cond = \"(", &assert_exp_str, ")\";\n"
@@ -150,13 +175,15 @@ pub(crate) fn assert_common(
             "}"
         )
     };
-    let warning_triggered = temp_decl_zero("static int", d.vars)?;
     let trigger_if = if let E::ENUM_LITERAL { index: 1, .. } = &**level {
         txt!("if(!", &warning_triggered, ")\n")
     } else {
         W::buffer()
     };
-    let trigger_var_set = if let E::ENUM_LITERAL { index: 1, .. } = &**level {
+    let trigger_var_set = if hold_warning && !matches!(ctx, Context::FUNCTION_CONTEXT { .. }) {
+        // The branches above set it when they write the warning.
+        W::buffer()
+    } else if let E::ENUM_LITERAL { index: 1, .. } = &**level {
         txt!(&warning_triggered, " = 1;\n")
     } else {
         W::buffer()
