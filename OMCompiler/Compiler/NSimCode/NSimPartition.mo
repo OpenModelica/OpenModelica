@@ -59,6 +59,7 @@ public
   // backend imports
   import NBPartitioning.BClock;
   import NBEquation.{EquationKind, EquationAttributes, WhenStatement};
+  import Evaluation = NBEvaluation;
 
   // import old simcode and frontend
   import DAE;
@@ -130,6 +131,7 @@ public
             purity      = NFPrefixes.Purity.PURE));
           stmt    := WhenStatement.NORETCALL(fire, source);
           attr    := EquationAttributes.default(EquationKind.EMPTY, false);
+          attr.evalStages := Evaluation.EVENT_STAGES;
           blck    := Block.WHEN(simCodeIndices.equationIndex, false, {cond}, {stmt}, NONE(), source, attr);
 
           eventClocks := blck :: eventClocks;

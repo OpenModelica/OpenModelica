@@ -6,6 +6,7 @@ daeModeAlgebraics.mos \
 daeModeArrayStates.mos \
 daeModeEvents.mos \
 daeModeLoopSparsity.mos \
+daeModeNoReturn.mos \
 daeModeUnusedOutput.mos \
 daeModeLiteralAlias.mos \
 daeModeDerSparsity.mos \
