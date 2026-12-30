@@ -2768,6 +2768,9 @@ mod init_report {
     pub fn set_failed_step(step: i32) {
         run_flags().failed_step.store(step as u32 + 1, Ordering::Relaxed);
     }
+    pub fn clear_failed_step() {
+        run_flags().failed_step.store(0, Ordering::Relaxed);
+    }
     pub fn failed_step() -> Option<u32> {
         run_flags().failed_step.load(Ordering::Relaxed).checked_sub(1)
     }
@@ -3520,18 +3523,36 @@ fn solve_initial_system(
                 "Failed to solve the initialization problem without homotopy method. \
                  If homotopy is available the homotopy method is used now.",
             );
-            // C's catch arm resets everything to start before the continuation runs.
-            init_report::reset();
-            let _ = rethrow_store::take();
-            seed_start_values(e, sim_data, layout, inputs, model)?;
+            restart_initialization(e, sim_data, layout, inputs, model)?;
         }
     }
     if !solve_with_global {
         return Ok(());
     }
     if method == H::GlobalEquidistant {
-        run_homotopy_continuation(e, sim_data, layout, model)?;
-        init_report::add_homotopy_steps(homotopy_steps() as u32);
+        let retry = homotopy_on_first_try();
+        match run_homotopy_continuation(e, sim_data, layout, model, !retry) {
+            Ok(()) => init_report::add_homotopy_steps(homotopy_steps() as u32),
+            Err(err) if !retry => return Err(err),
+            // The simplified problem might be the one without a solution.
+            Err(_) => {
+                omclog::warning!(
+                    omclog::ASSERT,
+                    false,
+                    "Failed to solve the initialization problem with global homotopy with equidistant step size at lambda = {}. \
+                     Trying without homotopy now.",
+                    format_g(init_failed_lambda().unwrap_or(1.0), 6)
+                );
+                restart_initialization(e, sim_data, layout, inputs, model)?;
+                write_f64(e, sim_data + layout.lambda_off, 1.0)?;
+                write_i32(e, sim_data + layout.nls_fail_off, 0)?;
+                if let Err(err) = e.call1("functionInitialEquations", sim_data) {
+                    log_homotopy_failure();
+                    return Err(err);
+                }
+                return check_nls(e, sim_data, layout);
+            }
+        }
         return Ok(());
     }
     // GLOBAL_ADAPTIVE: the simplified lambda = 0 system first, then the actual one,
@@ -3561,6 +3582,20 @@ fn solve_initial_system(
     solved?;
     omclog::close(omclog::INIT_HOMOTOPY);
     check_nls(e, sim_data, layout)
+}
+
+/// Undo a failed attempt to solve the initial system.
+fn restart_initialization(
+    e: &mut dyn SimEngine,
+    sim_data: u32,
+    layout: &SimLayout,
+    inputs: &[crate::InputVar],
+    model: Option<&SimMeta>,
+) -> Result<()> {
+    init_report::reset();
+    let _ = rethrow_store::take();
+    e.clean_nls_history(f64::NEG_INFINITY);
+    seed_start_values(e, sim_data, layout, inputs, model)
 }
 
 /// The continuation's lambda = 0 step, falling back to the full initial system.
@@ -3888,6 +3923,7 @@ fn run_homotopy_continuation(
     sim_data: u32,
     layout: &SimLayout,
     model: Option<&SimMeta>,
+    report: bool,
 ) -> Result<()> {
     let steps = homotopy_steps();
     omclog::info(
@@ -3902,12 +3938,10 @@ fn run_homotopy_continuation(
         true,
         "homotopy process\n---------------------------",
     );
-    // C runs every step unconditionally and checks the systems once at the end
-    // (`check_nonlinear_solutions`), so a system that misses at lambda = 1/3 and
-    // lands at lambda = 1 is not a failure. A model assert or a raised error
-    // still aborts, after the block is closed.
+    // The solution of each step is the start value of the next one.
     let steps_run = (|| {
         for step in 0..=steps {
+            init_report::set_failed_step(step);
             let lambda = (step as f64 / steps as f64).min(1.0);
             write_f64(e, sim_data + layout.lambda_off, lambda)?;
             omclog::info!(
@@ -3916,13 +3950,15 @@ fn run_homotopy_continuation(
                 "homotopy parameter lambda = {}",
                 format_g(lambda, 6)
             );
+            write_i32(e, sim_data + layout.nls_fail_off, 0)?;
             if step == 0 {
-                call_initial_equations_lambda0(e, sim_data, layout)?;
+                let solved = call_initial_equations_lambda0(e, sim_data, layout);
                 write_i32(e, sim_data + layout.skip_start_off, 1)?;
+                solved?;
             } else {
-                write_i32(e, sim_data + layout.nls_fail_off, 0)?;
                 e.call1("functionInitialEquations", sim_data)?;
             }
+            check_nls(e, sim_data, layout)?;
             omclog::info!(
                 omclog::INIT_HOMOTOPY,
                 false,
@@ -3931,33 +3967,40 @@ fn run_homotopy_continuation(
             );
             path.row(e, sim_data, layout, lambda);
         }
+        init_report::clear_failed_step();
         Ok(())
     })();
     write_i32(e, sim_data + layout.skip_start_off, 0)?;
+    if let (Err(ASSERT_ERR), Some(lambda)) = (&steps_run, init_failed_lambda()) {
+        omclog::info!(
+            omclog::INIT_HOMOTOPY,
+            false,
+            "homotopy parameter lambda = {} failed\n---------------------------",
+            format_g(lambda, 6),
+        );
+    }
     omclog::close(omclog::INIT_HOMOTOPY);
     path.finish();
     if let Err(err) = steps_run {
-        omclog::error(
-            omclog::ASSERT,
-            false,
-            "Failed to solve the initialization problem with global homotopy with equidistant step size.",
-        );
-        omclog::debug(omclog::ASSERT, false, "Unable to solve initialization problem.");
+        if report {
+            log_homotopy_failure();
+            if read_i32(e, sim_data + layout.nls_fail_off)? != 0 {
+                log_init_assert_notice();
+            }
+        }
         return Err(err);
     }
-    write_f64(e, sim_data + layout.lambda_off, 1.0)?;
-    if check_nls(e, sim_data, layout).is_err() {
-        omclog::error(
-            omclog::ASSERT,
-            false,
-            "Failed to solve the initialization problem with global homotopy with equidistant step size.",
-        );
-        init_report::set_failed_step(steps);
-        omclog::debug(omclog::ASSERT, false, "Unable to solve initialization problem.");
-        log_init_assert_notice();
-        return Err(ASSERT_ERR);
-    }
-    Ok(())
+    write_f64(e, sim_data + layout.lambda_off, 1.0)
+}
+
+fn log_homotopy_failure() {
+    omclog::error!(
+        omclog::ASSERT,
+        false,
+        "Failed to solve the initialization problem with global homotopy with equidistant step size at lambda = {}.",
+        format_g(init_failed_lambda().unwrap_or(1.0), 6)
+    );
+    omclog::debug(omclog::ASSERT, false, "Unable to solve initialization problem.");
 }
 
 /// C's `log_homotopy_lambda_vars`: with `-lv=LOG_INIT_HOMOTOPY` the real variable

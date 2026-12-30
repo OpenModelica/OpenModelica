@@ -1,0 +1,78 @@
+// name: HomotopyFallback
+// keywords: initialization, homotopy
+// status: correct
+// teardown_command: rm -rf HomotopyLinear_* HomotopyLinear HomotopyLinear.* HomotopyFallback HomotopyFallback.exe HomotopyFallback.c HomotopyFallback.o HomotopyFallback.libs HomotopyFallback.log HomotopyFallback.makefile HomotopyFallback_* output.log
+//
+// The solution of the simplified problem is a bad start value for the actual one.
+//
+
+loadString("
+function f
+  input Real x;
+  output Real y;
+algorithm
+  assert(abs(x - 2) < 0.9, \"x is too far from 2\");
+  y := x^3 + x - 10;
+  annotation(Inline = false);
+end f;
+
+model HomotopyFallback
+  Real x(start = 2.2), y(start = 1, fixed = true);
+equation
+  0 = homotopy(actual = f(x), simplified = x - 1e8);
+  der(y) = -x*y;
+end HomotopyFallback;
+
+model HomotopyStep \"No solution for 0.2 < lambda < 0.5\"
+  Real x(start = 1.5);
+equation
+  0 = homotopy(actual = x^2 - 4*exp(-time), simplified = 1 - x^2);
+end HomotopyStep;
+
+model HomotopyLinear \"The simplified linear system is singular\"
+  parameter Real p0(fixed = false);
+  Real p, q;
+initial equation
+  p0 = p;
+equation
+  p = homotopy(actual = p0 + q + 5, simplified = p0 + 5);
+  q + p = 2;
+end HomotopyLinear;
+"); getErrorString();
+echo(false);
+r := simulate(HomotopyFallback, stopTime = 1); getErrorString();
+echo(true);
+regexBool(r.messages, "Trying without homotopy now");
+regexBool(r.messages, "The simulation finished successfully");
+abs(val(x, 0) - 2) < 1e-6;
+abs(val(y, 1) - exp(-2)) < 1e-4;
+
+echo(false);
+r := simulate(HomotopyStep, stopTime = 1); getErrorString();
+echo(true);
+regexBool(r.messages, "The simulation finished successfully");
+abs(val(x, 0) - 2) < 1e-6;
+
+echo(false);
+r := simulate(HomotopyLinear, stopTime = 1); getErrorString();
+echo(true);
+regexBool(r.messages, "Trying without homotopy now");
+abs(val(p, 0) - 7) < 1e-6;
+abs(val(q, 0) + 5) < 1e-6;
+
+// Result:
+// true
+// ""
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// endResult

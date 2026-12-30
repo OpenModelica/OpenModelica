@@ -659,6 +659,7 @@ If there is no homotopy in the model
 
 If there is homotopy in the model or solving without homotopy failed
   - Try global homotopy approach with equidistant :math:`\lambda`.
+  - If this fails, solve without homotopy method.
 
 The default homotopy method will do three global equidistant steps from 0 to 1
 to solve the initialization system.
