@@ -9,6 +9,7 @@
 //! through [`CEngine`] and the driver.
 
 use core::ffi::{c_char, c_double, c_int, c_long, c_void};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use openmodelica_sim_meta::{SimMeta, driver, omclog};
 
@@ -46,19 +47,20 @@ struct Instance {
 const SIM_DATA: u32 = 0;
 
 fn instance_for(data: *mut DATA, thread_data: *mut threadData_t) -> &'static mut Instance {
-    if let Some(i) = instances().iter().position(|i| i.data == data) {
-        return &mut instances()[i];
+    if let Some(i) = instance(data) {
+        return i;
     }
     let (engine, meta) = engine_and_meta(data, thread_data);
     let sel = driver::StateSelection::new(&meta);
-    instances().push(Box::new(Instance {
+    let new = Box::new(Instance {
         data,
         engine,
         meta,
         sel,
         sync: None,
-    }));
-    instances().last_mut().expect("just pushed")
+    });
+    instances().0.push(new);
+    instance(data).expect("just pushed")
 }
 
 /// The engine over an instance's `DATA` and the model description it runs, once
@@ -81,11 +83,11 @@ pub(crate) fn engine_and_meta(data: *mut DATA, thread_data: *mut threadData_t) -
     (engine, meta)
 }
 
-struct Instances(core::cell::UnsafeCell<Vec<Box<Instance>>>);
-// One FMU component is driven by one thread at a time, which is the same
-// assumption C's own runtime makes of its globals.
-unsafe impl Sync for Instances {}
-static INSTANCES: Instances = Instances(core::cell::UnsafeCell::new(Vec::new()));
+struct Instances(Vec<Box<Instance>>);
+// One FMU component is driven by one thread at a time, but several components can
+// run in parallel, so only the list needs the lock.
+unsafe impl Send for Instances {}
+static INSTANCES: Mutex<Instances> = Mutex::new(Instances(Vec::new()));
 
 /// `CEngine` publishes the driver's mode into `solveContinuous`, which C only
 /// sets inside a nonlinear solve; the event-triggering math functions refresh
@@ -94,12 +96,15 @@ fn leave_driver(data: *mut DATA) {
     unsafe { (*(*data).simulationInfo).solveContinuous = 0 };
 }
 
-fn instances() -> &'static mut Vec<Box<Instance>> {
-    unsafe { &mut *INSTANCES.0.get() }
+fn instances() -> MutexGuard<'static, Instances> {
+    INSTANCES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The box stays at its address until `deInitializeDataStruc`.
 fn instance(data: *mut DATA) -> Option<&'static mut Instance> {
-    instances().iter_mut().find(|i| i.data == data).map(|i| &mut **i)
+    let mut all = instances();
+    let i: *mut Instance = &mut **all.0.iter_mut().find(|i| i.data == data)?;
+    Some(unsafe { &mut *i })
 }
 
 // ---------------------------------------------------------------------------
@@ -219,14 +224,17 @@ pub extern "C" fn calculateAllScalarLength(model_data: *mut MODEL_DATA) {
 #[unsafe(no_mangle)]
 pub extern "C" fn initializeDataStruc(data: *mut DATA, thread_data: *mut threadData_t) {
     crate::data::initialize_data_struc(data, thread_data);
-    crate::nls::install_hooks(data, thread_data, &model_prefix(data));
+    crate::nls::install_hooks(data, &model_prefix(data));
 }
 
 /// Forgets the instance. The `DATA` arrays are left to the process, as the
 /// simulation executable's are, so repeated instantiation grows.
 #[unsafe(no_mangle)]
 pub extern "C" fn deInitializeDataStruc(data: *mut DATA) {
-    instances().retain(|i| i.data != data);
+    let mut all = instances();
+    let gone = all.0.iter().position(|i| i.data == data).map(|i| all.0.swap_remove(i));
+    drop(all);
+    drop(gone);
 }
 
 #[unsafe(no_mangle)]
@@ -769,7 +777,7 @@ pub extern "C" fn setZCtol(relative_tol: c_double) {
     const TOL_HYSTERESIS: f64 = 1e-4;
     const MINIMAL_STEP_SIZE: f64 = 1e-12;
     let tol = TOL_HYSTERESIS * relative_tol.max(MINIMAL_STEP_SIZE);
-    unsafe { crate::support::tolZC = tol };
+    unsafe { *crate::support::zc_tol_slot() = tol };
     omclog::info!(
         omclog::EVENTS_V,
         false,

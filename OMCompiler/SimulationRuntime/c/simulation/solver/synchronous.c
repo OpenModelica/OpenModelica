@@ -357,7 +357,7 @@ void printClocks(BASECLOCK_DATA* baseClocks, int nBaseClocks)
   BASECLOCK_DATA* baseClock;
   SUBCLOCK_DATA* subClock;
 
-  if(omc_useStream[OMC_LOG_SYNCHRONOUS]) {
+  if(OMC_ACTIVE_STREAM(OMC_LOG_SYNCHRONOUS)) {
     infoStreamPrint(OMC_LOG_SYNCHRONOUS, 1, "Initialized synchronous timers.");
     infoStreamPrint(OMC_LOG_SYNCHRONOUS, 0, "Number of base clocks: %i", nBaseClocks);
     for(i=0; i<nBaseClocks; i++) {

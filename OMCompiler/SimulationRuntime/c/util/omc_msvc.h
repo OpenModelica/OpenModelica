@@ -54,6 +54,13 @@ static union MSVC_FLOAT_HACK __NAN = {{0x00, 0x00, 0xC0, 0x7F}};
 #define NAN (__NAN.Value)
 #endif
 
+/* A static variable with a value for each thread */
+#if defined(_MSC_VER)
+#define OMC_THREAD_LOCAL __declspec(thread)
+#else
+#define OMC_THREAD_LOCAL __thread
+#endif
+
 /* for non GNU compilers (clang-cl supports __attribute__, so exclude it) */
 #if !defined(__GNUC__) && !defined(__clang__)
 #define __attribute__(x)

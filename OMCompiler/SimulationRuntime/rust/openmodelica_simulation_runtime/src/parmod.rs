@@ -453,9 +453,10 @@ fn pool(main_td: *mut threadData_t) -> &'static Arc<Pool> {
         });
         let main = main_td as usize;
         let flags = openmodelica_solvers::simflags::flags();
+        let run = openmodelica_sim_meta::driver::run_flags();
         for w in 1..openmodelica_sim_meta::parmod::num_threads() as usize {
             let (p, f) = (Arc::clone(&pool), flags.clone());
-            std::thread::spawn(move || worker(p, f, main as *mut threadData_t, EVALUATING_THREAD_FLAGS + w));
+            std::thread::spawn(move || worker(p, f, run, main as *mut threadData_t, EVALUATING_THREAD_FLAGS + w));
         }
         pool
     })
@@ -486,12 +487,14 @@ fn thread_data_for(main: *mut threadData_t, flags_index: usize) -> *mut threadDa
 fn worker(
     pool: Arc<Pool>,
     flags: openmodelica_solvers::simflags::SimFlags,
+    run: &'static openmodelica_sim_meta::driver::RunFlags,
     main_td: *mut threadData_t,
     flags_index: usize,
 ) {
     // The run's simflags and `-lv` mask live in a thread-local under `std`, so a
     // worker that did not copy them would solve its tasks under the defaults.
     openmodelica_solvers::simflags::set_flags(flags);
+    openmodelica_sim_meta::driver::share_run_flags(run);
     openmodelica_solvers::counters::use_thread_counters();
     let td = thread_data_for(main_td, flags_index);
     let mut seen = 0u64;

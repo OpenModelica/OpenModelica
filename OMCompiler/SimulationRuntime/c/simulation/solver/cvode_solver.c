@@ -1021,7 +1021,7 @@ void cvode_save_statistics(void *cvode_mem, SOLVERSTATS *solverStats, threadData
   solverStats->nConvergenceTestFailures = tmp1;
 
   /* Get even more statistics */
-  if (omc_useStream[OMC_LOG_SOLVER_V])
+  if (OMC_ACTIVE_STREAM(OMC_LOG_SOLVER_V))
   {
     infoStreamPrint(OMC_LOG_SOLVER_V, 1, "### CVODEStats ###");
     /* Nonlinear stats */

@@ -50,17 +50,35 @@ fn newton(req: &mut GbNlsRequest) -> bool {
 
 /// C's `solverData->resScaling`, kept per gbode system across solves.
 fn with_res_scaling<R>(handle: u32, n: usize, f: impl FnOnce(&mut [f64]) -> R) -> R {
-    struct Store(core::cell::UnsafeCell<Vec<Vec<f64>>>);
-    unsafe impl Sync for Store {}
-    static STORE: Store = Store(core::cell::UnsafeCell::new(Vec::new()));
-    // gbode runs on one thread, as the rest of this crate's rosters assume.
-    let all = unsafe { &mut *STORE.0.get() };
-    let h = handle as usize;
-    if all.len() <= h {
-        all.resize(h + 1, Vec::new());
+    res_scaling::with(|all| {
+        let h = handle as usize;
+        if all.len() <= h {
+            all.resize(h + 1, Vec::new());
+        }
+        if all[h].len() != n {
+            all[h] = vec![0.0; n];
+        }
+        f(&mut all[h])
+    })
+}
+
+/// Thread-local under `std`, a static in-wasm.
+mod res_scaling {
+    use alloc::vec::Vec;
+
+    #[cfg(feature = "std")]
+    pub fn with<R>(f: impl FnOnce(&mut Vec<Vec<f64>>) -> R) -> R {
+        std::thread_local! {
+            static STORE: core::cell::RefCell<Vec<Vec<f64>>> = const { core::cell::RefCell::new(Vec::new()) };
+        }
+        STORE.with_borrow_mut(f)
     }
-    if all[h].len() != n {
-        all[h] = vec![0.0; n];
+
+    #[cfg(not(feature = "std"))]
+    pub fn with<R>(f: impl FnOnce(&mut Vec<Vec<f64>>) -> R) -> R {
+        struct Store(core::cell::UnsafeCell<Vec<Vec<f64>>>);
+        unsafe impl Sync for Store {}
+        static STORE: Store = Store(core::cell::UnsafeCell::new(Vec::new()));
+        f(unsafe { &mut *STORE.0.get() })
     }
-    f(&mut all[h])
 }

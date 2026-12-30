@@ -1234,7 +1234,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   solverInfo->solverStatsTmp.nConvergenceTestFailures = tmp;
 
   /* get more statistics */
-  if (omc_useStream[OMC_LOG_SOLVER_V])
+  if (OMC_ACTIVE_STREAM(OMC_LOG_SOLVER_V))
   {
     long int tmp1,tmp2;
     double dtmp;

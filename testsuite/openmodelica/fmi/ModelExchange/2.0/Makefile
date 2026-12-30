@@ -27,6 +27,7 @@ FmuValueAccess.mos \
 fmi2_builddescription.mos \
 fmi2_import_initial_event.mos \
 SamePlatform.mos \
+ParallelInstances.mos \
 StateDerivativeAliases.mos \
 StringParameters.mos \
 StructuredNames.mos \

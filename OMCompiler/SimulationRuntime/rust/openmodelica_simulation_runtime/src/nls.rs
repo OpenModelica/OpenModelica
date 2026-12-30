@@ -350,8 +350,9 @@ impl nls::NlsState for CState {
             (*self.sys).solved = NLS_FAILED;
             // First-writer-wins, as C throws out of the equation list at the first
             // failure and never reports a later one.
-            if NLS_FAIL_SLOT == 0 {
-                NLS_FAIL_SLOT = eq_index as i32 + 1;
+            let slot = crate::support::nls_fail_slot();
+            if *slot == 0 {
+                *slot = eq_index as i32 + 1;
             }
         }
     }
@@ -945,21 +946,22 @@ pub fn clean_history_after_event(data: *mut DATA, time: f64) {
 // What the solver leaves to the runtime around it
 // ---------------------------------------------------------------------------
 
-struct PrefixCell(core::cell::UnsafeCell<String>);
-// A simulation executable runs one model on one thread, as the C runtime does.
-unsafe impl Sync for PrefixCell {}
-static PREFIX: PrefixCell = PrefixCell(core::cell::UnsafeCell::new(String::new()));
-static THREAD_DATA: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static PREFIX: std::sync::Mutex<&'static str> = std::sync::Mutex::new("");
 static MODEL_DATA_PTR: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+fn file_prefix() -> &'static str {
+    *PREFIX.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Give the shared solver this runtime's side of [`nls::host`]: C's
 /// `modelData->modelFilePrefix`, `omc_fopen` beside the result, and the jump a
 /// model error leaves through.
-pub fn install_hooks(data: *mut DATA, thread_data: *mut threadData_t, prefix: &str) {
-    *unsafe { &mut *PREFIX.0.get() } = String::from(prefix);
-    THREAD_DATA.store(thread_data as usize, core::sync::atomic::Ordering::Relaxed);
+pub fn install_hooks(data: *mut DATA, prefix: &str) {
+    if file_prefix() != prefix {
+        *PREFIX.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = String::from(prefix).leak();
+    }
     MODEL_DATA_PTR.store(data as usize, core::sync::atomic::Ordering::Relaxed);
-    nls::host::set_file_prefix(|| unsafe { &*PREFIX.0.get() });
+    nls::host::set_file_prefix(file_prefix);
     nls::host::set_write_file(|name, data| {
         if let Err(e) = std::fs::write(name, data) {
             omclog::warning!(omclog::STDOUT, false, "could not write {name}: {e}");
@@ -968,7 +970,10 @@ pub fn install_hooks(data: *mut DATA, thread_data: *mut threadData_t, prefix: &s
     nls::host::set_note_runtime_error(|msg| omclog::debug(omclog::ASSERT, false, msg));
     nls::host::set_note_runtime_error_flag(|| {});
     nls::host::set_var_names_lookup(|eq| {
-        let data = MODEL_DATA_PTR.load(core::sync::atomic::Ordering::Relaxed) as *mut DATA;
+        let data = match unsafe { crate::support::RUN_STATE.get().as_ref() } {
+            Some(s) => s.data,
+            None => MODEL_DATA_PTR.load(core::sync::atomic::Ordering::Relaxed) as *mut DATA,
+        };
         if data.is_null() {
             Vec::new()
         } else {

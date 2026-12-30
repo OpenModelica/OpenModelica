@@ -2,6 +2,7 @@
 //! `fmi3_capi.rs`): an [`openmodelica_fmi3_wasm::Instance`] over [`CEngine`] and
 //! the `DATA` it runs on, built as C's `fmi2Instantiate` builds it.
 
+use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use std::ffi::{CStr, CString};
 
@@ -117,12 +118,13 @@ impl Logger {
     }
 }
 
-/// Where the state machine's log hook reports to. One instance is driven by one
-/// thread at a time, and every entry point sets it first.
-static mut CURRENT: *const Logger = core::ptr::null();
+std::thread_local! {
+    /// Where the state machine's log hook reports to. Every entry point sets it first.
+    static CURRENT: Cell<*const Logger> = const { Cell::new(core::ptr::null()) };
+}
 
 fn log_hook(status: Status, category: &str, message: &str) {
-    if let Some(l) = unsafe { CURRENT.as_ref() } {
+    if let Some(l) = unsafe { CURRENT.get().as_ref() } {
         l.log(code(status), category, message);
     }
 }
@@ -192,7 +194,8 @@ pub(crate) struct Native {
     /// The runtime's thread-local state between calls: FMI lets the importer make
     /// each call from another thread.
     thread_state: core::cell::RefCell<ThreadState>,
-    depth: core::cell::Cell<u32>,
+    depth: Cell<u32>,
+    run_state: *mut crate::support::RunState,
     resources: Option<CString>,
     pub kind: Kind,
 }
@@ -252,7 +255,8 @@ impl Native {
     /// Also C's `setThreadData`: an external function finds `threadData` through
     /// the key, and the importer may have driven another instance since.
     fn bind(&self) {
-        unsafe { CURRENT = &self.logger };
+        CURRENT.set(&self.logger);
+        crate::support::RUN_STATE.set(self.run_state);
         openmodelica_fmi3_wasm::restore_logging(&self.log.borrow());
         #[cfg(unix)]
         unsafe {
@@ -270,7 +274,7 @@ impl Native {
         logger: Logger,
         call: &str,
     ) -> Option<Box<Native>> {
-        unsafe { CURRENT = &logger };
+        CURRENT.set(&logger);
         openmodelica_fmi3_wasm::set_log_hook(log_hook);
         openmodelica_fmi3_wasm::init_logging(name.to_string(), logging_on);
         crate::support::set_fmu_assert_report(report_assert);
@@ -297,7 +301,8 @@ impl Native {
             logger,
             log,
             thread_state: core::cell::RefCell::new(thread_state),
-            depth: core::cell::Cell::new(0),
+            depth: Cell::new(0),
+            run_state: crate::support::RUN_STATE.get(),
             resources,
             kind,
         });
@@ -316,6 +321,7 @@ impl Native {
                 let old = core::mem::replace(&mut self.inst, inst);
                 let old_data = core::mem::replace(&mut self.data, data);
                 let old_td = core::mem::replace(&mut self.thread_data, thread_data);
+                self.run_state = crate::support::RUN_STATE.get();
                 old.free();
                 release(old_data, old_td);
                 self.bind();
@@ -365,7 +371,7 @@ impl Native {
         self.inst.free();
         release(self.data, self.thread_data);
         self.thread_state.into_inner().swap();
-        unsafe { CURRENT = core::ptr::null() };
+        CURRENT.set(core::ptr::null());
     }
 }
 
