@@ -8279,6 +8279,13 @@ Set the Python executable that has omuq installed in Tools &gt; Options &gt; OMS
     </message>
 </context>
 <context>
+    <name>OutputPlainTextEdit</name>
+    <message>
+        <source>Wrap Lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>Parameter</name>
     <message>
         <source>Edit</source>
