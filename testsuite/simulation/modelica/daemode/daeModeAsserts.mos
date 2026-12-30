@@ -6,6 +6,7 @@
 // A violated assert must stop the simulation in DAE mode, too: between two
 // events, at the stop time and after the event that causes the violation. A
 // violation directly before a delayed jump must not change the delay history.
+// The min and max attributes are checked with a warning.
 
 setCommandLineOptions("--daeMode"); getErrorString();
 loadString("
@@ -59,6 +60,16 @@ package DAEModeAsserts
     der(x) = y;
     assert(noEvent(time < 0.75 - 1e-9 or y > 1.5), \"y too small\");
   end BeforeDelayedJump;
+
+  model MinMax
+    Real x(start = 0, fixed = true, max = 0.15);
+    Integer i(start = 0, fixed = true, max = 2);
+  equation
+    der(x) = sin(10*time);
+    when sample(0.1, 0.1) then
+      i = pre(i) + 1;
+    end when;
+  end MinMax;
 end DAEModeAsserts;
 "); getErrorString();
 
@@ -72,6 +83,7 @@ simulate(DAEModeAsserts.OnlyInEventIteration, numberOfIntervals = 10); getErrorS
 val(j, 1); getErrorString();
 simulate(DAEModeAsserts.BeforeDelayedJump, numberOfIntervals = 20); getErrorString();
 abs(val(z, 0.85) - 2.75) < 1e-6; getErrorString();
+simulate(DAEModeAsserts.MinMax, stopTime = 0.628318530718, numberOfIntervals = 50); getErrorString();
 // Result:
 // true
 // ""
@@ -137,5 +149,20 @@ abs(val(z, 0.85) - 2.75) < 1e-6; getErrorString();
 // end SimulationResult;
 // ""
 // true
+// ""
+// record SimulationResult
+//     resultFile = "DAEModeAsserts.MinMax_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.628318530718, numberOfIntervals = 50, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'DAEModeAsserts.MinMax', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_ASSERT        | info    | [<interactive>:54:5-54:48:writable]
+// |                 | |       | The following assertion has been violated at time 0.213628
+// |                 | |       | ((x <= 0.15), x=0.1535735424374359) --> \"Variable violating max constraint: x <= 0.15, has value: 0.153574\"
+// LOG_ASSERT        | info    | [<interactive>:55:5-55:48:writable]
+// |                 | |       | The following assertion has been violated at time 0.300000
+// |                 | |       | ((i <= 2), i=3) --> \"Variable violating max constraint: i <= 2, has value: 3\"
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
 // ""
 // endResult
