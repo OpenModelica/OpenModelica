@@ -505,13 +505,11 @@ public
         case Expression.CALL(call = call as Call.TYPED_CALL(fn = fn)) algorithm
           if Function.isDefaultRecordConstructor(fn) then
             children_args := call.arguments;
-          elseif Function.isNonDefaultRecordConstructor(fn) then
-            // ToDo: this has to be mapped correctly with the body.
-            //   for non default record constructors its not always the
-            //   case that inputs map 1:1 to attributes
-            children_args := call.arguments;
           else
-            children_args := Expression.getRecordElements(arg);
+            children_args := match getConstructorElements(fn)
+              case SOME(children_args) then list(FrontendInline.replaceInputs(elem, fn, call.arguments) for elem in children_args);
+              else Expression.getRecordElements(arg);
+            end match;
           end if;
         then children_args;
 
@@ -526,6 +524,23 @@ public
       end if;
     end if;
   end addInputArgTpl;
+
+  function getConstructorElements
+    "returns the record elements that a non default record constructor creates, in terms of its
+    inputs. NONE() if it is no such constructor or if it can not be inlined."
+    input Function fn;
+    output Option<list<Expression>> elements = NONE();
+  algorithm
+    if Function.isNonDefaultRecordConstructor(fn) then
+      elements := match FrontendInline.getConstructorRecord(fn)
+        local
+          list<Expression> fields;
+        case SOME(Expression.RECORD(elements = fields))
+        then SOME(if fn.attributes.generateEvents then fields else list(wrapEvents(field) for field in fields));
+        else NONE();
+      end match;
+    end if;
+  end getConstructorElements;
 
   function recordChildArg
     "constant record children are replaced by their literal binding, since constants

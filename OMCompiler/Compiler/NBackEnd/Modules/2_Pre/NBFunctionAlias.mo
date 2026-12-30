@@ -53,6 +53,7 @@ protected
   import ComponentRef = NFComponentRef;
   import Dimension = NFDimension;
   import Expression = NFExpression;
+  import FrontendInline = NFInline;
   import Operator = NFOperator;
   import NFFunction.Function;
   import NFInstNode.InstNode;
@@ -1296,9 +1297,9 @@ protected
   protected
     Absyn.Path path;
   algorithm
-    // do not replace record constructors
+    // do not replace record constructors that are inlined
     if Function.isDefaultRecordConstructor(fn)
-    or Function.isNonDefaultRecordConstructor(fn)
+    or (Function.isNonDefaultRecordConstructor(fn) and isSome(FrontendInline.getConstructorRecord(fn)))
     // do not replace impure functions
     or Function.isImpure(fn)
     // do not replace functions with no output

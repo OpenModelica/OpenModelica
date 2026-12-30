@@ -14,6 +14,7 @@ record_arrays.mos \
 RecordCausality.mos \
 AliasRecord.mos \
 recordConstantArgument.mos \
+recordConstructor.mos \
 recordArrayFunctionCall.mos \
 recordFieldSolve.mos \
 recordArrayFieldSize.mos \

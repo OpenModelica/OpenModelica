@@ -40,7 +40,6 @@ import Expression = NFExpression;
 
 protected
 import Binding = NFBinding;
-import Class = NFClass;
 import Component = NFComponent;
 import ComponentRef = NFComponentRef;
 import DAE;
@@ -50,6 +49,7 @@ import Flags;
 import NFFunction.Function;
 import NFInstNode.InstNode;
 import NFInstNode.NodeHandle;
+import NFPrefixes.Variability;
 import Statement = NFStatement;
 import Subscript = NFSubscript;
 import Type = NFType;
@@ -98,6 +98,7 @@ protected
   Statement stmt;
   Binding binding;
   Boolean success;
+  Option<Expression> record_exp;
 algorithm
   Expression.CALL(call = call) := callExp;
 
@@ -106,29 +107,16 @@ algorithm
     case Call.TYPED_CALL(fn = fn, arguments = args)
         guard not InstNode.isEmpty(InstNode.fromHandle(fn.node)) and InstNode.isNamed(InstNode.parentScope(InstNode.fromHandle(fn.node)), "'constructor'")
       algorithm
-        body := Function.getBody(fn);
+        record_exp := getConstructorRecord(fn);
 
-        if not (listEmpty(body) and listEmpty(fn.locals)) then
+        if isNone(record_exp) then
           exp := callExp;
           return;
         end if;
 
-        binding := Component.getBinding(InstNode.component(InstNode.fromHandle(listHead(fn.outputs))));
-
-        if Binding.hasExp(binding) then
-          exp := Binding.getExp(binding);
-          true := Expression.isRecord(exp);
-        else
-          exp := Class.makeRecordExp(InstNode.fromHandle(listHead(fn.outputs)), InstNode.fromHandle(fn.node), typed = true);
-        end if;
-
-        for i in fn.inputs loop
-          arg :: args := args;
-          arg := inlineCallExp(arg, forceInline);
-          exp := Expression.map(exp, func = function replaceCrefNode(node = i, value = arg));
-        end for;
+        args := list(inlineCallExp(a, forceInline) for a in args);
       then
-        exp;
+        replaceInputs(Util.getOption(record_exp), fn, args);
 
     // Normal function
     case Call.TYPED_CALL(fn = fn as Function.FUNCTION(inputs = inputs, outputs = outputs, locals = locals),
@@ -204,6 +192,48 @@ algorithm
   end match;
 end inlineCall;
 
+function getConstructorRecord
+  "Returns the record that a record constructor function creates, in terms of
+   its inputs. Returns NONE() if the bindings of the output do not define it."
+  input Function fn;
+  output Option<Expression> recordExp = NONE();
+protected
+  InstNode output_node;
+  Binding binding;
+  Expression exp;
+algorithm
+  if not (Function.hasSingleOrEmptyBody(fn) and listEmpty(Function.getBody(fn)) and listEmpty(fn.locals)) then
+    return;
+  end if;
+
+  output_node := InstNode.fromHandle(listHead(fn.outputs));
+  binding := Component.getImplicitBinding(InstNode.component(output_node), InstNode.fromHandle(fn.node));
+
+  if Binding.hasExp(binding) then
+    exp := Binding.getExp(binding);
+
+    // The default value of a field can depend on other fields.
+    if Expression.isRecord(exp) and not Expression.contains(exp, function isLocalCref(fn = fn)) then
+      recordExp := SOME(exp);
+    end if;
+  end if;
+end getConstructorRecord;
+
+function replaceInputs
+  "Replaces the inputs of a function by the arguments of a call of the function."
+  input output Expression exp;
+  input Function fn;
+  input list<Expression> args;
+protected
+  Expression arg;
+  list<Expression> rest_args = args;
+algorithm
+  for i in fn.inputs loop
+    arg :: rest_args := rest_args;
+    exp := Expression.map(exp, function replaceCrefNode(node = i, value = arg));
+  end for;
+end replaceInputs;
+
 function replaceFunctionalInputs
   "Replaces the functional inputs of a function by the arguments of a call of the
    function, where the expression calls them or applies some of their arguments."
@@ -253,6 +283,26 @@ algorithm
     else exp;
   end match;
 end replaceFunctionalInput;
+
+function isLocalCref
+  "Returns true for a reference to a variable that is not an input of the function."
+  input Expression exp;
+  input Function fn;
+  output Boolean res;
+protected
+  InstNode node;
+algorithm
+  res := match exp
+    case Expression.CREF(cref = ComponentRef.CREF())
+      algorithm
+        node := ComponentRef.node(ComponentRef.firstNonScope(exp.cref));
+      then
+        InstNode.isComponent(node) and not ComponentRef.isIterator(exp.cref) and
+        Component.variability(InstNode.component(node)) > Variability.CONSTANT and
+        not List.any(fn.inputs, function InstNode.refEqual(node1 = node));
+    else false;
+  end match;
+end isLocalCref;
 
 function isFunctionOf
   "Returns true if the function is the function of the given functional input."
