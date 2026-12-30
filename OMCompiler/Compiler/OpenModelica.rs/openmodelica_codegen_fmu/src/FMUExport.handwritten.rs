@@ -413,7 +413,8 @@ fn xml_text(w: &mut TextWriter, s: &str) {
 
 fn event_indicators(sc: &Ref<SimCode::SimCode>) -> Result<i32> {
     Ok(if Config::simCodeTarget()? == "Cpp" {
-        sc.zeroCrossings.len() as i32
+        // the zero crossings of sample() come last and are time events
+        sc.zeroCrossings.len() as i32 - sc.modelInfo.varInfo.numTimeEvents
     } else {
         sc.modelInfo.varInfo.numZeroCrossings
     })
