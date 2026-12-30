@@ -461,6 +461,7 @@ function buildRecordBinding
   input InstNode recordNode;
   input ArgumentMap map;
   input Boolean mutableParams;
+  input InstNode component = recordNode "The component, if recordNode is the base class of its type.";
   output Expression result;
 protected
   InstNode cls_node = InstNode.classScope(recordNode);
@@ -495,12 +496,19 @@ algorithm
         end for;
 
         // Replace references to record fields with those fields' bindings in the tree.
-        UnorderedMap.apply(local_map, function applyBindingReplacement(map = local_map));
+        if mutableParams then
+          UnorderedMap.apply(local_map, function applyBindingReplacement(map = local_map));
+        else
+          UnorderedMap.apply(local_map, function Expression.map(
+            func = function applyFieldReplacement(recordNode = component, map = local_map)));
+          UnorderedMap.apply(local_map, removeValueOfUnset);
+        end if;
+
         bindings := UnorderedMap.valueList(local_map);
       then
         Expression.makeRecord(InstNode.fullPath(cls_node), cls.ty, bindings);
 
-    case Class.TYPED_DERIVED() then buildRecordBinding(cls.baseClass, map, mutableParams);
+    case Class.TYPED_DERIVED() then buildRecordBinding(cls.baseClass, map, mutableParams, component);
   end match;
 end buildRecordBinding;
 
@@ -511,6 +519,74 @@ function applyBindingReplacement
 algorithm
   outExp := Expression.map(exp, function applyReplacements2(map = map));
 end applyBindingReplacement;
+
+function removeValueOfUnset
+  "Returns an expression without a value if it uses something without a value."
+  input Expression exp;
+  output Expression outExp;
+protected
+  Type ty;
+algorithm
+  outExp := match exp
+    case Expression.EMPTY() then exp;
+    case Expression.ARRAY() then Expression.mapArrayElements(exp, removeValueOfUnset);
+    case Expression.RECORD()
+      then Expression.makeRecord(exp.path, exp.ty, list(removeValueOfUnset(e) for e in exp.elements));
+
+    else
+      algorithm
+        if Expression.contains(exp, Expression.isEmpty) then
+          ty := Expression.typeOf(exp);
+          outExp := Expression.EMPTY(Type.arrayElementType(ty));
+
+          if Type.isArray(ty) then
+            outExp := Expression.fillType(ty, outExp);
+          end if;
+        else
+          outExp := exp;
+        end if;
+      then
+        outExp;
+  end match;
+end removeValueOfUnset;
+
+function applyFieldReplacement
+  "Replaces a reference to a field of the given record. A reference from the
+   scope of the record refers to the same element in an array of records."
+  input InstNode recordNode;
+  input ArgumentMap map;
+  input output Expression exp;
+protected
+  list<ComponentRef> cref_parts;
+  Expression repl_exp;
+algorithm
+  () := match exp
+    case Expression.CREF()
+      algorithm
+        cref_parts := ComponentRef.toListReverse(exp.cref, includeScope = true);
+
+        while not listEmpty(cref_parts) and not InstNode.refEqual(ComponentRef.node(listHead(cref_parts)), recordNode) loop
+          cref_parts := listRest(cref_parts);
+        end while;
+
+        if not listEmpty(cref_parts) and ComponentRef.isFromCref(listHead(cref_parts)) then
+          Error.addMessage(Error.UNSUPPORTED_LANGUAGE_FEATURE,
+            {"\"evaluation of a modifier that refers to " + ComponentRef.toString(exp.cref) + "\"",
+             "Assign the value in the algorithm section"});
+          fail();
+        elseif not listEmpty(cref_parts) and not listEmpty(listRest(cref_parts)) then
+          repl_exp := applyReplacementCrefParts(map, listRest(cref_parts), exp);
+
+          if not referenceEq(exp, repl_exp) then
+            exp := Expression.map(repl_exp, function applyFieldReplacement(recordNode = recordNode, map = map));
+          end if;
+        end if;
+      then
+        ();
+
+    else ();
+  end match;
+end applyFieldReplacement;
 
 function applyReplacements
   input ArgumentMap map;
@@ -540,14 +616,25 @@ function applyReplacementCref
   input ComponentRef cref;
   input Expression exp;
   output Expression outExp;
+algorithm
+  // Explode the cref into a list of parts in reverse order.
+  outExp := applyReplacementCrefParts(map, ComponentRef.toListReverse(cref, includeScope = true), exp);
+
+  if not referenceEq(outExp, exp) then
+    outExp := Expression.map(outExp, function applyReplacements2(map = map));
+  end if;
+end applyReplacementCref;
+
+function applyReplacementCrefParts
+  input ArgumentMap map;
+  input list<ComponentRef> crefParts;
+  input Expression exp;
+  output Expression outExp;
 protected
-  list<ComponentRef> cref_parts;
+  list<ComponentRef> cref_parts = crefParts;
   Option<Expression> repl_exp;
   InstNode parent, node;
 algorithm
-  // Explode the cref into a list of parts in reverse order.
-  cref_parts := ComponentRef.toListReverse(cref, includeScope = true);
-
   // If the list is empty it's probably an iterator or _, which shouldn't be replaced.
   if listEmpty(cref_parts) then
     outExp := exp;
@@ -582,13 +669,11 @@ algorithm
         end for;
       else
         Error.terminate(getInstanceName() + " could not find replacement for " +
-          ComponentRef.toString(cref), sourceInfo());
+          Expression.toString(exp), sourceInfo());
       end try;
     end if;
-
-    outExp := Expression.map(outExp, function applyReplacements2(map = map));
   end if;
-end applyReplacementCref;
+end applyReplacementCrefParts;
 
 function isRecordArrayReference
   "True for a mutable array of records and for parts of it, for example x[i].y."
