@@ -1023,6 +1023,14 @@ impl StepRetry {
         Ok(())
     }
 
+    /// The step ended at an event: its output point is still the next one.
+    fn store_event(&mut self, e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Result<()> {
+        let skip = self.skip;
+        self.store(e, sim_data, layout)?;
+        self.skip = skip;
+        Ok(())
+    }
+
     /// C's step size calculation after a failed step: the step from the accepted
     /// point towards the output point `target` ends at the returned time, short of
     /// `target` while the limit holds. `interval` is the distance of the output points.
@@ -1106,9 +1114,7 @@ impl StepRetry {
         }
         e.spatial_history(SpatialHistory::Restore);
         note_discrete_change();
-        if history {
-            seed_pre_from_live(e, sim_data, layout)?;
-        }
+        seed_pre_from_live(e, sim_data, layout)?;
         save_old_real(e, sim_data, layout)?; // C's `overwriteOldSimulationData`
         // The marks may come from the rejected point.
         discard_relations_outside(e, sim_data, layout)?;
@@ -10040,8 +10046,8 @@ enum Step {
     /// Out of budget mid-target; call again with the same `tout`.
     Yielded,
     Cancelled,
-    /// A `-noEquidistantTimeGrid` step short of `tout` was accepted. It is a step
-    /// of its own, as in C: the caller ends it and calls again with the same `tout`.
+    /// An event, or a `-noEquidistantTimeGrid` step short of `tout`. It is a step of
+    /// its own, as in C: the caller ends it and calls again.
     Accepted {
         grid_covered: bool,
         event_step: bool,
@@ -11157,6 +11163,12 @@ impl SolverCore {
                     if tout - troot < GRID_SKIP_EPS {
                         grid_covered = true;
                     }
+                    if rows.is_some() {
+                        return Ok(Step::Accepted {
+                            grid_covered,
+                            event_step,
+                        });
+                    }
                     continue;
                 }
             } else if target > self.t {
@@ -11264,6 +11276,12 @@ impl SolverCore {
                 }
                 None => {}
             }
+            if event_step && rows.is_some() {
+                return Ok(Step::Accepted {
+                    grid_covered,
+                    event_step,
+                });
+            }
             if target >= tout - eps {
                 // Preserve the outputs evaluated before committing the accepted point.
                 // With rows, the caller commits after writing that row.
@@ -11369,6 +11387,8 @@ pub struct CsDriver {
     zc0: Vec<f64>,
     /// C's `performSimulation` catch around one `fmi2DoStep`.
     retry: StepRetry,
+    /// The [`schedule_words`] of the point `retry` goes back to.
+    accepted: Vec<f64>,
 }
 
 /// What the master's Event Mode resolved; the integrator resumes as
@@ -11488,6 +11508,7 @@ impl CsDriver {
             resume: None,
             zc0,
             retry,
+            accepted: Vec::new(),
         })
     }
 
@@ -11531,36 +11552,52 @@ impl CsDriver {
         dss: &mut StateSelection,
     ) -> Result<CsStep> {
         let layout = &model.layout;
-        let sim_data = self.core.sim_data;
+        // The importer can have changed the inputs or handled an event.
+        self.accept(e, layout)?;
         let out = match self.attempt(e, model, t_target, defer, dss) {
             // C's `performSimulation` catch: back to the accepted point, half the
             // interval, then the rest; the rest failing leaves the master at half way.
-            Err(err) if is_model_throw(err) => match self.retry.undo(e, sim_data, layout, false)? {
-                None => return Err(err),
-                Some(t0) => {
-                    self.resync(e, layout, t0)?;
-                    match self.attempt(e, model, t0 + 0.5 * (t_target - t0), defer, dss)? {
-                        CsStep::Reached => {
-                            self.retry.store(e, sim_data, layout)?;
-                            match self.attempt(e, model, t_target, defer, dss) {
-                                Err(err) if is_model_throw(err) => {
-                                    let Some(t1) = self.retry.undo(e, sim_data, layout, false)? else {
-                                        return Err(err);
-                                    };
-                                    self.resync(e, layout, t1)?;
-                                    CsStep::Discarded
-                                }
-                                out => out?,
-                            }
-                        }
-                        other => other,
-                    }
+            Err(err) if is_model_throw(err) => {
+                if !self.undo(e, layout, false)? {
+                    return Err(err);
                 }
-            },
+                let t0 = self.core.t;
+                match self.attempt(e, model, t0 + 0.5 * (t_target - t0), defer, dss)? {
+                    CsStep::Reached => {
+                        self.accept(e, layout)?;
+                        match self.attempt(e, model, t_target, defer, dss) {
+                            Err(err) if is_model_throw(err) => {
+                                if !self.undo(e, layout, false)? {
+                                    return Err(err);
+                                }
+                                CsStep::Discarded
+                            }
+                            out => out?,
+                        }
+                    }
+                    other => other,
+                }
+            }
             out => out?,
         };
-        self.retry.store(e, sim_data, layout)?;
+        self.accept(e, layout)?;
         Ok(out)
+    }
+
+    fn accept(&mut self, e: &mut (dyn SimEngine + 'static), layout: &SimLayout) -> Result<()> {
+        self.retry.store(e, self.core.sim_data, layout)?;
+        self.accepted = self.schedule_words();
+        Ok(())
+    }
+
+    /// Back to the point of the last `accept`; `false` if the throw ends the step.
+    fn undo(&mut self, e: &mut (dyn SimEngine + 'static), layout: &SimLayout, settle: bool) -> Result<bool> {
+        let Some(t) = self.retry.undo(e, self.core.sim_data, layout, settle)? else {
+            return Ok(false);
+        };
+        set_schedule_words(Some(&mut self.samp), Some(&mut self.sync), &self.accepted);
+        self.resync(e, layout, t)?;
+        Ok(true)
     }
 
     /// The integrator back on the point `StepRetry::undo` restored.
@@ -11589,7 +11626,6 @@ impl CsDriver {
         let layout = &model.layout;
         let mut target = t_target;
         loop {
-            let schedule = layout.has_spatial_distribution.then(|| self.schedule_words());
             self.retry.tried = None;
             self.retry.open(e, &mut Vec::new());
             open_assert_window();
@@ -11612,17 +11648,13 @@ impl CsDriver {
             match out.and_then(|out| settled.and(caught).map(|_| out)) {
                 Err(err) if is_model_throw(err) && e.spatial_history(SpatialHistory::Needed) => {
                     self.retry.tried = Some(target - self.retry.time);
-                    let Some(t0) = self.retry.undo(e, sim_data, layout, self.core.settle_relations)? else {
+                    if !self.undo(e, layout, self.core.settle_relations)? {
                         return Err(err);
-                    };
-                    if let Some(schedule) = &schedule {
-                        self.set_schedule_words(schedule);
                     }
-                    self.resync(e, layout, t0)?;
-                    target = t0 + 0.5 * (target - t0);
+                    target = self.core.t + 0.5 * (target - self.core.t);
                 }
                 Ok(CsStep::Reached) if target < t_target => {
-                    self.retry.store(e, sim_data, layout)?;
+                    self.accept(e, layout)?;
                     target = t_target;
                 }
                 out => return out,
@@ -11871,9 +11903,6 @@ impl CsDriver {
         } else {
             MasterEvent::State
         });
-        if layout.has_spatial_distribution {
-            self.retry.store(e, sim_data, layout)?;
-        }
         Ok(up)
     }
 
@@ -12081,6 +12110,19 @@ impl EventsDriver {
         })
     }
 
+    /// C's `simulationUpdate` accepts the step at each event, so a later failure
+    /// does not undo the event.
+    fn accept_event(&mut self, e: &mut dyn SimEngine, layout: &SimLayout) -> Result<()> {
+        let sim_data = self.core.sim_data;
+        close_assert_window(e, sim_data)?;
+        self.retry.close(e)?;
+        self.retry.store_event(e, sim_data, layout)?;
+        self.reached = self.core.t;
+        self.did_event_step = true;
+        self.mid_row = false;
+        Ok(())
+    }
+
     /// C's skip of an output point an event step reached. At the last point the
     /// event was at `stop` up to rounding, so the run ends at `stop`.
     fn skip_row(&mut self, n_steps: u32, stop: f64) {
@@ -12165,198 +12207,184 @@ impl Driver for EventsDriver {
                     .unwrap_or_else(|| self.retry.clamp(tout_of(self.row), model.step_size()));
                 logging_window(e, self.core.t, tout);
                 let eps = reached_eps(tout, stop - start);
-                let mut grid_covered = false;
-                let mut event_step = false;
                 // C's step error check around the whole step.
                 self.retry.open(e, &mut self.rows);
                 open_assert_window();
                 // C's `updateContinuousSystem` landed on the grid point and nothing
                 // has moved the state since: the row is emitted from it, as C's is.
                 let mut evaluated = false;
-                // Handle every event (state or sample) up to `tout`, earliest first.
-                loop {
-                    check_alarm()?;
-                    rotate_old_real(e, sim_data, layout)?;
-                    self.samp.refresh(e, sim_data, self.core.t)?;
-                    let te = self.samp.next_time();
-                    let tc = self.sync.next_time();
-                    // A time event pulled in just past `tout` has carried `t` beyond it.
-                    let mut subtarget = tout.max(self.core.t);
-                    if tc >= self.core.t && tc <= subtarget + SYNC_EPS {
-                        subtarget = tc;
+                // The earliest event (state or sample) up to `tout` ends the step.
+                check_alarm()?;
+                rotate_old_real(e, sim_data, layout)?;
+                self.samp.refresh(e, sim_data, self.core.t)?;
+                let mut event_step = false;
+                let te = self.samp.next_time();
+                let tc = self.sync.next_time();
+                // A time event pulled in just past `tout` has carried `t` beyond it.
+                let mut subtarget = tout.max(self.core.t);
+                if tc >= self.core.t && tc <= subtarget + SYNC_EPS {
+                    subtarget = tc;
+                }
+                if te >= self.core.t && te <= subtarget + sample_pull_eps(model) {
+                    subtarget = te;
+                }
+                // A state event bracketed in (t, subtarget]?
+                let mut troot = None;
+                if layout.n_zc > 0 && subtarget - self.core.t > eps {
+                    evaluated = subtarget >= tout - eps;
+                    update_zero_crossings(e, sim_data, layout, subtarget, &mut scratch, evaluated, true)?;
+                    if zc_crossed(&zc0, &scratch) {
+                        troot = Some(locate_zc_root(
+                            e,
+                            sim_data,
+                            layout,
+                            time_scale(model.start_time, model.stop_time),
+                            self.core.t,
+                            subtarget,
+                            &zc0,
+                            &scratch,
+                        )?);
                     }
-                    if te >= self.core.t && te <= subtarget + sample_pull_eps(model) {
-                        subtarget = te;
+                }
+                if let Some((tleft, tr)) = troot {
+                    supersede(e, &mut evaluated);
+                    // The bisection left `SimData` at its last trial point.
+                    update_zero_crossings(e, sim_data, layout, tr, &mut scratch, false, false)?;
+                    let crossed = zc_crossed_idx(&zc0, &scratch);
+                    log_state_event(tr, &crossed, model);
+                    self.core.t = tr;
+                    self.core
+                        .note_chatter(model, crossed.first().copied().unwrap_or(usize::MAX))?;
+                    eval_event_left(e, sim_data, layout, sim_data + layout.real_off, tleft, &[], true)?;
+                    write_time(e, sim_data, tr)?;
+                    if !no_event_emit() {
+                        capture_row(e, &mut self.rows, sim_data, layout)?; // pre-event row
                     }
-                    // A state event bracketed in (t, subtarget]?
-                    let mut troot = None;
-                    if layout.n_zc > 0 && subtarget - self.core.t > eps {
-                        evaluated = subtarget >= tout - eps;
-                        update_zero_crossings(e, sim_data, layout, subtarget, &mut scratch, evaluated, true)?;
-                        if zc_crossed(&zc0, &scratch) {
-                            troot = Some(locate_zc_root(
-                                e,
-                                sim_data,
-                                layout,
-                                time_scale(model.start_time, model.stop_time),
-                                self.core.t,
-                                subtarget,
-                                &zc0,
-                                &scratch,
-                            )?);
-                        }
+                    fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, Some(&mut self.rows))?;
+                    event_update(e, sim_data, layout, None, tr)?;
+                    self.core.state_events += 1;
+                    self.core.walk_steps += 1;
+                    publish_steps(|| self.core.steps_taken());
+                    if emit_post_event_row(model, tr) {
+                        capture_row(e, &mut self.rows, sim_data, layout)?; // post-event row
                     }
-                    if let Some((tleft, tr)) = troot {
-                        supersede(e, &mut evaluated);
-                        // The bisection left `SimData` at its last trial point.
-                        update_zero_crossings(e, sim_data, layout, tr, &mut scratch, false, false)?;
-                        let crossed = zc_crossed_idx(&zc0, &scratch);
-                        log_state_event(tr, &crossed, model);
-                        self.core.t = tr;
-                        self.core
-                            .note_chatter(model, crossed.first().copied().unwrap_or(usize::MAX))?;
-                        eval_event_left(e, sim_data, layout, sim_data + layout.real_off, tleft, &[], true)?;
-                        write_time(e, sim_data, tr)?;
-                        if !no_event_emit() {
-                            capture_row(e, &mut self.rows, sim_data, layout)?; // pre-event row
-                        }
-                        fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, Some(&mut self.rows))?;
-                        event_update(e, sim_data, layout, None, tr)?;
-                        self.core.state_events += 1;
-                        self.core.walk_steps += 1;
-                        publish_steps(|| self.core.steps_taken());
-                        event_step = true;
-                        if emit_post_event_row(model, tr) {
-                            capture_row(e, &mut self.rows, sim_data, layout)?; // post-event row
-                        }
-                        check_asserts(e, sim_data, layout, omclog::INFO)?;
+                    check_asserts(e, sim_data, layout, omclog::INFO)?;
+                    if terminated(e, sim_data, layout)? {
+                        self.finished = true;
+                        return Ok(Advance::Terminated);
+                    }
+                    // The discrete update may have fired an event clock.
+                    if fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, Some(&mut self.rows))?
+                        && terminated(e, sim_data, layout)?
+                    {
+                        self.finished = true;
+                        return Ok(Advance::Terminated);
+                    }
+                    // C's "add event to spatialDistribution": the post-event
+                    // input jump becomes a discontinuity in the profile.
+                    store_operators(e, sim_data, layout)?;
+                    read_zero_crossings_after_event(e, sim_data, layout, &mut zc0)?;
+                    omclog::close(omclog::EVENTS);
+                    self.accept_event(e, layout)?;
+                    continue;
+                }
+                if !self.sync.is_empty() {
+                    write_time(e, sim_data, subtarget)?;
+                    self.sync.take_fired(e, subtarget)?;
+                }
+                // C's `handleTimers` runs before `handleEvents`, so `sample(u)`
+                // reads the left limit of a `u` the time event below changes.
+                let clocked = self.sync.next_time() <= subtarget + SYNC_EPS;
+                if clocked {
+                    supersede(e, &mut evaluated);
+                    event_step = true;
+                    self.core.t = subtarget;
+                    write_i32(e, sim_data + layout.rel_fresh_off, 0)?;
+                    eval_continuous(e, sim_data, layout)?;
+                    store_operators(e, sim_data, layout)?;
+                    if fire_clocks(
+                        e,
+                        &mut self.sync,
+                        model,
+                        sim_data,
+                        subtarget,
+                        SYNC_EPS,
+                        Some(&mut self.rows),
+                    )? {
                         if terminated(e, sim_data, layout)? {
                             self.finished = true;
                             return Ok(Advance::Terminated);
                         }
-                        // The discrete update may have fired an event clock.
-                        if fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, Some(&mut self.rows))?
-                            && terminated(e, sim_data, layout)?
-                        {
-                            self.finished = true;
-                            return Ok(Advance::Terminated);
-                        }
-                        // C's "add event to spatialDistribution": the post-event
-                        // input jump becomes a discontinuity in the profile.
-                        store_operators(e, sim_data, layout)?;
-                        read_zero_crossings_after_event(e, sim_data, layout, &mut zc0)?;
-                        omclog::close(omclog::EVENTS);
-                        if tout - tr < GRID_SKIP_EPS {
-                            grid_covered = true;
-                        }
-                        continue;
-                    }
-                    if !self.sync.is_empty() {
-                        write_time(e, sim_data, subtarget)?;
-                        self.sync.take_fired(e, subtarget)?;
-                    }
-                    // C's `handleTimers` runs before `handleEvents`, so `sample(u)`
-                    // reads the left limit of a `u` the time event below changes.
-                    let clocked = self.sync.next_time() <= subtarget + SYNC_EPS;
-                    if clocked {
-                        supersede(e, &mut evaluated);
-                        event_step = true;
-                        self.core.t = subtarget;
-                        write_i32(e, sim_data + layout.rel_fresh_off, 0)?;
-                        eval_continuous(e, sim_data, layout)?;
-                        store_operators(e, sim_data, layout)?;
-                        if fire_clocks(
-                            e,
-                            &mut self.sync,
-                            model,
-                            sim_data,
-                            subtarget,
-                            SYNC_EPS,
-                            Some(&mut self.rows),
-                        )? {
-                            if terminated(e, sim_data, layout)? {
-                                self.finished = true;
-                                return Ok(Advance::Terminated);
-                            }
-                            store_operators(e, sim_data, layout)?;
-                            if layout.n_zc > 0 {
-                                read_zero_crossings_after_event(e, sim_data, layout, &mut zc0)?;
-                            }
-                            if tout - subtarget < GRID_SKIP_EPS {
-                                grid_covered = true;
-                            }
-                        }
-                    }
-                    // No state event before the next sample time. Fire the sample if
-                    // it is due at or before this grid point; otherwise the interval
-                    // is clean up to `tout`.
-                    if te <= subtarget + sample_pull_eps(model) {
-                        supersede(e, &mut evaluated);
-                        event_step = true;
-                        log_time_event(e, te, &self.samp, model);
-                        write_i32(e, sim_data + layout.rel_fresh_off, 0)?; // held pre row
-                        if !no_event_emit() {
-                            emit_row(e, &mut self.rows, sim_data, layout, te, model.stop_time)?;
-                        }
-                        store_operators_at(e, sim_data, layout, te)?;
-                        fire_time_event(e, &mut self.samp, sim_data, layout, te, None)?;
-                        e.clean_nls_history(te);
-                        self.core.time_events += 1;
-                        self.core.note_time_event();
-                        self.core.walk_steps += 1;
-                        publish_steps(|| self.core.steps_taken());
-                        if emit_post_event_row(model, te) {
-                            emit_row(e, &mut self.rows, sim_data, layout, te, model.stop_time)?;
-                        }
-                        // The discrete update may have fired an event clock.
-                        if terminated(e, sim_data, layout)?
-                            || fire_clocks(e, &mut self.sync, model, sim_data, te, SYNC_EPS, Some(&mut self.rows))?
-                                && terminated(e, sim_data, layout)?
-                        {
-                            self.finished = true;
-                            return Ok(Advance::Terminated);
-                        }
-                        self.core.t = te;
                         store_operators(e, sim_data, layout)?;
                         if layout.n_zc > 0 {
                             read_zero_crossings_after_event(e, sim_data, layout, &mut zc0)?;
                         }
-                        omclog::close(omclog::EVENTS);
-                        if tout - te < GRID_SKIP_EPS {
-                            grid_covered = true;
-                        }
-                    } else if !clocked {
-                        break;
                     }
                 }
-                if !grid_covered {
-                    write_i32(e, sim_data + layout.rel_fresh_off, 0)?;
-                    let emitted = if evaluated {
-                        emit_row_evaluated(e, &mut self.rows, sim_data, layout, tout, model.stop_time)
-                    } else {
-                        emit_row(e, &mut self.rows, sim_data, layout, tout, model.stop_time)
-                    };
-                    close_assert_window(e, sim_data).and(emitted)?;
-                    if terminated(e, sim_data, layout)? {
-                        self.retry.end(e);
+                // No state event before the next sample time. Fire the sample if
+                // it is due at or before this grid point; otherwise the interval
+                // is clean up to `tout`.
+                if te <= subtarget + sample_pull_eps(model) {
+                    supersede(e, &mut evaluated);
+                    event_step = true;
+                    log_time_event(e, te, &self.samp, model);
+                    write_i32(e, sim_data + layout.rel_fresh_off, 0)?; // held pre row
+                    if !no_event_emit() {
+                        emit_row(e, &mut self.rows, sim_data, layout, te, model.stop_time)?;
+                    }
+                    store_operators_at(e, sim_data, layout, te)?;
+                    fire_time_event(e, &mut self.samp, sim_data, layout, te, None)?;
+                    e.clean_nls_history(te);
+                    self.core.time_events += 1;
+                    self.core.note_time_event();
+                    self.core.walk_steps += 1;
+                    publish_steps(|| self.core.steps_taken());
+                    if emit_post_event_row(model, te) {
+                        emit_row(e, &mut self.rows, sim_data, layout, te, model.stop_time)?;
+                    }
+                    // The discrete update may have fired an event clock.
+                    if terminated(e, sim_data, layout)?
+                        || fire_clocks(e, &mut self.sync, model, sim_data, te, SYNC_EPS, Some(&mut self.rows))?
+                            && terminated(e, sim_data, layout)?
+                    {
                         self.finished = true;
                         return Ok(Advance::Terminated);
                     }
+                    self.core.t = te;
                     store_operators(e, sim_data, layout)?;
                     if layout.n_zc > 0 {
-                        read_zero_crossings(e, sim_data, layout, &mut zc0)?;
-                        save_zc_pre(e, sim_data, layout)?;
+                        read_zero_crossings_after_event(e, sim_data, layout, &mut zc0)?;
                     }
-                    self.core.t = tout;
-                    self.core.walk_steps += 1;
-                    publish_steps(|| self.core.steps_taken());
-                } else {
-                    close_assert_window(e, sim_data)?;
+                    omclog::close(omclog::EVENTS);
                 }
+                if event_step {
+                    self.accept_event(e, layout)?;
+                    continue;
+                }
+                write_i32(e, sim_data + layout.rel_fresh_off, 0)?;
+                let emitted = if evaluated {
+                    emit_row_evaluated(e, &mut self.rows, sim_data, layout, tout, model.stop_time)
+                } else {
+                    emit_row(e, &mut self.rows, sim_data, layout, tout, model.stop_time)
+                };
+                close_assert_window(e, sim_data).and(emitted)?;
+                if terminated(e, sim_data, layout)? {
+                    self.retry.end(e);
+                    self.finished = true;
+                    return Ok(Advance::Terminated);
+                }
+                store_operators(e, sim_data, layout)?;
+                if layout.n_zc > 0 {
+                    read_zero_crossings(e, sim_data, layout, &mut zc0)?;
+                    save_zc_pre(e, sim_data, layout)?;
+                }
+                self.core.t = tout;
+                self.core.walk_steps += 1;
+                publish_steps(|| self.core.steps_taken());
                 self.retry.close(e)?;
                 self.retry.store(e, sim_data, layout)?;
                 self.reached = self.core.t;
-                self.did_event_step = event_step;
+                self.did_event_step = false;
                 self.row += u32::from(!self.retry.holds()); // a shortened step leaves its output point ahead
             }
             self.finished = true;
@@ -12424,7 +12452,11 @@ impl Driver for EventsDriver {
                     grid_covered,
                     event_step,
                 } => {
-                    self.grid_covered |= grid_covered;
+                    if event_step && !no_grid {
+                        self.accept_event(e, layout)?;
+                        continue;
+                    }
+                    self.grid_covered |= grid_covered && !self.retry.short;
                     self.did_event_step |= event_step;
                     self.mid_row = true;
                     self.retry.close(e)?;
@@ -12784,6 +12816,7 @@ unsafe extern "C" fn cvode_jac(
 #[cfg(sundials)]
 unsafe fn eval_roots(ctx: &mut ResCtx, t: f64, y: *const f64, yp: *const f64, gout: *mut f64) -> Result<()> {
     let e = unsafe { &mut *ctx.engine };
+    let hit_before = stage_hit(e, ctx.err_stage_addr);
     write_i32(e, ctx.sim_data + ctx.nls_fail_off, 0)?;
     write_time(e, ctx.sim_data, t)?;
     unsafe { ida_push_unknowns(ctx, y, yp) }?;
@@ -12799,7 +12832,11 @@ unsafe fn eval_roots(ctx: &mut ResCtx, t: f64, y: *const f64, yp: *const f64, go
     })?;
     set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
     let out = unsafe { core::slice::from_raw_parts_mut(gout as *mut u8, ctx.n_zc * 8) };
-    mem_read(e, ctx.sim_data + ctx.zc_probe_off, out)
+    mem_read(e, ctx.sim_data + ctx.zc_probe_off, out)?;
+    if !hit_before && stage_hit(e, ctx.err_stage_addr) {
+        return Err(ASSERT_ERR);
+    }
+    Ok(())
 }
 
 /// `CVRootFn`.

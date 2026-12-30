@@ -27,6 +27,7 @@ gbodeShorthands.mos \
 problem6-cvode.mos \
 problem6-irksco.mos \
 AlgebraicStepRetry.mos \
+EventStepRetry.mos \
 SchmittTriggerStepRetry.mos \
 StepAfterTimeEvent.mos \
 StiffLoopJacobian.mos \

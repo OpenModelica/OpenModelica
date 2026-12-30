@@ -92,6 +92,9 @@ typedef struct SIMULATION_LOOP {
   double* spatialCheckpoint;
   size_t spatialCheckpointSize;
   size_t spatialCheckpointCapacity;
+  double *eventCheckpoint;           /* eventStateWords before the update of the current step */
+  size_t eventCheckpointSize;        /* 0: not stored */
+  size_t eventCheckpointCapacity;
 } SIMULATION_LOOP;
 
 /**

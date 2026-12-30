@@ -279,6 +279,20 @@ static void clear_rt_step(DATA* data)
  */
 #define MAX_STEP_RETRIES 20
 
+/* An event is undone, too, if the state selection after it fails. */
+static void storeEventCheckpoint(DATA *data, threadData_t *threadData, SIMULATION_LOOP *loop)
+{
+  size_t size = eventStateWords(data, NULL);
+
+  if (size > loop->eventCheckpointCapacity) {
+    double *words = (double*) realloc(loop->eventCheckpoint, size * sizeof(double));
+    assertStreamReturn(threadData, words != NULL, , "Out of memory saving the state of the events");
+    loop->eventCheckpoint = words;
+    loop->eventCheckpointCapacity = size;
+  }
+  loop->eventCheckpointSize = eventStateWords(data, loop->eventCheckpoint);
+}
+
 /*! \fn retrySimulationStep
  *
  *  \param [ref] [data]
@@ -303,6 +317,9 @@ static void retrySimulationStep(DATA* data, threadData_t *threadData, SOLVER_INF
   /* restore old values and try another step with smaller step-size by dassl*/
   restoreOldValues(data);
   solverInfo->currentTime = data->localData[0]->timeValue;
+  if (solverInfo->loop.eventCheckpointSize > 0) {
+    setEventStateWords(data, solverInfo->loop.eventCheckpoint, solverInfo->loop.eventCheckpointSize, TRUE);
+  }
   overwriteOldSimulationData(data);
   /* the rejected event may have set the inputs of a later time */
   if (0 == externalInputEvent(data)) {
@@ -620,6 +637,7 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
         * update continuous system
         */
         infoStreamPrint(OMC_LOG_SOLVER, 1, "call solver from %g to %g (stepSize: %.15g)", solverInfo->currentTime, solverInfo->currentTime + solverInfo->currentStepSize, solverInfo->currentStepSize);
+        loop->eventCheckpointSize = 0;
         retValIntegrator = simulationStep(data, threadData, solverInfo);
         if (retValIntegrator && spatialDistributionNeedsHistory(data, 0)) omc_error_raise(threadData);
         infoStreamPrint(OMC_LOG_SOLVER, 0, "finished solver step %g", solverInfo->currentTime);
@@ -633,7 +651,10 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
           break;
         }
         if (data->modelData->nSpatialDistributions == 0 || (!retValIntegrator && !OMC_ERROR_RAISED()))
+        {
+          if (data->modelData->nStateSets > 0 && !OMC_ERROR_RAISED()) storeEventCheckpoint(data, threadData, loop);
           loop->timerFired = simulationUpdate(data, threadData, solverInfo) != NO_TIMER_FIRED;
+        }
         /* The step is only over if it came back clean. */
         if (!OMC_ERROR_RAISED()) {
         loop->retry = 0;
@@ -714,6 +735,9 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
 
   free(loop->spatialCheckpoint);
   loop->spatialCheckpoint = NULL;
+  free(loop->eventCheckpoint);
+  loop->eventCheckpoint = NULL;
+  loop->eventCheckpointCapacity = 0;
   fmtClose(&loop->fmt);
 
   if (omc_flag[FLAG_STEADY_STATE] && !loop->steadyStateReached) {
