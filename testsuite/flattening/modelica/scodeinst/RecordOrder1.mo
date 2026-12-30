@@ -26,12 +26,6 @@ end RecordOrder1;
 //   output R1 res;
 // end R1;
 //
-// function R2 "Automatically generated record constructor for R2"
-//   input Real y;
-//   input Real x;
-//   output R2 res;
-// end R2;
-//
 // class RecordOrder1
 //   Real r1.x;
 //   Real r1.y;

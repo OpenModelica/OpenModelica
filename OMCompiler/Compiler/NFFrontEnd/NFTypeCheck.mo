@@ -1979,6 +1979,7 @@ algorithm
         // Cast the result to the expected record type if necessary.
         if matchKind == MatchKind.CAST then
           expression := typeCastRecord(matched_elements, enode, expectedType, expression);
+          compatibleType := expectedType;
         end if;
       then
         ();
