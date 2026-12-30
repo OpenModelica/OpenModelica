@@ -125,7 +125,7 @@ public
             end if;
             (equations, initialEqs) := createWhenReplacementEquations(cref_map, equations, initialEqs, eqData.uniqueIndex);
 
-            // collect algorithm outputs and do not create start equations for them
+            // collect algorithm outputs, the start equations must not determine them
             EquationPointers.map(initialEqs, function collectAlgorithmOutputs(outputs = algorithm_outputs));
 
             // create the equations from fixed variables.
@@ -136,6 +136,7 @@ public
             (variables, initialVars, equations, initialEqs) := createStartEquations(varData.clocked_states, variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Clocked State", true);
             (variables, initialVars, equations, initialEqs) := createStartEquations(VariablePointers.fromList(list(var for var guard(not BVariable.isFixed(var)) in VariablePointers.toList(varData.parameters))),
               variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Parameter", false);
+            initialEqs := EquationPointers.map(initialEqs, addStartAssignments);
             (parameter_eqs, parameter_vars) := createParameterEquations(varData.parameters, new_iters, eqData.uniqueIndex, {}, {});
             (parameter_eqs, parameter_vars) := createParameterEquations(varData.resizables, new_iters, eqData.uniqueIndex, parameter_eqs, parameter_vars);
             (parameter_eqs, parameter_vars) := createParameterEquations(varData.records, new_iters, eqData.uniqueIndex, parameter_eqs, parameter_vars);
@@ -260,12 +261,14 @@ public
     input VariablePointers aliasVars;
     input Boolean clocked;
   protected
+    // the algorithm determines its outputs, they only need the value of $START.x
+    Boolean is_output = UnorderedSet.contains(BVariable.getVarName(var), algorithm_outputs);
     // previous(x) starts with the start value of x, fixed or not. Balancing adds $PRE.x = $START.x.
-    Boolean fixed = BVariable.isFixed(var) and not clocked;
+    Boolean fixed = BVariable.isFixed(var) and not (clocked or is_output);
   algorithm
     // variables only one algorithm uses are not part of the system, the init xml sets their start values
     // empty arrays have nothing to start
-    if not (UnorderedSet.contains(BVariable.getVarName(var), algorithm_outputs) or BVariable.isAlgorithmLocal(var) or BVariable.size(var) == 0) then
+    if not (BVariable.isAlgorithmLocal(var) or BVariable.size(var) == 0) then
       () := match Pointer.access(var)
         local
           ComponentRef name, start_name;
@@ -295,7 +298,7 @@ public
               return;
             end if;
           end if;
-          fixed_indices := if clocked then NONE() else BVariable.fixedIndices(var);
+          fixed_indices := if clocked or is_output then NONE() else BVariable.fixedIndices(var);
           if isSome(fixed_indices) then
             SOME(fixed_idx) := fixed_indices;
             createStartEquationSlice(Slice.SLICE(var, fixed_idx), ptr_start_vars, ptr_start_eqs, idx, true);
@@ -1677,6 +1680,44 @@ public
       else ();
     end match;
   end collectAlgorithmOutputs;
+
+  function addStartAssignments
+    "An algorithm starts with the start values of its outputs (MLS 11.1.2). Literal
+    start values are already set by the init xml, the others need x := $START.x."
+    input output Equation eqn;
+  protected
+    list<Statement> stmts = {};
+    ComponentRef start_cref;
+  algorithm
+    eqn := match eqn
+      local
+        Algorithm alg;
+        Pointer<Variable> var, start_var;
+        Option<Pointer<Variable>> start_opt;
+
+      case Equation.ALGORITHM(alg = alg) algorithm
+        for cref in List.flatten(list(BVariable.getRecordChildrenCrefOrSelf(o) for o in alg.outputs)) loop
+          var := BVariable.getVarPointer(cref, sourceInfo());
+          (start_opt, _) := BVariable.getVarStart(var);
+          stmts := match (BVariable.getStartAttribute(var), start_opt)
+            local
+              Expression start;
+            case (SOME(start), SOME(start_var)) guard(not (Expression.isLiteralXML(start) or BVariable.isPrevious(var))) algorithm
+              start_cref := ComponentRef.copySubscripts(cref, BVariable.getVarName(start_var));
+            then Statement.makeAssignment(Expression.fromCref(cref, true), Expression.fromCref(start_cref, true),
+              ComponentRef.getSubscriptedType(cref, true), DAE.emptyElementSource) :: stmts;
+            else stmts;
+          end match;
+        end for;
+        if not listEmpty(stmts) then
+          alg.statements := listAppend(stmts, alg.statements);
+          eqn.alg := Equation.setAlgorithmInputsOutputs(alg);
+        end if;
+      then eqn;
+
+      else eqn;
+    end match;
+  end addStartAssignments;
 
   annotation(__OpenModelica_Interface="nbackend");
 end NBInitialization;
