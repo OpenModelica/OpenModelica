@@ -39,8 +39,11 @@
 #include <QDialog>
 
 class LibraryTreeItem;
-class ElementInfo;
+class QGridLayout;
 class QLineEdit;
+namespace ModelInstance {
+  class Model;
+}
 
 class FunctionArgumentDialog : public QDialog
 {
@@ -48,11 +51,10 @@ public:
   explicit FunctionArgumentDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *parent = 0);
   QString getFunctionCallCommand();
 private:
-  bool isInput(const ElementInfo &elementInfo);
+  void addInputs(const ModelInstance::Model *pModel, QGridLayout *pLayout);
 
   LibraryTreeItem *mpLibraryTreeItem;
-  QList<ElementInfo*> mComponents;
-  QList<QLineEdit*> mEditors;
+  QList<QPair<QLineEdit*, bool>> mInputs; // the bool is true for a String
 };
 
 #endif // FUNCTIONPARAMETERDIALOG_H

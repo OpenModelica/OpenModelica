@@ -36,8 +36,12 @@
 #include "FunctionArgumentDialog.h"
 
 #include "LibraryTreeWidget.h"
-#include "Element/Element.h"
+#include "MainWindow.h"
+#include "Model.h"
+#include "OMC/OMCProxy.h"
+#include "Util/Helper.h"
 
+#include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QLineEdit>
 
@@ -58,26 +62,11 @@ FunctionArgumentDialog::FunctionArgumentDialog(LibraryTreeItem *pLibraryTreeItem
   pMainLayout->addWidget(pDescriptionGroupBox);
 
   // Function arguments
-  QList<ElementInfo> components = mpLibraryTreeItem->getComponentsList();
   QGroupBox *pInputsGroupBox = new QGroupBox(Helper::inputs);
   QGridLayout *pInputsGridLayout = new QGridLayout;
   pInputsGridLayout->setAlignment(Qt::AlignTop);
-  int row = 0;
-  for (int i = 0; i < components.size(); ++i) {
-    ElementInfo elementInfo = components[i];
-    if (!isInput(elementInfo)) {
-      continue;
-    }
-    // input name
-    pInputsGridLayout->addWidget(new Label(elementInfo.getName()), row, 0);
-    // input textbox
-    QLineEdit *pEditor = new QLineEdit();
-    mEditors.append(pEditor);
-    pInputsGridLayout->addWidget(pEditor, row, 1);
-    // input comment
-    pInputsGridLayout->addWidget(new Label(elementInfo.getComment()), row, 2);
-    ++row;
-  }
+  ModelInstance::Model model(MainWindow::instance()->getOMCProxy()->getModelInstance(mpLibraryTreeItem->getNameStructure()));
+  addInputs(&model, pInputsGridLayout);
 
   pInputsGroupBox->setLayout(pInputsGridLayout);
   pMainLayout->addWidget(pInputsGroupBox);
@@ -92,36 +81,36 @@ FunctionArgumentDialog::FunctionArgumentDialog(LibraryTreeItem *pLibraryTreeItem
   setLayout(pMainLayout);
 }
 
-QString FunctionArgumentDialog::getFunctionCallCommand()
+/*!
+ * \brief FunctionArgumentDialog::addInputs
+ * Adds an editor for each input of the function, also for the inherited ones.
+ * \param pModel
+ * \param pLayout
+ */
+void FunctionArgumentDialog::addInputs(const ModelInstance::Model *pModel, QGridLayout *pLayout)
 {
-  QString result = mpLibraryTreeItem->getNameStructure() + "(";
-  int inputArgIndex = 0;
-  QList<ElementInfo> components = mpLibraryTreeItem->getComponentsList();
-  for (int i = 0; i < components.size(); ++i) {
-    ElementInfo elementInfo = components[i];
-    if (!isInput(elementInfo)) {
-      continue;
+  foreach (const ModelInstance::Element *pElement, pModel->getElements()) {
+    if (pElement->isExtend()) {
+      if (pElement->getModel()) {
+        addInputs(pElement->getModel(), pLayout);
+      }
+    } else if (pElement->isComponent() && pElement->isPublic() && pElement->getDirectionPrefix() == "input") {
+      const int row = mInputs.size();
+      pLayout->addWidget(new Label(pElement->getName()), row, 0);
+      QLineEdit *pEditor = new QLineEdit;
+      pLayout->addWidget(pEditor, row, 1);
+      pLayout->addWidget(new Label(pElement->getComment()), row, 2);
+      mInputs.append(qMakePair(pEditor, pElement->getRootType() == "String"));
     }
-
-    QString value = mEditors[inputArgIndex]->text();
-
-    if (inputArgIndex != 0) {
-      result += ", ";
-    }
-
-    if (elementInfo.getClassName() == "String") {
-      result += "\"" + value + "\"";
-    } else {
-      result += value;
-    }
-
-    ++inputArgIndex;
   }
-  result += ")";
-  return result;
 }
 
-bool FunctionArgumentDialog::isInput(const ElementInfo &elementInfo)
+QString FunctionArgumentDialog::getFunctionCallCommand()
 {
-  return elementInfo.getCausality() == "input";
+  QStringList arguments;
+  for (const auto &input : std::as_const(mInputs)) {
+    const QString value = input.first->text();
+    arguments.append(input.second ? "\"" + value + "\"" : value);
+  }
+  return mpLibraryTreeItem->getNameStructure() + "(" + arguments.join(", ") + ")";
 }
