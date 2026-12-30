@@ -3897,13 +3897,10 @@ void MainWindow::runOMSensPlugin()
 {
   if (!mpOMSensPlugin) {
     // load OMSens plugin
-#ifdef Q_OS_MACOS
-    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("OMSens is not supported on macOS"), Helper::scriptingKind, Helper::errorLevel));
-    return;
-  }
-#else
 #ifdef Q_OS_WIN
     QPluginLoader loader(QString("%1/lib/%2/omc/omsensplugin.dll").arg(Helper::OpenModelicaHome, HOST_SHORT));
+#elif defined(Q_OS_MACOS)
+    QPluginLoader loader(QString("%1/lib/%2/omc/libomsensplugin.dylib").arg(Helper::OpenModelicaHome, HOST_SHORT));
 #else
     QPluginLoader loader(QString("%1/lib/%2/omc/libomsensplugin.so").arg(Helper::OpenModelicaHome, HOST_SHORT));
 #endif
@@ -3932,7 +3929,6 @@ void MainWindow::runOMSensPlugin()
   } else {
     QMessageBox::information(this, QString("%1 - %2").arg(Helper::applicationName).arg(Helper::information), tr("Please open a model before starting the OMSens plugin."), QMessageBox::Ok);
   }
-#endif
 }
 
 /*!
@@ -5293,7 +5289,6 @@ void MainWindow::createMenus()
     // add data CRML menu to menu bar
     menuBar()->addAction(pCRMLMenu->menuAction());
   }
-#ifndef Q_OS_MACOS
   // Sensitivity Optimization menu
   QMenu *pSensitivityOptimizationMenu = new QMenu(menuBar());
   pSensitivityOptimizationMenu->setTitle(Helper::sensitivityOptimization);
@@ -5301,7 +5296,6 @@ void MainWindow::createMenus()
   pSensitivityOptimizationMenu->addAction(mpRunOMSensAction);
   // add Sensitivity Optimization menu to menu bar
   menuBar()->addAction(pSensitivityOptimizationMenu->menuAction());
-#endif
   // Debug menu
   QMenu *pDebugMenu = new QMenu(menuBar());
   pDebugMenu->setTitle(tr("&Debug"));

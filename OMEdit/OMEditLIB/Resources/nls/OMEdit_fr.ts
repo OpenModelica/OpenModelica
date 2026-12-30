@@ -6822,10 +6822,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>OMSens is not supported on macOS</source>
-        <translation>OMSens n&apos;est pas pris en charge sur macOS</translation>
-    </message>
-    <message>
         <source>CRML Testsuite</source>
         <translation type="unfinished"></translation>
     </message>

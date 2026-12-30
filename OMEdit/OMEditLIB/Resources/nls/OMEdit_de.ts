@@ -6793,10 +6793,6 @@ Mit „Herunterladen...“ einen holen oder als Server-Programm einen vorhandene
         <translation>ngspice-Netzliste wird importiert und in Modelica-Code konvertiert</translation>
     </message>
     <message>
-        <source>OMSens is not supported on macOS</source>
-        <translation>OMSens wird unter macOS nicht unterstützt</translation>
-    </message>
-    <message>
         <source>Failed to load OMSens plugin. %1</source>
         <translation>Das OMSens-Plugin konnte nicht geladen werden. %1</translation>
     </message>

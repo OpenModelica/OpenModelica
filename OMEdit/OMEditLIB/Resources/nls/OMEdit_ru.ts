@@ -6668,10 +6668,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation>экспорта в изображение</translation>
     </message>
     <message>
-        <source>OMSens is not supported on macOS</source>
-        <translation>OMSens не поддерживается на macOS</translation>
-    </message>
-    <message>
         <source>Failed to load OMSens plugin. %1</source>
         <translation>Не удалось загрузить подключаемый модуль OMSens. %1</translation>
     </message>
