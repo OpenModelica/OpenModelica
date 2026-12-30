@@ -828,6 +828,37 @@ QString StringHandler::removeFirstLastSingleQuotes(QString value)
 }
 
 /*!
+ * \brief StringHandler::decodeCIdentifier
+ * Restores the quoted Modelica identifiers in a name of the generated C code,
+ * e.g. 'a b' is written as _omcQ_27a_20b_27.
+ * \param name
+ * \return
+ */
+QString StringHandler::decodeCIdentifier(const QString &name)
+{
+  static const QRegularExpression quoted("_omcQ(_27(?:_5C_[0-9A-F]{2}|_(?!27)[0-9A-F]{2}|[A-Za-z0-9])*_27)");
+  QString decoded;
+  int last = 0;
+  QRegularExpressionMatchIterator matches = quoted.globalMatch(name);
+  while (matches.hasNext()) {
+    const QRegularExpressionMatch match = matches.next();
+    const QByteArray encoded = match.captured(1).toLatin1();
+    QByteArray identifier;
+    for (int i = 0; i < encoded.size(); ++i) {
+      if (encoded.at(i) == '_') {
+        identifier.append(QByteArray::fromHex(encoded.mid(i + 1, 2)));
+        i += 2;
+      } else {
+        identifier.append(encoded.at(i));
+      }
+    }
+    decoded += name.mid(last, match.capturedStart() - last) + QString::fromUtf8(identifier);
+    last = match.capturedEnd();
+  }
+  return decoded + name.mid(last);
+}
+
+/*!
  * \brief StringHandler::getStrings
  * Splits a comma-separated string into a list of strings while preserving
  * Modelica expressions such as strings, arrays and records.
