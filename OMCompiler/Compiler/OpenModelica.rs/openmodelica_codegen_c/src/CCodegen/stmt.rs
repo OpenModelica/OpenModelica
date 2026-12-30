@@ -130,7 +130,8 @@ pub(crate) fn alg_stmt_assign_record(
         S::STMT_ASSIGN {
             exp1, exp, type_: ty, ..
         } if let E::CREF { componentRef, .. } = &**exp1 => {
-            assign_rhs_exp_to_record_cref(w, componentRef, exp, ty, ctx, pre, d)?;
+            let exp = U::copySharedArrays(componentRef, exp.clone())?;
+            assign_rhs_exp_to_record_cref(w, componentRef, &exp, ty, ctx, pre, d)?;
         }
         S::STMT_ASSIGN {
             exp1, exp, type_: ty, ..
@@ -262,9 +263,9 @@ pub(crate) fn alg_stmt_assign_arr(w: &mut W, stmt: &Ref<S>, ctx: &Context, d: &m
         }
         S::STMT_ASSIGN_ARR {
             lhs: lhsexp, exp: e, ..
-        } if let E::CREF { .. } = &**lhsexp => {
+        } if let E::CREF { componentRef, .. } = &**lhsexp => {
             let mut pre = W::buffer();
-            let exp_part = dae_exp(e, ctx, &mut pre, d)?;
+            let exp_part = dae_exp(&U::copySharedArrays(componentRef, e.clone())?, ctx, &mut pre, d)?;
             let assign = text(|w| alg_stmt_assign_arr_with_rhs_exp_str(w, lhsexp, &exp_part, ctx, &mut pre, d))?;
             wr!(w; &pre, SNL, &assign);
         }

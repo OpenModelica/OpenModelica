@@ -160,6 +160,7 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     "SimCodeCodegenUtil.codegenExpSanityCheck",
     "SimCodeCodegenUtil.contiguousSliceDims",
     "SimCodeCodegenUtil.contiguousSliceStart",
+    "SimCodeCodegenUtil.copySharedArrays",
     "SimCodeCodegenUtil.createJacContext",
     "SimCodeCodegenUtil.discreteChangeRanges",
     "SimCodeCodegenUtil.eqInfo",

@@ -28,6 +28,7 @@ RecordArrayLoop.mos \
 RecordTupleOutput.mos \
 RecordResidual.mos \
 RecordWhen1.mos \
+RecordSelfAssignment.mos \
 TestComplexSum1.mos \
 RecordArrayInAlgorithm.mos \
 TestComplexSum2.mos \

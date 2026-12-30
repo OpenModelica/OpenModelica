@@ -2649,6 +2649,107 @@ algorithm
   end match;
 end timeEventTrigger;
 
+public function copySharedArrays
+  "A record constructor shares the memory of the arrays that it gets. If they
+   are a part of target, target := rhs would change them before they are read.
+   Replaces such arrays with copies."
+  input DAE.ComponentRef target;
+  input DAE.Exp rhs;
+  output DAE.Exp exp;
+algorithm
+  exp := if Expression.isCref(rhs) or not Expression.isRecordType(Types.arrayElementType(Expression.typeof(rhs)))
+    then rhs else copySharedArrays2(target, rhs);
+end copySharedArrays;
+
+protected function copySharedArrays2
+  input DAE.ComponentRef target;
+  input output DAE.Exp exp;
+algorithm
+  () := match exp
+    case DAE.CREF()
+      algorithm
+        if ComponentReferenceBasics.crefPrefixOfIgnoreSubscripts(target, exp.componentRef) or
+           ComponentReferenceBasics.crefPrefixOfIgnoreSubscripts(exp.componentRef, target) then
+          exp := copyArrays(exp);
+        end if;
+      then ();
+
+    case DAE.ARRAY()
+      algorithm
+        exp.array := list(copySharedArrays2(target, e) for e in exp.array);
+      then ();
+
+    case DAE.MATRIX()
+      algorithm
+        exp.matrix := list(list(copySharedArrays2(target, e) for e in row) for row in exp.matrix);
+      then ();
+
+    case DAE.RECORD()
+      algorithm
+        exp.exps := list(copySharedArrays2(target, e) for e in exp.exps);
+      then ();
+
+    case DAE.IFEXP()
+      algorithm
+        exp.expThen := copySharedArrays2(target, exp.expThen);
+        exp.expElse := copySharedArrays2(target, exp.expElse);
+      then ();
+
+    case DAE.REDUCTION()
+      algorithm
+        exp.expr := copySharedArrays2(target, exp.expr);
+      then ();
+
+    else ();
+  end match;
+end copySharedArrays2;
+
+protected function copyArrays
+  "Returns the value of a cref with new memory for its arrays."
+  input DAE.Exp cref;
+  output DAE.Exp exp;
+algorithm
+  exp := match cref
+    local
+      Absyn.Path path;
+      list<DAE.Var> vars;
+
+    case DAE.CREF(ty = DAE.T_COMPLEX(varLst = vars, complexClassType = ClassInf.RECORD(path = path)))
+      then DAE.RECORD(path, list(copyArrays(Expression.generateCrefsExpFromExpVar(v, cref.componentRef)) for v in vars),
+        list(v.name for v in vars), cref.ty);
+
+    case DAE.CREF(ty = DAE.T_ARRAY())
+      guard Expression.isRecordType(Types.arrayElementType(cref.ty))
+      algorithm
+        (exp, _) := Expression.extendArrExp(cref, false);
+      then
+        copyRecordArray(exp);
+
+    case DAE.CREF(ty = DAE.T_ARRAY())
+      then Expression.makePureBuiltinCall("cat", {DAE.ICONST(1), cref}, cref.ty);
+
+    else cref;
+  end match;
+end copyArrays;
+
+protected function copyRecordArray
+  input output DAE.Exp exp;
+algorithm
+  exp := match exp
+    case DAE.ARRAY()
+      algorithm
+        exp.array := list(copyRecordArray(e) for e in exp.array);
+      then exp;
+
+    case DAE.MATRIX()
+      algorithm
+        exp.matrix := list(list(copyArrays(e) for e in row) for row in exp.matrix);
+      then exp;
+
+    else copyArrays(exp);
+  end match;
+end copyRecordArray;
+
 public function isInPlaceArrayOp
   "Whether exp is an element-wise operation on Real arrays that the C runtime
    can write into a given array, also into one of its operands. The element
