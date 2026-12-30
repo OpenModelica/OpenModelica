@@ -49,6 +49,8 @@ DLLDataDirection extern double maxStepFactor;
 DLLDataDirection extern double steadyStateTol;
 DLLDataDirection extern const size_t SIZERINGBUFFER;
 DLLDataDirection extern int compiledInDAEMode;
+/* the FMU is an acausal component (--fmuAcausalComponent) */
+DLLDataDirection extern int omc_fmuAcausalComponent;
 DLLDataDirection extern double numericalDifferentiationDeltaXlinearize;
 DLLDataDirection extern double numericalDifferentiationDeltaXsolver;
 DLLDataDirection extern double homAdaptBend;
