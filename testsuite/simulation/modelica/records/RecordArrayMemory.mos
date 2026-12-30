@@ -1,0 +1,99 @@
+// name:     RecordArrayMemory
+// keywords: record, array, memory leak
+// status:   correct
+// teardown_command: rm -rf RecordArrayMemory_* RecordArrayMemory RecordArrayMemory.exe RecordArrayMemory.c RecordArrayMemory.o RecordArrayMemory.makefile RecordArrayMemory.libs RecordArrayMemory.log
+//
+// Array literals and array constructors of records that contain arrays must
+// free their elements. The heap is measured with mallinfo of glibc; without
+// it the check is skipped.
+
+loadString("
+model RecordArrayMemory
+  record R
+    Real v[1000];
+  end R;
+
+  impure function heapInUse
+    output Real bytes;
+  external \"C\" bytes = heapInUse()
+    annotation(Include = \"
+#if defined(__linux__)
+#include <malloc.h>
+#endif
+static double heapInUse(void)
+{
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || __GLIBC_MINOR__ >= 33)
+  struct mallinfo2 m = mallinfo2();
+  return (double) m.uordblks + (double) m.hblkhd;
+#else
+  return 0;
+#endif
+}
+\");
+  end heapInUse;
+
+  function make
+    input Real x;
+    output R r;
+  algorithm
+    r := R(fill(x, 1000));
+    annotation(Inline = false);
+  end make;
+
+  function total
+    input R r[:];
+    output Real y;
+  algorithm
+    y := r[1].v[1] + r[2].v[1000];
+    annotation(Inline = false);
+  end total;
+
+  function evaluate
+    input Real x;
+    input Integer n;
+    output Real y = 0;
+  protected
+    R a = make(x);
+  algorithm
+    for i in 1:n loop
+      y := y + total({a, make(i*x)}) + total({make(i*j*x) for j in 1:2});
+    end for;
+    annotation(Inline = false);
+  end evaluate;
+
+  impure function growth
+    input Real x;
+    output Real y;
+    output Real bytes;
+  algorithm
+    y := evaluate(x, 10);
+    bytes := heapInUse();
+    y := evaluate(x, 1000);
+    bytes := heapInUse() - bytes;
+    annotation(Inline = false);
+  end growth;
+
+  discrete Real y(start = 0, fixed = true), bytes(start = 0, fixed = true);
+algorithm
+  when time >= 0.5 then
+    (y, bytes) := growth(1);
+  end when;
+end RecordArrayMemory;
+"); getErrorString();
+simulate(RecordArrayMemory, numberOfIntervals = 2); getErrorString();
+val(y, 1);
+val(bytes, 1) < 1e4;
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordArrayMemory_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 2, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordArrayMemory', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.003e6
+// true
+// endResult
