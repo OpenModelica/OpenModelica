@@ -65,7 +65,7 @@ checkModel(bug_5659_3); getErrorString();
 // The model is globally balanced with 2 equation(s) and variable(s).
 // 0 of these are trivial equation(s)."
 // ""
-// "Check of bug_5659_3 completed successfully.
+// "Check of bug_5659_3 completed with 1 error(s).
 // The model has 1 equation(s) and 2 variables(s).
 // 0 of these are trivial equation(s).
 // Error: The model has 1 equation(s) too few."

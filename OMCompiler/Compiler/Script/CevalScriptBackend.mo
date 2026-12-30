@@ -6627,9 +6627,6 @@ algorithm
     warnings := ErrorExt.getNumWarningMessages() - warnings;
     errors := ErrorExt.getNumErrorMessages() - errors;
 
-    msg_lines := {stringAppendList({"Check of ", classNameStr, " completed successfully",
-                                    format_errors(warnings, errors), "."})};
-
     // Report if the class is globally balanced or not, for classes that can be.
     if not (NFRestriction.isFunction(flatModel.restriction) or
             NFRestriction.isConnector(flatModel.restriction) or
@@ -6655,10 +6652,16 @@ algorithm
           elseif not (NFExpression.isInteger(varSizeExp) and NFExpression.isInteger(eqnSizeExp)) then
             // The balance of the class depends on parameters with no default values.
             msg_lines := stringAppendList({"The global balance of the ", resStr, " depends on parameters with no default values."}) :: msg_lines;
+          elseif not (NFRestriction.isModel(flatModel.restriction) or NFRestriction.isBlock(flatModel.restriction)) then
+            // Only models and blocks have to be balanced.
+          elseif not stringEmpty(NFCheckModel.needsEnclosingModel(flatModel)) then
+            msg_lines := stringAppendList({"The ", resStr, " has ", NFCheckModel.needsEnclosingModel(flatModel),
+                                           ", so its global balance depends on the model that uses it."}) :: msg_lines;
           else
             // The class is just globally unbalanced.
             varSize := stringInt(varsStr);
             eqnSize := stringInt(eqnsStr);
+            errors := errors + 1;
             msg_lines := stringAppendList({"Error: The ", resStr, " has ", String(abs(eqnSize - varSize)),
                                            " equation(s) too ", if eqnSize > varSize then "many." else "few."}) :: msg_lines;
           end if;
@@ -6666,7 +6669,9 @@ algorithm
       end if;
     end if;
 
-    retStr := stringDelimitList(MetaModelica.Dangerous.listReverseInPlace(msg_lines), "\n");
+    retStr := stringDelimitList(stringAppendList({"Check of ", classNameStr, " completed",
+      if errors == 0 then " successfully" else "", format_errors(warnings, errors), "."}) ::
+      MetaModelica.Dangerous.listReverseInPlace(msg_lines), "\n");
   else
     if Interactive.existClass(className, SymbolTable.getAbsyn()) then
       warnings := ErrorExt.getNumWarningMessages() - warnings;
