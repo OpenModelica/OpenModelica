@@ -873,6 +873,7 @@ bool LibraryTreeItem::isSimulationAllowed()
     case StringHandler::Model:
     case StringHandler::Class:
     case StringHandler::Block:
+    case StringHandler::Optimization:
       return true;
     default:
       return false;
