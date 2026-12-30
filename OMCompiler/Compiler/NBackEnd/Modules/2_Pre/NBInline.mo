@@ -58,6 +58,7 @@ protected
   import ComponentRef = NFComponentRef;
   import Dimension = NFDimension;
   import Expression = NFExpression;
+  import FrontendInline = NFInline;
   import NFFunction.Function;
   import NFFlatten.FunctionTree;
   import InstNode = NFInstNode.InstNode;
@@ -1393,13 +1394,13 @@ protected
       case Expression.RECORD_ELEMENT(recordExp = Expression.CALL(call = call as Call.TYPED_CALL(fn = fn))) algorithm
         if Function.isDefaultRecordConstructor(fn) then
           new_exp := listGet(call.arguments, exp.index);
-        elseif Function.isNonDefaultRecordConstructor(fn) then
-          // ToDo: this has to be mapped correctly with the body.
-          //   for non default record constructors its not always the
-          //   case that inputs map 1:1 to attributes
-          new_exp := listGet(call.arguments, exp.index);
         else
-          new_exp := exp;
+          new_exp := match Replacements.getConstructorElements(fn)
+            local
+              list<Expression> elements;
+            case SOME(elements) then FrontendInline.replaceInputs(listGet(elements, exp.index), fn, call.arguments);
+            else exp;
+          end match;
         end if;
       then new_exp;
 
