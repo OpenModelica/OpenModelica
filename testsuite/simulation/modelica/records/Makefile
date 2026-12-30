@@ -36,6 +36,7 @@ Ticket12135.mos \
 Ticket12135_inline.mos \
 Ticket13009.mos \
 Ticket14485.mos \
+RecordOneMember.mos \
 Ticket16177.mos \
 Ticket16960.mos \
 Ticket18769.mos \
