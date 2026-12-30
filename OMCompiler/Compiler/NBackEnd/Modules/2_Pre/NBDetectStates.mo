@@ -193,7 +193,8 @@ protected
         varData.knowns            := knowns;
         varData.initials          := initials;
         varData.derivatives       := derivatives;
-        varData.algebraics        := algebraics;
+        // a clocked Real is algebraic until previous() makes it a clocked state
+        varData.algebraics        := VariablePointers.removeList(VariablePointers.toList(clocked_states), algebraics);
         varData.discretes         := discretes;
         varData.discrete_states   := discrete_states;
         varData.clocked_states    := clocked_states;

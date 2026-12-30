@@ -1,0 +1,155 @@
+// name:     clockedExpressions.mos
+// keywords: synchronous features, subSample, superSample
+// status:   correct
+// cflags:   --newBackend
+// teardown_command: rm -rf clockedExpressions.Arrays.* clockedExpressions.Arrays_* clockedExpressions.Cycle.* clockedExpressions.Cycle_* clockedExpressions.Expressions.* clockedExpressions.Functions.* clockedExpressions.Functions_* clockedExpressions.MixedArray.* clockedExpressions.MixedArray_* clockedExpressions.Expressions_* clockedExpressions.Order.* clockedExpressions.Order_* output.log
+//
+// The sub-clock conversion operators in expressions and with arrays,
+// and sub-partitions that need the results of several other ones.
+//
+
+loadString("
+package clockedExpressions
+  model Expressions
+    Clock clk = Clock(1, 10);
+    Real a = sample(time, clk);
+    Real d = sample(10*time, clk);
+    Real x(start = 0);
+    Real s1 = subSample(a, 2) + 1;
+    Real s2 = subSample(a, 2) + subSample(d, 2);
+    Real s3 = 2*subSample(a + x, 2);
+    Real s4;
+  equation
+    x = previous(x) + 1;
+    subSample(x, 2) = 2*s4;
+  end Expressions;
+
+  model MixedArray
+    Real a[2] = {sample(time, Clock(1, 10)), sample(2*time)};
+    Real s = shiftSample(a[1], 3, 2);
+    Real b = a[2];
+  end MixedArray;
+
+  model Arrays
+    Clock clk = Clock(1, 10);
+    Real u[2] = {time, 2*time};
+    Real a[2] = sample(u, clk);
+    Real s1[2] = subSample(a, 2);
+    Real s2[2] = subSample(a, 2) + {1, 2};
+    Real b[2];
+    Real s3 = shiftSample(b[2], 3, 2);
+  equation
+    b[1] = a[1];
+    b[2] = previous(b[1]);
+  end Arrays;
+
+  model Order
+    Clock clk = Clock(1, 10);
+    Real a = sample(time, clk);
+    Real s1, s2, y;
+  equation
+    s1 = subSample(a, 2);
+    s2 = subSample(a, 3);
+    y = superSample(s1, 2) + 100*superSample(s2, 3);
+  end Order;
+
+  model Cycle
+    Clock clk = Clock(1, 10);
+    Real a = sample(time, clk);
+    Real s = subSample(a, 2);
+    Real b = superSample(s, 2);
+    Real c = a + b + 100*previous(a);
+    Real d = previous(c) + a;
+  end Cycle;
+
+  model Functions
+    Clock clk = Clock(1, 10);
+    Real a = sample(10*time, clk);
+    Boolean first(start = true, fixed = true) = false;
+    Real f1 = floor(a/2 + 0.1);
+    Real f2 = mod(a + 0.5, 3);
+    Real f3 = if previous(first) then 100 else a;
+  end Functions;
+end clockedExpressions;
+"); getErrorString();
+
+echo(false);
+r := simulate(clockedExpressions.Expressions, stopTime = 0.5);
+echo(true);
+getErrorString();
+// all have the values of the ticks at 0.0, 0.2, 0.4
+{val(s1, 0.05), val(s1, 0.15), val(s1, 0.25), val(s1, 0.35), val(s1, 0.45)};
+{val(s2, 0.05), val(s2, 0.15), val(s2, 0.25), val(s2, 0.35), val(s2, 0.45)};
+{val(s3, 0.05), val(s3, 0.15), val(s3, 0.25), val(s3, 0.35), val(s3, 0.45)};
+{val(s4, 0.05), val(s4, 0.15), val(s4, 0.25), val(s4, 0.35), val(s4, 0.45)};
+
+echo(false);
+r := simulate(clockedExpressions.Arrays, stopTime = 0.5);
+echo(true);
+getErrorString();
+{val(s1[1], 0.15), val(s1[2], 0.15), val(s1[1], 0.35), val(s1[2], 0.35)};
+{val(s2[1], 0.15), val(s2[2], 0.15), val(s2[1], 0.35), val(s2[2], 0.35)};
+{val(s3, 0.17), val(s3, 0.27), val(s3, 0.37), val(s3, 0.47)};
+
+echo(false);
+r := simulate(clockedExpressions.Order, stopTime = 0.7);
+echo(true);
+getErrorString();
+{val(y, 0.05), val(y, 0.25), val(y, 0.35), val(y, 0.45), val(y, 0.65)};
+
+// c has to be evaluated after s, but a before it
+echo(false);
+r := simulate(clockedExpressions.Cycle, stopTime = 0.5);
+echo(true);
+getErrorString();
+{val(c, 0.05), val(c, 0.15), val(c, 0.25), val(c, 0.35), val(c, 0.45)};
+{val(d, 0.05), val(d, 0.15), val(d, 0.25), val(d, 0.35), val(d, 0.45)};
+
+// one of the elements has an inferred clock
+echo(false);
+r := simulate(clockedExpressions.MixedArray, stopTime = 0.5);
+echo(true);
+getErrorString();
+{val(s, 0.17), val(s, 0.27), val(s, 0.37), val(s, 0.47)};
+{val(b, 0.05), val(b, 0.15), val(b, 0.25), val(b, 0.35)};
+
+// floor and mod have no events, and previous(first) is the start value at the first tick
+echo(false);
+r := simulate(clockedExpressions.Functions, stopTime = 0.5);
+echo(true);
+getErrorString();
+{val(f1, 0.05), val(f1, 0.15), val(f1, 0.25), val(f1, 0.35), val(f1, 0.45)};
+{val(f2, 0.05), val(f2, 0.15), val(f2, 0.25), val(f2, 0.35), val(f2, 0.45)};
+{val(f3, 0.05), val(f3, 0.15), val(f3, 0.25), val(f3, 0.35), val(f3, 0.45)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// {1.0, 1.0, 1.2, 1.2, 1.4}
+// {0.0, 0.0, 2.2, 2.2, 4.4}
+// {2.0, 2.0, 6.4, 6.4, 10.8}
+// {0.5, 0.5, 1.5, 1.5, 2.5}
+// true
+// ""
+// {0.0, 0.0, 0.2, 0.4}
+// {1.0, 2.0, 1.2, 2.4}
+// {0.0, 0.1, 0.2, 0.30000000000000004}
+// true
+// ""
+// {0.0, 0.2, 30.200000000000003, 30.400000000000002, 60.6}
+// true
+// ""
+// {0.0, 0.1, 10.4, 20.5, 30.800000000000004}
+// {0.0, 0.1, 0.30000000000000004, 10.700000000000001, 20.9}
+// true
+// ""
+// {0.1, 0.2, 0.30000000000000004, 0.4}
+// {0.0, 0.2, 0.4, 0.6000000000000001}
+// true
+// ""
+// {0.0, 0.0, 1.0, 1.0, 2.0}
+// {0.5, 1.5, 2.5, 0.5000000000000004, 1.5}
+// {100.0, 1.0, 2.0, 3.0000000000000004, 4.0}
+// endResult

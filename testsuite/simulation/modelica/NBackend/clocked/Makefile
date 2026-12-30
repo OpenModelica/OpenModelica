@@ -19,6 +19,7 @@ rationalConstructor1.mos \
 subSuperSample2.mos \
 subSample.mos \
 subSample_eq.mos \
+subClockOrder.mos \
 superSample.mos \
 sampleReference.mos \
 shiftSample.mos \
@@ -28,6 +29,8 @@ splitPartition.mos \
 implicitSignal.mos \
 variableInterval.mos \
 MSL_timeBasedStep.mos \
+clockedWhenSampling.mos \
+clockedExpressions.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

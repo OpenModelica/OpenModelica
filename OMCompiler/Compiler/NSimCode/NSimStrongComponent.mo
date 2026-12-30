@@ -737,7 +737,7 @@ public
       end for;
 
       // create all sub partition blocks and find the base partitions
-      for partition in listReverse(partitions) loop
+      for partition in listReverse(sortClocked(partitions)) loop
         // create the partition and get all clock dependencies
         (blcks, simCodeIndices)             := fromPartition(partition, simCodeIndices, simcode_map, equation_map);
         vars                                := SimVars.getPartitionVars(partition, simcode_map);
@@ -760,6 +760,68 @@ public
       // create base partitions
       (baseParts, eventClocks, simCodeIndices) := SimPartition.createBasePartitions(clock_collector, simCodeIndices);
     end createClockedBlocks;
+
+    function sortClocked
+      "brings the clocked partitions in the execution order: a sub-clock comes after the
+      sub-clocks whose variables it uses, because they can tick at the same time"
+      input output list<Partition.Partition> partitions;
+    protected
+      array<Partition.Partition> parts = listArray(partitions);
+      Integer n = arrayLength(parts);
+      UnorderedMap<ComponentRef, Integer> owner = UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
+      array<list<Integer>> dependencies = arrayCreate(n, {});
+      array<Boolean> visited = arrayCreate(n, false);
+      UnorderedSet<Integer> used;
+      list<Integer> order = {};
+    algorithm
+      for i in 1:n loop
+        for var in VariablePointers.toList(parts[i].unknowns) loop
+          UnorderedMap.add(ComponentRef.stripSubscriptsAll(BVariable.getVarName(var)), i, owner);
+        end for;
+      end for;
+      for i in 1:n loop
+        used := UnorderedSet.new(Util.id, intEq);
+        EquationPointers.mapExp(parts[i].equations, function collectOwners(owner = owner, used = used));
+        dependencies[i] := List.sort(UnorderedSet.toList(used), intGt);
+      end for;
+      for i in 1:n loop
+        order := visitClocked(i, dependencies, visited, order);
+      end for;
+      partitions := list(parts[i] for i in listReverse(order));
+    end sortClocked;
+
+    function visitClocked
+      input Integer i;
+      input array<list<Integer>> dependencies;
+      input array<Boolean> visited;
+      input output list<Integer> order;
+    algorithm
+      if not visited[i] then
+        visited[i] := true;
+        for j in dependencies[i] loop
+          order := visitClocked(j, dependencies, visited, order);
+        end for;
+        order := i :: order;
+      end if;
+    end visitClocked;
+
+    function collectOwners
+      input output Expression exp;
+      input UnorderedMap<ComponentRef, Integer> owner;
+      input UnorderedSet<Integer> used;
+    protected
+      Integer i;
+    algorithm
+      () := match exp
+        case Expression.CREF() algorithm
+          i := UnorderedMap.getOrDefault(ComponentRef.stripSubscriptsAll(exp.cref), owner, 0);
+          if i > 0 then
+            UnorderedSet.add(i, used);
+          end if;
+        then ();
+        else ();
+      end match;
+    end collectOwners;
 
     function createNoReturnBlocks
       input EquationPointers equations;

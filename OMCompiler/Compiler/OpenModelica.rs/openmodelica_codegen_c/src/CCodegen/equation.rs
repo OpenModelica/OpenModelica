@@ -600,7 +600,22 @@ pub(crate) fn equation_array_call_assign(w: &mut W, eq: &Ref<Eq>, ctx: &Context,
             if F::crefSubIsScalar(componentRef)? && CR::isStartCref(componentRef) {
                 let scatter =
                     text(|w| start_array_scatter(w, componentRef, &exp_type_from_exp_short(exp)?, &exp_part, d))?;
-                let txt_ = txt!(&pre, SNL, &scatter);
+                // like a scalar start value, it is the value of the variable too
+                let var = Expression::makeCrefExp(CR::popCref(componentRef.clone()), CR::crefTypeFull(componentRef)?)?;
+                let dest = dae_exp_cref_lhs(&var, ctx, &mut pre, d, false)?;
+                let txt_ = txt!(
+                    &pre,
+                    SNL,
+                    &scatter,
+                    SNL,
+                    "if (!OMC_ERROR_RAISED()) ",
+                    exp_type_from_exp_short(exp)?,
+                    "_array_copy_data(",
+                    &exp_part,
+                    ", ",
+                    &dest,
+                    ");"
+                );
                 skip_start_equation(w, componentRef, &txt_)?;
             } else {
                 if F::crefSubIsScalar(componentRef)? {

@@ -336,7 +336,7 @@ protected
           resolveAux(map, eqData.uniqueIndex, true, new_vars_disc, new_vars_cont, new_vars_init, new_vars_recd, new_eqns_disc, new_eqns_cont, new_eqns_init);
 
         // create clock alias equations
-        (new_eqns_clck, new_eqns_infr, new_vars_clck, new_vars_infr, clock_map, infer_map) := addClockedAlias(eqData.simulation, eqData.uniqueIndex);
+        (new_eqns_clck, new_eqns_infr, new_vars_clck, new_vars_infr, clock_map, infer_map) := addClockedAlias(eqData.simulation, eqData.clocked, eqData.uniqueIndex);
       then ();
       else ();
     end match;
@@ -1448,6 +1448,7 @@ protected
     "add clocked alias equations and variables
     Note: inferred clocks are handled as unknowns for partitioning"
     input EquationPointers equations;
+    input EquationPointers clocked;
     input Pointer<Integer> eqn_idx;
     output list<Pointer<Equation>> clock_eqns = {};
     output list<Pointer<Equation>> infer_eqns = {};
@@ -1463,6 +1464,8 @@ protected
     ComponentRef clock_name;
   algorithm
     EquationPointers.map(equations, function Partitioning.extractClocksEqn(
+      clck_coll = clck_coll, infr_coll = infr_coll, new_clocks = new_clocks, new_infers = new_infers, idx = idx));
+    EquationPointers.map(clocked, function Partitioning.extractClocksConversionEqn(
       clck_coll = clck_coll, infr_coll = infr_coll, new_clocks = new_clocks, new_infers = new_infers, idx = idx));
 
     // create clocks

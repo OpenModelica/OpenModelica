@@ -129,13 +129,13 @@ public
             EquationPointers.map(initialEqs, function collectAlgorithmOutputs(outputs = algorithm_outputs));
 
             // create the equations from fixed variables.
-            (variables, initialVars, equations, initialEqs) := createStartEquations(varData.states, variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "State");
-            (variables, initialVars, equations, initialEqs) := createStartEquations(varData.algebraics, variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Algebraic");
-            (variables, initialVars, equations, initialEqs) := createStartEquations(varData.discretes, variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Discrete");
-            (variables, initialVars, equations, initialEqs) := createStartEquations(varData.discrete_states, variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Discrete State");
-            (variables, initialVars, equations, initialEqs) := createStartEquations(varData.clocked_states, variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Clocked State");
+            (variables, initialVars, equations, initialEqs) := createStartEquations(varData.states, variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "State", false);
+            (variables, initialVars, equations, initialEqs) := createStartEquations(varData.algebraics, variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Algebraic", false);
+            (variables, initialVars, equations, initialEqs) := createStartEquations(varData.discretes, variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Discrete", false);
+            (variables, initialVars, equations, initialEqs) := createStartEquations(varData.discrete_states, variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Discrete State", false);
+            (variables, initialVars, equations, initialEqs) := createStartEquations(varData.clocked_states, variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Clocked State", true);
             (variables, initialVars, equations, initialEqs) := createStartEquations(VariablePointers.fromList(list(var for var guard(not BVariable.isFixed(var)) in VariablePointers.toList(varData.parameters))),
-              variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Parameter");
+              variables, initialVars, equations, initialEqs, eqData.uniqueIndex, algorithm_outputs, varData.aliasVars, "Parameter", false);
             (parameter_eqs, parameter_vars) := createParameterEquations(varData.parameters, new_iters, eqData.uniqueIndex, {}, {});
             (parameter_eqs, parameter_vars) := createParameterEquations(varData.resizables, new_iters, eqData.uniqueIndex, parameter_eqs, parameter_vars);
             (parameter_eqs, parameter_vars) := createParameterEquations(varData.records, new_iters, eqData.uniqueIndex, parameter_eqs, parameter_vars);
@@ -228,13 +228,14 @@ public
     input UnorderedSet<ComponentRef> algorithm_outputs;
     input VariablePointers aliasVars;
     input String str "only for debugging dump";
+    input Boolean clocked;
   protected
     Pointer<list<Pointer<Variable>>> ptr_start_vars = Pointer.create({});
     Pointer<list<Pointer<Variable>>> ptr_start_vars_init = Pointer.create({});
     Pointer<list<Pointer<Equation>>> ptr_start_eqs = Pointer.create({});
     list<Pointer<Equation>> start_eqs;
   algorithm
-    VariablePointers.mapPtr(states, function createStartEquation(ptr_start_vars = ptr_start_vars, ptr_start_vars_init = ptr_start_vars_init, ptr_start_eqs = ptr_start_eqs, idx = idx, algorithm_outputs = algorithm_outputs, aliasVars = aliasVars));
+    VariablePointers.mapPtr(states, function createStartEquation(ptr_start_vars = ptr_start_vars, ptr_start_vars_init = ptr_start_vars_init, ptr_start_eqs = ptr_start_eqs, idx = idx, algorithm_outputs = algorithm_outputs, aliasVars = aliasVars, clocked = clocked));
     start_eqs := Pointer.access(ptr_start_eqs);
 
     variables := BVariable.VariablePointers.addList(Pointer.access(ptr_start_vars), variables);
@@ -257,6 +258,10 @@ public
     input Pointer<Integer> idx;
     input UnorderedSet<ComponentRef> algorithm_outputs;
     input VariablePointers aliasVars;
+    input Boolean clocked;
+  protected
+    // previous(x) starts with the start value of x, fixed or not. Balancing adds $PRE.x = $START.x.
+    Boolean fixed = BVariable.isFixed(var) and not clocked;
   algorithm
     // variables only one algorithm uses are not part of the system, the init xml sets their start values
     // empty arrays have nothing to start
@@ -275,7 +280,7 @@ public
         // if it is an array create for-equation (fixed or unfixed)
         case Variable.VARIABLE() guard BVariable.isArray(var) algorithm
           // the start value of a function output is the call at the start values of its arguments
-          if not BVariable.isFixed(var) and BVariable.isFunctionAliasOrElement(var) then
+          if not fixed and BVariable.isFunctionAliasOrElement(var) then
             start_ok := Pointer.create(true);
             () := match BVariable.getStartAttribute(var)
               case SOME(start_exp) guard not Expression.isLiteralXML(start_exp) algorithm
@@ -290,20 +295,20 @@ public
               return;
             end if;
           end if;
-          fixed_indices := BVariable.fixedIndices(var);
+          fixed_indices := if clocked then NONE() else BVariable.fixedIndices(var);
           if isSome(fixed_indices) then
             SOME(fixed_idx) := fixed_indices;
             createStartEquationSlice(Slice.SLICE(var, fixed_idx), ptr_start_vars, ptr_start_eqs, idx, true);
             createStartEquationSlice(Slice.SLICE(var, {}), ptr_start_vars_init, ptr_start_eqs, idx, false);
-          elseif BVariable.isFixed(var) then
-            createStartEquationSlice(Slice.SLICE(var, {}), ptr_start_vars, ptr_start_eqs, idx, BVariable.isFixed(var));
+          elseif fixed then
+            createStartEquationSlice(Slice.SLICE(var, {}), ptr_start_vars, ptr_start_eqs, idx, true);
           else
-            createStartEquationSlice(Slice.SLICE(var, {}), ptr_start_vars_init, ptr_start_eqs, idx, BVariable.isFixed(var));
+            createStartEquationSlice(Slice.SLICE(var, {}), ptr_start_vars_init, ptr_start_eqs, idx, false);
           end if;
         then ();
 
         // create fixed scalar equation
-        case Variable.VARIABLE() guard BVariable.isFixed(var) algorithm
+        case Variable.VARIABLE() guard fixed algorithm
           name := BVariable.getVarName(var);
           start_exp := match BVariable.getStartAttribute(var)
             local
@@ -1604,8 +1609,16 @@ public
     exp := match exp
       local
         Call call;
-      case Expression.CALL(call = call as Call.TYPED_CALL()) guard(AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "$getPart") algorithm
-      then Expression.makeZero(Expression.typeOf(exp));
+        Expression arg;
+        ComponentRef start_cref;
+      case Expression.CALL(call = call as Call.TYPED_CALL()) guard(AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "$getPart")
+      then match Call.arguments(call)
+          // hold(x) is the start value of x before the first tick
+          case {arg as Expression.CREF()} algorithm
+            (start_cref, _) := BVariable.makeStartVar(arg.cref);
+          then Expression.fromCref(ComponentRef.copySubscripts(arg.cref, start_cref));
+          else Expression.makeZero(Expression.typeOf(exp));
+        end match;
       else exp;
     end match;
   end replaceClockedFunctions;
