@@ -374,7 +374,7 @@ pub(crate) fn dae_exp_reduction(exp: &Ref<E>, ctx: &Context, pre: &mut W, d: &mu
                     } => {
                         let rec_name = underscore_path(&ClassInfUtil::getStateName(record_state));
                         wr!(first_value;
-                            "alloc_", &rec_name, "_array(&", &res, ", 1, (_index_t)", &length, ");"
+                            "omc_array_alloc_1d(&", &res, ", ", &length, ", sizeof(", &rec_name, "));"
                         );
                     }
                     T::T_ARRAY { dims, .. } => {

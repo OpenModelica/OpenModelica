@@ -12,8 +12,8 @@ pub(crate) fn dae_exp_array(exp: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut De
             let array_var = temp_decl(&array_type_str, d)?;
             let rec_name = exp_type_short(t)?;
             wr!(pre;
-                @rc_release_before(&array_type_str, &array_var), "alloc_", &rec_name, "_array(&", &array_var,
-                ", 1, (_index_t)", array.len(), ");\n"
+                @rc_release_before(&array_type_str, &array_var), "omc_array_alloc_1d(&", &array_var, ", ",
+                array.len(), ", sizeof(", &rec_name, "));\n"
             );
             let params = text(|w| {
                 w.try_iter_idx(array.iter(), 1, "\n", |w, i1, e| {
