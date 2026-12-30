@@ -6485,6 +6485,16 @@ public
         else false;
       end match;
     end isNonlinearOrImplicit;
+
+    function isUnsolvable
+      input Solvability sol;
+      output Boolean b;
+    algorithm
+      b := match sol
+        case UNSOLVABLE() then true;
+        else false;
+      end match;
+    end isUnsolvable;
   end Solvability;
 
   function collectDependenciesEquation
@@ -6567,7 +6577,79 @@ public
 
       else UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
     end match;
+    updateImplicitConditionCrefs(eqn, occurrences, map, sol_map);
   end collectDependenciesEquation;
+
+  function updateImplicitConditionCrefs
+    "continuous variables in conditions are implicit if they also occur outside of the conditions,
+    e.g. y in y = noEvent(if y > 0 then a else b)"
+    input Equation eqn;
+    input UnorderedSet<ComponentRef> occurrences;
+    input UnorderedMap<ComponentRef, Integer> map;
+    input UnorderedMap<ComponentRef, Solvability> sol_map;
+  protected
+    list<ComponentRef> candidates;
+    UnorderedMap<ComponentRef, Dependency> dep_map;
+    UnorderedMap<ComponentRef, Solvability> outside;
+    UnorderedSet<ComponentRef> rep_set;
+  algorithm
+    candidates := list(cref for cref guard(Solvability.isUnsolvable(UnorderedMap.getOrDefault(cref, sol_map, Solvability.UNKNOWN()))
+      and BVariable.checkCref(cref, function BVariable.isContinuous(staticAsContinuous = true), sourceInfo())) in UnorderedSet.toList(occurrences));
+    if listEmpty(candidates) then return; end if;
+
+    dep_map := UnorderedMap.new<Dependency>(ComponentRef.hash, ComponentRef.isEqual);
+    outside := UnorderedMap.new<Solvability>(ComponentRef.hash, ComponentRef.isEqual);
+    rep_set := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    for exp in expressionsOutsideConditions(eqn) loop
+      collectDependencies(removeConditions(exp), 0, map, dep_map, outside, rep_set);
+    end for;
+    for cref in candidates loop
+      if UnorderedMap.contains(cref, outside) and not Solvability.isUnsolvable(UnorderedMap.getSafe(cref, outside, sourceInfo())) then
+        UnorderedMap.add(cref, Solvability.IMPLICIT(), sol_map);
+      end if;
+    end for;
+  end updateImplicitConditionCrefs;
+
+  function expressionsOutsideConditions
+    input Equation eqn;
+    output list<Expression> exps;
+  algorithm
+    exps := match eqn
+      case Equation.SCALAR_EQUATION() then {eqn.lhs, eqn.rhs};
+      case Equation.ARRAY_EQUATION()  then {eqn.lhs, eqn.rhs};
+      case Equation.RECORD_EQUATION() then {eqn.lhs, eqn.rhs};
+      case Equation.FOR_EQUATION()    then List.flatten(list(expressionsOutsideConditions(e) for e in eqn.body));
+      case Equation.IF_EQUATION()     then expressionsOutsideConditionsIf(SOME(eqn.body));
+      else {};
+    end match;
+  end expressionsOutsideConditions;
+
+  function expressionsOutsideConditionsIf
+    input Option<IfEquationBody> body_opt;
+    output list<Expression> exps = {};
+  protected
+    Option<IfEquationBody> next = body_opt;
+    IfEquationBody body;
+  algorithm
+    while isSome(next) loop
+      SOME(body) := next;
+      for eqn in body.then_eqns loop
+        exps := listAppend(expressionsOutsideConditions(Pointer.access(eqn)), exps);
+      end for;
+      next := body.else_if;
+    end while;
+  end expressionsOutsideConditionsIf;
+
+  function removeConditions
+    "removes the parts of an expression that only have discrete results"
+    input output Expression exp;
+  algorithm
+    exp := match exp
+      case Expression.IF() then Expression.IF(exp.ty, Expression.EMPTY(Type.BOOLEAN()), removeConditions(exp.trueBranch), removeConditions(exp.falseBranch));
+      case Expression.CALL() guard(Type.isDiscrete(Expression.typeOf(exp))) then Expression.EMPTY(Expression.typeOf(exp));
+      else Expression.mapShallow(exp, removeConditions);
+    end match;
+  end removeConditions;
 
   function collectDependencies
     "collects all relevant component references from an expression
