@@ -1,0 +1,49 @@
+// name: conditionNonlinearLoop
+// keywords: NewBackend, algebraic loop, noEvent, if
+// status: correct
+//
+// An algebraic loop is not linear if one of its variables is in a condition,
+// even if each branch is linear.
+
+loadString("
+model conditionNonlinearLoop
+  parameter Real V0 = 15000;
+  parameter Real Vmax = 15;
+  Real u = 10*cos(6*time);
+  Real d, o;
+  Real da[2], oa[2];
+equation
+  d = -(2*u + o)/3;
+  o = smooth(0, noEvent(if V0*d > Vmax then Vmax else if V0*d < -Vmax then -Vmax else V0*d));
+  for i in 1:2 loop
+    da[i] = -(2*i*u + oa[i])/3;
+    oa[i] = smooth(0, noEvent(if V0*da[i] > Vmax then Vmax else if V0*da[i] < -Vmax then -Vmax else V0*da[i]));
+  end for;
+end conditionNonlinearLoop;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(conditionNonlinearLoop); getErrorString();
+val(o, {0.0, 0.25, 0.5, 1.0});
+val(d, {0.0, 0.25, 0.5, 1.0});
+val(oa[1], {0.0, 0.25, 0.5, 1.0});
+val(oa[2], {0.0, 0.25, 0.5, 1.0});
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "conditionNonlinearLoop_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'conditionNonlinearLoop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {-15.0, -1.414461141125833, 15.0, -15.0}
+// {-1.6666666666666665, -9.429740940838886e-5, 1.5999499773363024, -1.401135244335773}
+// {-15.0, -1.414461141125833, 15.0, -15.0}
+// {-15.0, -2.828922282251666, 15.0, -15.0}
+// endResult

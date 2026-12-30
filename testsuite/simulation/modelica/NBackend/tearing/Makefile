@@ -19,6 +19,7 @@ guruTearing1.mos \
 guruTearing2.mos \
 impliedInner.mos \
 nonlinearContinuousLoop.mos \
+conditionNonlinearLoop.mos \
 torn2DForResidualIndex.mos \
 cellierArray.mos \
 cellierZeroElement.mos \
