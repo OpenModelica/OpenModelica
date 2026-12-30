@@ -13,6 +13,7 @@ whenAlgorithmArray.mos \
 whenAlgorithmPre.mos \
 whenAlgorithmPreCondition.mos \
 whenAlgorithmRecord.mos \
+algorithmOutputStart.mos \
 algorithmRecordFieldSize.mos \
 experimental_initialSimplified.mos \
 initialSimplifiedBranchSizes.mos \

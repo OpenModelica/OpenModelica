@@ -972,7 +972,8 @@ public
   end countUse;
 
   function isAlgorithmLocalCandidate
-    "protected discrete variable of an algorithm that no other equation, pre() or start value uses"
+    "protected discrete variable of an algorithm that no other equation, pre() or start value uses.
+    It has no start equation, so the init xml has to provide its start value."
     input ComponentRef cref;
     input UnorderedMap<ComponentRef, Integer> uses;
     input UnorderedSet<ComponentRef> excluded;
@@ -988,33 +989,9 @@ public
       start := BVariable.getStartAttribute(var_ptr);
       b := BVariable.isDiscrete(var_ptr) and Variable.isProtected(Pointer.access(var_ptr))
         and not BVariable.hasPre(var_ptr) and isNone(BVariable.getParent(var_ptr))
-        and (isNone(start) or isParameterExpression(Util.getOption(start)));
+        and (isNone(start) or Expression.isLiteralXML(Util.getOption(start)));
     end if;
   end isAlgorithmLocalCandidate;
-
-  function isParameterExpression
-    "true if the expression only uses iterators, parameters and constants. the
-    init xml sets such start values, they need no start equation"
-    input Expression exp;
-    output Boolean b;
-  protected
-    UnorderedSet<ComponentRef> crefs = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
-  algorithm
-    Expression.map(exp, function collectCrefsExp(acc = crefs));
-    b := List.all(UnorderedSet.toList(crefs), isParameterCref);
-  end isParameterExpression;
-
-  function isParameterCref
-    input ComponentRef cref;
-    output Boolean b;
-  algorithm
-    b := match cref
-      case ComponentRef.CREF() guard(ComponentRef.isIterator(cref)) then true;
-      case ComponentRef.CREF() guard(InstNode.isVar(ComponentRef.node(cref)))
-        then BVariable.isParamOrConst(BVariable.getVarPointer(cref, sourceInfo()));
-      else false;
-    end match;
-  end isParameterCref;
 
   function collectPreCrefs
     "collects the crefs used in pre(), previous(), change() and edge()"
