@@ -1,0 +1,47 @@
+// name:     StateSelectNever
+// keywords: index reduction, state selection, non-standard Modelica
+// status:   correct
+// teardown_command: rm -rf StateNever StateNever_* StateNever.* output.log
+//
+// A state with StateSelect.never is an error, unless
+// --allowNonStandardModelica=stateSelectNever allows it.
+//
+
+loadString("
+model StateNever
+  Real x(start = 0, fixed = true, stateSelect = StateSelect.never);
+equation
+  der(x) = 2;
+end StateNever;
+"); getErrorString();
+translateModel(StateNever); getErrorString();
+setCommandLineOptions("--warnNonStandardModelica"); getErrorString();
+simulate(StateNever); getErrorString();
+val(x, 1.0);
+setCommandLineOptions("--allowNonStandardModelica=stateSelectNever"); getErrorString();
+translateModel(StateNever); getErrorString();
+// Result:
+// true
+// ""
+// false
+// "[<interactive>:3:3-3:67:writable] Error: Variable x has attribute stateSelect=StateSelect.never, but was selected as a state
+// [SimCode/SimCodeUtil.mo:0:0-0:0:writable] Error: Internal error createModelInfo failed
+// [SimCode/SimCodeUtil.mo:0:0-0:0:writable] Error: Internal error function createSimCode failed [Transformation from optimised DAE to simulation code structure failed]
+// "
+// true
+// ""
+// record SimulationResult
+//     resultFile = "StateNever_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'StateNever', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "[<interactive>:3:3-3:67:writable] Warning: Variable x has attribute stateSelect=StateSelect.never, but was selected as a state [Non-standard Modelica: --allowNonStandardModelica=stateSelectNever]
+// "
+// 2.0
+// true
+// ""
+// true
+// ""
+// endResult

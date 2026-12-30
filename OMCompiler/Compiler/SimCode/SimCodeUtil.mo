@@ -10199,8 +10199,9 @@ algorithm
         () := match BackendVariable.varStateSelect(dlowVar)
           case DAE.NEVER() guard(BackendVariable.isNaturalState(dlowVar))
             algorithm
-              Error.addSourceMessage(Error.STATE_STATESELECT_NEVER, {ComponentReferenceBasics.printComponentRefStr(cr)}, source.info);
-              fail();
+              if not Error.addNonStandardMessage("stateSelectNever", Error.STATE_STATESELECT_NEVER, {ComponentReferenceBasics.printComponentRefStr(cr)}, source.info) then
+                fail();
+              end if;
             then ();
           else ();
         end match;
