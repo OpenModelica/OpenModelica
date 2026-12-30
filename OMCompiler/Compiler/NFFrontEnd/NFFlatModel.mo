@@ -291,7 +291,10 @@ public
       flat_model.initialAlgorithms := list(Flatten.unrollForStatementsInAlg(a) for a in flat_model.initialAlgorithms);
       flat_model := mapExp(flat_model, ExpandExp.expandCallArgs);
     else
-      flat_model.variables := reconstructRecordInstances(flat_model.variables);
+      if format.recordMode == BaseModelica.RecordMode.WITH_RECORDS then
+        flat_model.variables := reconstructRecordInstances(flat_model.variables, format);
+      end if;
+
       flat_model.variables := List.filterOnFalse(flat_model.variables, Variable.isEmptyArray);
     end if;
 
@@ -484,7 +487,13 @@ public
 
       case Type.COMPLEX(complexTy = ComplexType.RECORD())
         algorithm
-          UnorderedMap.tryAdd(InstNode.scopePath(Type.complexNode(ty)), ty, types);
+          if not UnorderedMap.contains(InstNode.scopePath(Type.complexNode(ty)), types) then
+            UnorderedMap.add(InstNode.scopePath(Type.complexNode(ty)), ty, types);
+
+            for c in ClassTree.getComponents(Class.classTree(InstNode.getClass(Type.complexNode(ty)))) loop
+              collectComponentFlatTypes(c, types);
+            end for;
+          end if;
         then
           ();
 
@@ -726,35 +735,78 @@ public
   end collectComponentFlatTypes;
 
   function reconstructRecordInstances
+    "Replaces the variables of record fields with variables for the outermost
+     records that they are a part of."
     input list<Variable> variables;
+    input BaseModelica.OutputFormat format;
     output list<Variable> outVariables = {};
   protected
     list<Variable> rest_vars = variables, record_vars;
     Variable var;
-    ComponentRef parent_cr;
-    Type parent_ty;
-    Integer field_count;
+    ComponentRef record_cr;
   algorithm
     while not listEmpty(rest_vars) loop
-      var :: rest_vars := rest_vars;
-      parent_cr := ComponentRef.rest(var.name);
+      record_cr := outermostRecord(Variable.name(listHead(rest_vars)));
 
-      if not ComponentRef.isEmpty(parent_cr) then
-        parent_ty := ComponentRef.nodeType(parent_cr);
-
-        if Type.isRecord(parent_ty) then
-          field_count := listLength(Type.recordFields(parent_ty));
-          (record_vars, rest_vars) := List.split(rest_vars, field_count - 1);
-          record_vars := var :: record_vars;
-          var := reconstructRecordInstance(parent_cr, record_vars);
-        end if;
+      if ComponentRef.isEmpty(record_cr) then
+        var :: rest_vars := rest_vars;
+      else
+        (record_vars, rest_vars) := splitRecordVariables(record_cr, rest_vars);
+        var := reconstructRecordInstance(record_cr, record_vars);
       end if;
 
       outVariables := var :: outVariables;
     end while;
 
     outVariables := listReverseInPlace(outVariables);
+
+    // r[1] is a part of the name in the scalarized format, 'r[1]'.'x'.
+    if format.scalarizeMode <> BaseModelica.ScalarizeMode.SCALARIZED then
+      outVariables := mergeRecordArrays(outVariables);
+    end if;
   end reconstructRecordInstances;
+
+  function outermostRecord
+    "Returns the outermost record that a variable is a part of, or an empty cref."
+    input ComponentRef cref;
+    output ComponentRef recordName = ComponentRef.EMPTY();
+  protected
+    ComponentRef parent = ComponentRef.rest(cref);
+  algorithm
+    while not ComponentRef.isEmpty(parent) and Type.isRecord(ComponentRef.getSubscriptedType(parent)) loop
+      recordName := parent;
+      parent := ComponentRef.rest(parent);
+    end while;
+  end outermostRecord;
+
+  function splitRecordVariables
+    "Splits off the variables at the beginning of the list that are a part of the record."
+    input ComponentRef recordName;
+    input list<Variable> variables;
+    output list<Variable> recordVars = {};
+    output list<Variable> restVars = variables;
+  protected
+    Integer depth = ComponentRef.depth(recordName);
+  algorithm
+    while not listEmpty(restVars) and
+          ComponentRef.isEqual(crefPart(Variable.name(listHead(restVars)), depth), recordName) loop
+      recordVars := listHead(restVars) :: recordVars;
+      restVars := listRest(restVars);
+    end while;
+
+    recordVars := listReverseInPlace(recordVars);
+  end splitRecordVariables;
+
+  function crefPart
+    "Returns the first parts of a cref, a.b for a.b.c and depth 2."
+    input ComponentRef cref;
+    input Integer depth;
+    output ComponentRef part = cref;
+  algorithm
+    for i in depth + 1:ComponentRef.depth(cref) loop
+      part := ComponentRef.rest(part);
+    end for;
+  end crefPart;
 
   function reconstructRecordInstance
     "Reconstructs a record instance variable from its individual field variables."
@@ -765,41 +817,126 @@ public
     InstNode record_node;
     Component record_comp;
     Type record_ty;
-    list<Expression> field_exps;
+    list<Variable> rest_vars = variables, field_vars, fields = {};
+    Variable field;
+    Integer depth = ComponentRef.depth(recordName) + 1;
     Expression record_exp;
     Binding record_binding;
     SourceInfo info;
   algorithm
     record_node := ComponentRef.node(recordName);
     record_comp := InstNode.component(record_node);
-    record_ty := ComponentRef.nodeType(recordName);
+    record_ty := ComponentRef.getSubscriptedType(recordName);
     info := InstNode.info(record_node);
+
+    while not listEmpty(rest_vars) loop
+      field := listHead(rest_vars);
+
+      if ComponentRef.depth(field.name) > depth then
+        (field_vars, rest_vars) := splitRecordVariables(crefPart(field.name, depth), rest_vars);
+        field := reconstructRecordInstance(crefPart(field.name, depth), field_vars);
+      else
+        rest_vars := listRest(rest_vars);
+      end if;
+
+      fields := field :: fields;
+    end while;
+
+    fields := mergeRecordArrays(listReverseInPlace(fields));
 
     // Reconstruct the record instance binding if possible. If any field is
     // missing a binding we assume that the record instance didn't have a
     // binding in the first place, or that the binding was moved to an equation
     // during flattening.
-    field_exps := {};
-    for v in variables loop
-      if Binding.hasExp(v.binding) then
-        field_exps := Binding.getExp(v.binding) :: field_exps;
-      else
-        field_exps := {};
-        break;
-      end if;
-    end for;
-
-    if listEmpty(field_exps) then
-      record_binding := NFBinding.EMPTY_BINDING;
-    else
-      field_exps := listReverseInPlace(field_exps);
-      record_exp := Expression.makeRecord(InstNode.scopePath(InstNode.classScope(record_node)), record_ty, field_exps);
+    if listLength(fields) == listLength(Type.recordFields(record_ty)) and
+       List.all(list(f.binding for f in fields), Binding.hasExp) then
+      record_exp := Expression.makeRecord(InstNode.scopePath(InstNode.classScope(record_node)),
+        record_ty, list(Binding.getExp(f.binding) for f in fields));
       record_binding := Binding.makeFlat(record_exp, Component.variability(record_comp), NFBinding.Source.GENERATED, info);
+    else
+      record_binding := NFBinding.EMPTY_BINDING;
     end if;
 
     recordVar := Variable.VARIABLE(recordName, record_ty, record_binding, InstNode.visibility(record_node),
-      Component.getAttributes(record_comp), {}, variables, Component.comment(record_comp), info, NFBackendExtension.DUMMY_BACKEND_INFO);
+      Component.getAttributes(record_comp), {}, fields, Component.comment(record_comp), info, NFBackendExtension.DUMMY_BACKEND_INFO);
   end reconstructRecordInstance;
+
+  function mergeRecordArrays
+    "Replaces the elements of arrays of records, r[1] and r[2], with one variable r."
+    input list<Variable> variables;
+    output list<Variable> outVariables = {};
+  protected
+    list<Variable> rest_vars = variables, elements;
+    Variable var;
+    ComponentRef array_cr;
+    list<Dimension> dims;
+  algorithm
+    while not listEmpty(rest_vars) loop
+      var := listHead(rest_vars);
+
+      if ComponentRef.isEmpty(var.name) or listEmpty(ComponentRef.getSubscripts(var.name)) or
+         not Type.isRecord(var.ty) then
+        rest_vars := listRest(rest_vars);
+      else
+        array_cr := ComponentRef.setSubscripts({}, var.name);
+        elements := {};
+
+        while not listEmpty(rest_vars) and
+              ComponentRef.isEqual(ComponentRef.setSubscripts({}, Variable.name(listHead(rest_vars))), array_cr) loop
+          elements := listHead(rest_vars) :: elements;
+          rest_vars := listRest(rest_vars);
+        end while;
+
+        dims := Type.arrayDims(ComponentRef.nodeType(var.name));
+        var := mergeArrayElements(listReverseInPlace(elements), dims);
+        var.name := array_cr;
+      end if;
+
+      outVariables := var :: outVariables;
+    end while;
+
+    outVariables := listReverseInPlace(outVariables);
+  end mergeRecordArrays;
+
+  function mergeArrayElements
+    "Creates an array variable from its elements. The attributes and the
+     bindings of the elements become arrays."
+    input list<Variable> elements;
+    input list<Dimension> dims;
+    output Variable var = listHead(elements);
+  protected
+    String name;
+    list<Binding> bindings;
+    list<tuple<String, Binding>> type_attrs = {};
+  algorithm
+    for attr in listReverse(var.typeAttributes) loop
+      name := Util.tuple21(attr);
+      bindings := list(Util.tuple22(a) for a guard Util.tuple21(a) == name in
+        List.flatten(list(v.typeAttributes for v in elements)));
+      type_attrs := (name, mergeBindings(bindings, dims)) :: type_attrs;
+    end for;
+
+    var.ty := Type.liftArrayLeftList(var.ty, dims);
+    var.typeAttributes := type_attrs;
+    var.binding := mergeBindings(list(v.binding for v in elements), dims);
+    var.children := list(mergeArrayElements(c, dims) for c in List.transposeList(list(v.children for v in elements)));
+  end mergeArrayElements;
+
+  function mergeBindings
+    input list<Binding> bindings;
+    input list<Dimension> dims;
+    output Binding binding = listHead(bindings);
+  protected
+    Expression exp;
+  algorithm
+    if List.all(bindings, Binding.hasExp) then
+      exp := Expression.arrayFromList(list(Binding.getExp(b) for b in bindings),
+        Expression.typeOf(Binding.getExp(binding)), dims);
+      binding := Binding.makeFlat(exp, Binding.variability(binding), Binding.source(binding), Binding.getInfo(binding));
+    else
+      binding := NFBinding.EMPTY_BINDING;
+    end if;
+  end mergeBindings;
 
   function typeFlatType
     input output Type ty;

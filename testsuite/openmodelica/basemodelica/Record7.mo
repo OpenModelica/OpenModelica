@@ -35,24 +35,21 @@ end Record7;
 //     output 'S' 's'[2]('r'('x' = fill(2.0*'u', 2)), 'z' = {{'u', 1.0}, {2.0, 3.0}});
 //     'R' 'q'('x' = 'u');
 //   algorithm
-//     's[1]'.'r'.'y' := 'q'.'x';
+//     's'[1].'r'.'y' := 'q'.'x';
 //   end 'Record7.f';
-//
-//   record 'R'
-//     Real 'x';
-//     Real 'y' = 5.0;
-//   end 'R';
 //
 //   record 'S'
 //     'R' 'r';
 //     Real 'z'[2];
 //   end 'S';
 //
+//   record 'R'
+//     Real 'x';
+//     Real 'y' = 5.0;
+//   end 'R';
+//
 //   model 'Record7'
-//     'R' 's[1]'.'r';
-//     Real 's[1]'.'z'[2];
-//     'R' 's[2]'.'r';
-//     Real 's[2]'.'z'[2];
+//     'S' 's'[2];
 //   equation
 //     's' = {('Record7.f'(time))[1], ('Record7.f'(time))[2]};
 //   end 'Record7';

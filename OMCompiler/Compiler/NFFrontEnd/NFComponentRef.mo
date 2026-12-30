@@ -1686,7 +1686,7 @@ public
     list<ComponentRef> crefs;
     list<Subscript> subs;
     ComponentRef cr;
-    Boolean escapeQuotes;
+    Boolean is_record;
   algorithm
     str := firstName(cref, baseModelica = true);
 
@@ -1725,16 +1725,25 @@ public
         cr :: crefs := crefs;
         strl := Util.escapeQuotes(firstName(cr, baseModelica = true)) :: strl;
         subs := getSubscripts(cr);
+        is_record := format.recordMode == BaseModelica.RecordMode.WITH_RECORDS and isCref(cr) and
+          Type.isRecord(scalarType(cr));
 
-        if not listEmpty(subs) and
-           not (format.scalarizeMode == BaseModelica.ScalarizeMode.PARTIALLY_SCALARIZED and listEmpty(crefs)) then
+        // Arrays of records are not split, so their subscripts are not a part of the name.
+        if not listEmpty(subs) and not (format.scalarizeMode == BaseModelica.ScalarizeMode.PARTIALLY_SCALARIZED and
+           (listEmpty(crefs) or is_record)) then
           strl := Subscript.toFlatStringList(subs, format, escapeQuotes = true) :: strl;
+          subs := {};
         end if;
 
         if not listEmpty(crefs) then
-          if format.recordMode == BaseModelica.RecordMode.WITH_RECORDS and isCref(cr) and
-             Type.isRecord(scalarType(cr)) then
-            strl := "'.'" :: strl;
+          if is_record then
+            strl := "'" :: strl;
+
+            if not listEmpty(subs) then
+              strl := Subscript.toFlatStringList(subs, format, escapeQuotes = false) :: strl;
+            end if;
+
+            strl := ".'" :: strl;
           else
             strl := "." :: strl;
           end if;
