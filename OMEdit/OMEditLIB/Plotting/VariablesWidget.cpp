@@ -759,12 +759,12 @@ QJsonObject VariablesTreeModel::listVariables(const QString &executable, const S
                            .arg(executable, flags.join(' ').replace('"', "\\\"")));
     output = StringHandler::unparse(pOMCProxy->getResult()).toUtf8();
   } else {
-    flags.prepend(QStringLiteral("-listVariables"));
+    flags = QStringList() << "-listVariables" << QString("-inputPath=%1").arg(QFileInfo(executable).absolutePath()) << flags;
 #if QT_CONFIG(process)
     QString program = executable;
     QStringList args = flags;
     QProcess process;
-    process.setWorkingDirectory(QFileInfo(executable).absolutePath());
+    process.setWorkingDirectory(OptionsDialog::instance()->getGeneralSettingsPage()->getWorkingDirectory());
     bool wsl = false;
 #if defined(_WIN32)
     wsl = OptionsDialog::instance()->getSimulationPage()->getTargetBuildComboBox()->currentData().toString() == "wsl";

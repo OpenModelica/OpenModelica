@@ -309,6 +309,22 @@ void VariablesBrowserTest::overrideFile()
   QVERIFY(otherOverrideFile.open(QIODevice::ReadOnly));
   QCOMPARE(otherOverrideFile.readAll(), QByteArray("q=7\n"));
   QCOMPARE(readOverrideFile(), QByteArray("p=3\ns=\"a,b \\\"c\\\"\"\n"));
+
+  // A relative file name is relative to the directory where OMEdit runs the simulation.
+  const QString relativeResult = "OverrideFileTestRelative.mat";
+  QVERIFY(QFile::copy(workingDirectory.filePath("OverrideFileTest_res.mat"), workingDirectory.filePath(relativeResult)));
+  const QString relativeName = "OverrideFileTestRelative.txt";
+  QFile relativeFile(QDir(OptionsDialog::instance()->getGeneralSettingsPage()->getWorkingDirectory()).filePath(relativeName));
+  QVERIFY(relativeFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  relativeFile.write("q=9\n");
+  relativeFile.close();
+  otherOptions.setResultFileName(relativeResult);
+  otherOptions.setSimulationFlags(QStringList("-overrideFile=" + relativeName));
+  pVariablesWidget->insertVariablesItemsToTree(relativeResult, workingDirectory.path(), QStringList(), otherOptions);
+  relativeFile.remove();
+  pVariablesTreeItem = pVariablesTreeModel->findVariablesTreeItem(relativeResult + ".q", pRootVariablesTreeItem);
+  QVERIFY(pVariablesTreeItem);
+  QCOMPARE(pVariablesTreeItem->data(1, Qt::DisplayRole).toString(), QString("9"));
 }
 
 void VariablesBrowserTest::reSimulate_data()
