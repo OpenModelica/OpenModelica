@@ -768,7 +768,7 @@ public
       // only consider non-evaluable parameter bindings
       // if the record is bound or has a start value, create an equation from it, otherwise create from its children
       if not BVariable.hasEvaluableBinding(var) and (BVariable.isBound(var) or BVariable.hasStartAttr(var)) then
-        initial_param_vars  := listAppend(BVariable.getRecordChildren(var), initial_param_vars);
+        initial_param_vars  := listAppend(BVariable.getRecordFields(var), initial_param_vars);
         parameter_eqs       := Equation.generateBindingEquation(var, idx, true, new_iters) :: parameter_eqs;
       else
         for c_cell in BVariable.getRecordChildrenCells(var) loop
