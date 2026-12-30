@@ -566,13 +566,7 @@ impl Gen<'_> {
             "OFF"
         });
         w.soft_nl();
-        w.lit(concat!(
-            "\n",
-            "ifeq ($(CXX),g++)\n",
-            "  $(eval OPENMP_FLAGS=$(if $(findstring libomp,$(OPENMP_FLAGS)),-fopenmp,$(OPENMP_FLAGS)))\n",
-            "endif\n",
-            "\n"
-        ));
+        w.lit("\n");
         if mpi {
             wr!(w; "OMPI_MPICC=", mp.ccompiler, " ");
             w.nl();
@@ -583,7 +577,7 @@ impl Gen<'_> {
         w.soft_nl();
         wr!(w; "DLLEXT=", mp.dllext);
         w.soft_nl();
-        wr!(w; "\nCFLAGS_COMMON=$(OPENMP_FLAGS) ", extra_cflags,
+        wr!(w; "\nCFLAGS_COMMON=", extra_cflags,
             " -Winvalid-pch $(SYSTEM_CFLAGS) -I\"$(SCOREP_INCLUDE)\" -I\"$(OMHOME)/include/", triple,
             "/omc/cpp/\" -I\"$(OMHOME)/include/omc/cpp/\" -I. ");
         for i in mp.includes.iter() {
@@ -663,7 +657,7 @@ impl Gen<'_> {
             "ifeq ($(RUNTIME_STATIC_LINKING),ON)\n",
             "\t$(CXX) $(CFLAGS) -I. -o $(MAINOBJ) $(MAINFILE) $(LDMAINFLAGS) $(MODELICA_EXTERNAL_LIBS)\n",
             "else\n",
-            "\t$(CXX) $(OPENMP_FLAGS) -shared -o $(SYSTEMOBJ) $(OFILES) "
+            "\t$(CXX) -shared -o $(SYSTEMOBJ) $(OFILES) "
         ));
         if !dir.is_empty() {
             wr!(w; "-L\"", dir, "\"");
