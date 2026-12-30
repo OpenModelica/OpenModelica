@@ -233,7 +233,7 @@ void TargetOutputWidget::logDebuggerOutput(QString output, QColor color)
   MainWindow::instance()->getTargetOutputDockWidget()->show();
   QList<QDockWidget*> tabifiedDockWidgetsList = MainWindow::instance()->tabifiedDockWidgets(MainWindow::instance()->getTargetOutputDockWidget());
   if (tabifiedDockWidgetsList.size() > 0) {
-    MainWindow::instance()->tabifyDockWidget(tabifiedDockWidgetsList.at(0), MainWindow::instance()->getTargetOutputDockWidget());
+    MainWindow::instance()->getTargetOutputDockWidget()->raise();
   }
   // log the output
   QString newLine = output.endsWith("\n") ? "" : "\n";
