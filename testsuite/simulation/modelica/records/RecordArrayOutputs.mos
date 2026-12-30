@@ -1,0 +1,142 @@
+// name:     RecordArrayOutputs
+// keywords: record, array, function, output
+// status:   correct
+// teardown_command: rm -rf RecordArrayOutputs_* RecordArrayOutputs RecordArrayOutputs.exe RecordArrayOutputs.c RecordArrayOutputs.o RecordArrayOutputs.makefile RecordArrayOutputs.libs RecordArrayOutputs.log
+//
+// Functions with arrays of records that contain arrays and Strings.
+
+loadString("
+model RecordArrayOutputs
+  record R
+    Real x;
+    Real v[3];
+    String s;
+    String t[2];
+  end R;
+
+  record N
+    R r[2];
+    Integer k;
+  end N;
+
+  record F
+    Real a;
+    Real b;
+  end F;
+
+  function make
+    input Real x;
+    output R r[2];
+  algorithm
+    r[1] := R(x, {x, 2*x, 3*x}, \"a\", {\"b\", \"c\"});
+    r[2] := r[1];
+    r[2].v[1] := 100;
+    r[2].s := r[2].s + \"d\";
+  end make;
+
+  function second
+    input Real x;
+    output Real z;
+    output R r[2];
+    output F f[2];
+  algorithm
+    z := 7*x;
+    r := make(x);
+    f := {F(i*x, 10*i) for i in 1:2};
+  end second;
+
+  function useSecond
+    input Real x;
+    output Real y[4];
+  protected
+    Real z;
+    R r[2];
+    F f[2];
+  algorithm
+    (z, r, f) := second(x);
+    (z, , ) := second(2*x);
+    y := {z, r[2].v[1], r[2].v[3], f[2].a + f[1].b};
+  end useSecond;
+
+  function swap
+    input R r[:];
+    output R s[size(r, 1)];
+  protected
+    R tmp;
+  algorithm
+    s := r;
+    tmp := s[1];
+    s[1] := s[2];
+    s[2] := tmp;
+    s[1].x := -1;
+  end swap;
+
+  function unknownSize
+    input R r[:];
+    output String s;
+  protected
+    R a[:] = r;
+    R b[:];
+  algorithm
+    b := a;
+    b[2].t[1] := \"e\";
+    b[1].v[2] := 0;
+    s := a[2].s + a[2].t[1] + b[2].t[1] + String(a[1].v[2]) + String(b[1].v[2]);
+  end unknownSize;
+
+  function nested
+    input Real x;
+    output Real y[4];
+  protected
+    N n[2];
+  algorithm
+    n[1].k := 5;
+    n[1].r := make(x);
+    n[2] := n[1];
+    n[2].k := 6;
+    n[2].r[1] := n[1].r[2];
+    n[2].r[1].v[2] := 8;
+    y := {n[1].k + n[2].k, n[1].r[2].v[2], n[2].r[1].v[2], n[2].r[1].v[1]};
+  end nested;
+
+  function total
+    input R r[2];
+    output Real y;
+  algorithm
+    y := sum(r[1].v) + sum(r[2].v);
+  end total;
+
+  R r[2] = make(time);
+  R s[2] = swap(r);
+  Real t = total(r);
+  Real u[4] = useSecond(time);
+  Real n[4] = nested(time);
+  String str = unknownSize(r);
+  Boolean ok = str == \"ad\" + \"b\" + \"e\" + String(2*time) + \"0\";
+end RecordArrayOutputs;
+"); getErrorString();
+simulate(RecordArrayOutputs, stopTime = 2, numberOfIntervals = 2); getErrorString();
+{val(r[1].x, 2), val(r[1].v[1], 2), val(r[2].v[1], 2), val(r[2].v[3], 2)};
+{val(s[1].x, 2), val(s[1].v[1], 2), val(s[2].x, 2), val(s[2].v[1], 2)};
+val(t, 2);
+{val(u[1], 2), val(u[2], 2), val(u[3], 2), val(u[4], 2)};
+{val(n[1], 2), val(n[2], 2), val(n[3], 2), val(n[4], 2)};
+val(ok, 2);
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordArrayOutputs_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 2.0, numberOfIntervals = 2, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordArrayOutputs', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {2.0, 2.0, 100.0, 6.0}
+// {-1.0, 100.0, 2.0, 2.0}
+// 122.0
+// {28.0, 100.0, 6.0, 14.0}
+// {11.0, 4.0, 8.0, 100.0}
+// 1.0
+// endResult

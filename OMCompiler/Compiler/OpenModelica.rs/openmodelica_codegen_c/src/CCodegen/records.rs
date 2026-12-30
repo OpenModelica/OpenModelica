@@ -292,6 +292,8 @@ pub(crate) fn record_declaration_full_header(w: &mut W, rec_decl: &RecordDeclara
             &cpy_func_name, ", sizeof(", &rec_name, "))\n"
             "#define ", &rec_name, "_array_alloc_copy(src,dst)  generic_array_alloc_copy(src, &dst, ",
             &cpy_func_name, ", sizeof(", &rec_name, "))\n"
+            "#define copy_", &rec_name, "_array(src,dst)  generic_array_alloc_copy(src, dst, ",
+            &cpy_func_name, ", sizeof(", &rec_name, "))\n"
             "#define ", &rec_name, "_array_get(src,ndims,...)   (*(", &rec_name,
             "*)(generic_array_get(&src, sizeof(", &rec_name, "), __VA_ARGS__)))\n"
             "#define ", &rec_name, "_array_get1(src,ndims,dim1) (((", &rec_name,

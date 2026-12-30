@@ -390,10 +390,7 @@ pub(crate) fn c_struct(fields: &FlatFields) -> CAgg {
 }
 
 fn c_struct_of(t: &SigTy) -> Option<Arc<CAgg>> {
-    if c_arrays::value_array(t).is_some()
-        || c_arrays::record_array(t).is_some()
-        || c_arrays::struct_record_array(t).is_some()
-    {
+    if c_arrays::base_array_type(t) {
         return Some(c_arrays::base_array());
     }
     if let Some(f) = flat_fields(t) {
@@ -466,20 +463,13 @@ pub(crate) fn c_function(f: &SimCodeFunction::Function::Function) -> Option<(Str
     ))
 }
 
-/// Whether native code passes a value of this type: a scalar or a record of
-/// scalars.
-/// [`c_value`], or an array that an input of a function only passes.
-pub(crate) fn c_param(t: &SigTy) -> bool {
-    c_value(t) || c_arrays::struct_record_array(t).is_some()
-}
-
+/// Whether native code passes a value of this type.
 pub(crate) fn c_value(t: &SigTy) -> bool {
     matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str)
         || flat_fields(t).is_some()
-        || c_arrays::value_array(t).is_some()
+        || c_arrays::base_array_type(t)
         || c_records::struct_record(t).is_some()
         || c_closures::lowered(t)
-        || c_arrays::record_array(t).is_some()
 }
 
 /// `f`'s key for [`compile_call`], its C name, and the types of its inputs and
@@ -506,7 +496,7 @@ pub(crate) fn c_function_sig(
         Some(o) => var_sigtys(o).ok()?,
         None => Vec::new(),
     };
-    if !params.iter().all(c_param) || !results.iter().all(c_value) {
+    if !params.iter().chain(&results).all(c_value) {
         return None;
     }
     let mut c_name = String::from("omc_");
@@ -528,10 +518,7 @@ pub(super) fn push_arg(ctx: &mut FnCtx, a: &DAE::Exp, p: &SigTy, strings: &mut V
         ctx.emit(we::Instruction::LocalGet(clo));
         return Ok(());
     }
-    if c_arrays::value_array(p).is_some()
-        || c_arrays::record_array(p).is_some()
-        || c_arrays::struct_record_array(p).is_some()
-    {
+    if c_arrays::base_array_type(p) {
         let arr = c_arrays::compile_array(ctx, a)?;
         ctx.emit(we::Instruction::LocalGet(arr));
         return Ok(());
@@ -671,13 +658,8 @@ pub(super) fn emit_call_values(
             let slot = c_records::record_slot(ctx, r)?;
             c_records::release_before(ctx, r, slot)?;
             slots.push((k, slot));
-        } else if c_arrays::value_array(r).is_some() {
+        } else if c_arrays::base_array_type(r) {
             let slot = c_arrays::temp_of(ctx, r)?;
-            slots.push((k, slot));
-        } else if c_arrays::record_array(r).is_some() {
-            let slot = c_arrays::array_slot(ctx)?;
-            ctx.emit(we::Instruction::LocalGet(slot));
-            ctx.emit(c_arrays::call("omc_array_release", &[c_arrays::A::P], None));
             slots.push((k, slot));
         } else if k > 0 || flat_fields(r).is_some() {
             let slot = ctx.alloc_temp(VTy::Ptr);
@@ -750,10 +732,7 @@ pub(super) fn emit_call_values(
                     .find(|(j, _)| *j == k)
                     .map(|(_, s)| *s)
                     .ok_or("Codegen: output slot missing (internal error)")?;
-                match c_arrays::value_array(r).is_some()
-                    || c_arrays::record_array(r).is_some()
-                    || c_records::struct_record(r).is_some()
-                {
+                match c_arrays::base_array_type(r) || c_records::struct_record(r).is_some() {
                     true => outs.push(vec![slot]),
                     false => outs.push(load_value(ctx, slot, r)),
                 }
