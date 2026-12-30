@@ -810,14 +810,17 @@ public
     list<StrongComponent> residuals = {}, inners = {};
     // used to determine if a sliced equation will be handled as residual or as inner
     UnorderedSet<ComponentRef> slice_set = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedSet<ComponentRef> residual_set = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
   algorithm
     comps := match comps
         local
           array<StrongComponent> original;
+          array<Boolean> solves_state;
 
       case SOME(original) algorithm
-        for comp in original loop
-          (residuals, inners) := sortDAEModeComponent(comp, residuals, inners, variables, uniqueIndex, slice_set);
+        solves_state := markStateComponents(original);
+        for i in 1:arrayLength(original) loop
+          (residuals, inners) := sortDAEModeComponent(original[i], residuals, inners, variables, uniqueIndex, slice_set, solves_state[i], residual_set);
         end for;
 
         /* order of inners matters */
@@ -828,6 +831,66 @@ public
     end match;
   end sortDAEModeComponents;
 
+  function markStateComponents
+    "Marks the components that solve state derivatives. Components that solve other slices
+    of the same variable or equation are also marked: a residual always has all elements
+    of the equation, and an unknown of the DAE solver all elements of the variable."
+    input array<StrongComponent> comps;
+    output array<Boolean> marked = arrayCreate(arrayLength(comps), false);
+  protected
+    UnorderedMap<ComponentRef, Integer> first_users = UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
+    array<Integer> parents = listArray(List.intRange(arrayLength(comps)));
+    list<Pointer<Variable>> vars;
+    Integer root;
+  algorithm
+    for i in 1:arrayLength(comps) loop
+      vars := getVariables(comps[i]);
+      root := i;
+      // a single component solves the whole variable and equation
+      if not isSingleComponent(comps[i]) then
+        for var in vars loop
+          root := mergeSets(root, UnorderedMap.tryAdd(BVariable.getVarName(var), i, first_users), parents, marked);
+        end for;
+        for eqn in getEquations(comps[i]) loop
+          root := mergeSets(root, UnorderedMap.tryAdd(Equation.getEqnName(eqn), i, first_users), parents, marked);
+        end for;
+      end if;
+      if not marked[root] and List.any(vars, BVariable.isStateDerivative) then
+        arrayUpdate(marked, root, true);
+      end if;
+    end for;
+
+    for i in 1:arrayLength(comps) loop
+      arrayUpdate(marked, i, marked[findRoot(i, parents)]);
+    end for;
+  end markStateComponents;
+
+  function mergeSets
+    input output Integer root;
+    input Integer other;
+    input array<Integer> parents;
+    input array<Boolean> marked;
+  protected
+    Integer other_root = findRoot(other, parents);
+  algorithm
+    if other_root <> root then
+      arrayUpdate(parents, root, other_root);
+      arrayUpdate(marked, other_root, marked[root] or marked[other_root]);
+      root := other_root;
+    end if;
+  end mergeSets;
+
+  function findRoot
+    input Integer index;
+    input array<Integer> parents;
+    output Integer root = index;
+  algorithm
+    while parents[root] <> root loop
+      arrayUpdate(parents, root, parents[parents[root]]);
+      root := parents[root];
+    end while;
+  end findRoot;
+
   function sortDAEModeComponent
     input StrongComponent comp;
     input output list<StrongComponent> residuals;
@@ -835,6 +898,8 @@ public
     input VariablePointers variables;
     input Pointer<Integer> uniqueIndex;
     input UnorderedSet<ComponentRef> slice_set;
+    input Boolean solves_state "see markStateComponents";
+    input UnorderedSet<ComponentRef> residual_set "equations that are already residuals";
   protected
     list<StrongComponent> new_residuals;
     DAEType dae_type;
@@ -842,7 +907,7 @@ public
     // like the old backend, equations that do not solve state derivatives are solved explicitly
     // before the residuals, e.g. atan2 is not continuous for the DAE solver
     if Flags.getConfigBool(Flags.CAUSALIZE_DAE_MODE) and not isAlgebraicLoop(comp) and not isDiscrete(comp)
-       and not List.any(getVariables(comp), BVariable.isStateDerivative) then
+       and not solves_state then
       inners := comp :: inners;
       return;
     end if;
@@ -857,6 +922,10 @@ public
       // single equation fully solved for single variable (not neccessarily scalar)
       case SINGLE_COMPONENT() algorithm
         (new_residuals, dae_type) := singleDAEModeComponent(comp.eqn, variables, uniqueIndex);
+      then (new_residuals, dae_type);
+
+      case _ guard(solves_state) algorithm
+        (new_residuals, dae_type) := stateDAEModeComponent(comp, variables, uniqueIndex, residual_set);
       then (new_residuals, dae_type);
 
       case MULTI_COMPONENT() algorithm
@@ -892,6 +961,31 @@ public
       inners := comp :: inners;
     end if;
   end sortDAEModeComponent;
+
+  function stateDAEModeComponent
+    input StrongComponent comp;
+    input VariablePointers variables;
+    input Pointer<Integer> uniqueIndex;
+    input UnorderedSet<ComponentRef> residual_set;
+    output list<StrongComponent> new_residuals = {};
+    output DAEType dae_type = DAEType.RESIDUAL;
+  protected
+    list<StrongComponent> eqn_residuals;
+    ComponentRef eqn_name;
+  algorithm
+    for eqn in getEquations(comp) loop
+      eqn_name := Equation.getEqnName(eqn);
+      if not UnorderedSet.contains(eqn_name, residual_set) then
+        (eqn_residuals, dae_type) := singleDAEModeComponent(eqn, variables, uniqueIndex);
+        if dae_type == DAEType.INNER then
+          new_residuals := {};
+          return;
+        end if;
+        UnorderedSet.add(eqn_name, residual_set);
+        new_residuals := listAppend(eqn_residuals, new_residuals);
+      end if;
+    end for;
+  end stateDAEModeComponent;
 
   function slicedDAEModeComponent
     input list<Slice<Pointer<Variable>>> var_slices;
