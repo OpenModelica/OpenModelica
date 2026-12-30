@@ -1,0 +1,48 @@
+// name: cancelingCoefficients
+// keywords: NewBackend
+// status: correct
+// The first two constraints give gr = 0, since the parameters k and p are equal.
+// Thus gr cannot be the state, which the structural matching chose. The result
+// was phi = 0. The arrays g and h can only be dummy states as a whole.
+
+loadString("
+  model cancelingCoefficients
+    parameter Integer p = 2;
+    parameter Real k = p;
+    Real phi(start = 0, fixed = true), gs, gr, g[3], h[3];
+    Real w(start = 0, fixed = true), wr, wg[3], ws, wh[3];
+  equation
+    gs = gr + p*phi;
+    gs = k*phi;
+    for i in 1:3 loop g[i] = gs; end for;
+    for i in 1:3 loop h[i] = g[i]; end for;
+    der(phi) = w;
+    der(w) = 1 - w;
+    der(gr) = wr;
+    der(g) = wg;
+    der(gs) = ws;
+    der(h) = wh;
+  end cancelingCoefficients;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend");
+simulate(cancelingCoefficients); getErrorString();
+val(phi, 1.0); // exp(-1)
+val(gr, 1.0);
+val(h[2], 1.0);
+// Result:
+// true
+// ""
+// true
+// record SimulationResult
+//     resultFile = "cancelingCoefficients_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'cancelingCoefficients', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.3678767821434391
+// 0.0
+// 0.7357535642868782
+// endResult
