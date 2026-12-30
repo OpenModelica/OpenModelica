@@ -1,8 +1,8 @@
 // name: FunctionOutputBindingOrder
 // status: correct
 //
-// Bindings of function outputs that use protected variables declared after
-// them.
+// Bindings and field modifiers of function outputs that use protected
+// variables declared after them.
 
 loadString("
 model FunctionOutputBindingOrder
@@ -35,16 +35,32 @@ model FunctionOutputBindingOrder
     Real s = 10;
   end twoOutputs;
 
+  record R
+    Real x[2];
+    Real y;
+    Real z = 2*y;
+  end R;
+
+  function fieldModifiers
+    input Real u;
+    output R r(x = v, y = s.y);
+  protected
+    R s(x = v, y = 3*u);
+    Real v[2] = {u, 2*u};
+  end fieldModifiers;
+
   Real a = constAfter(time + 1);
   Real b = localAfter(time + 1);
   Real c[2] = dimAfter({time, time + 1});
   Real d1, d2;
+  R r = fieldModifiers(time + 1);
 equation
   (d1, d2) = twoOutputs(time);
 end FunctionOutputBindingOrder;
 "); getErrorString();
 simulate(FunctionOutputBindingOrder, stopTime = 1); getErrorString();
 val(a, 1); val(b, 1); val(c[1], 1); val(c[2], 1); val(d1, 1); val(d2, 1);
+val(r.x[1], 1); val(r.x[2], 1); val(r.y, 1); val(r.z, 1);
 
 // Result:
 // true
@@ -63,4 +79,8 @@ val(a, 1); val(b, 1); val(c[1], 1); val(c[2], 1); val(d1, 1); val(d2, 1);
 // 4.0
 // 11.0
 // 21.0
+// 2.0
+// 4.0
+// 6.0
+// 12.0
 // endResult

@@ -1662,46 +1662,53 @@ protected function sortVarDecls
   input list<DAE.Element> inVars;
   output list<DAE.Element> outVars = inVars;
 protected
-  list<String> names, seen = {};
+  array<DAE.Element> vars = listArray(inVars);
+  Integer n = arrayLength(vars);
+  UnorderedMap<String, Integer> indices = UnorderedMap.new<Integer>(stringHashDjb2, stringEq, Util.nextPrime(n));
+  array<list<Integer>> users = arrayCreate(n, {});
+  array<Integer> missing = arrayCreate(n, 0) "number of uses that are not initialized yet";
   Boolean sorted = true;
-  list<tuple<DAE.Element, list<DAE.Element>>> cycles;
+  Integer index;
+  list<Integer> ready, next, order = {};
 algorithm
-  names := list(varDeclName(v) for v in inVars);
-  for v in inVars loop
-    for d in varDeclUses(v) loop
-      if listMember(d, names) and not listMember(d, seen) then
-        sorted := false;
-      end if;
-    end for;
-    seen := varDeclName(v) :: seen;
+  for i in 1:n loop
+    UnorderedMap.add(varDeclName(vars[i]), i, indices);
   end for;
 
-  if not sorted then
-    (outVars, cycles) := Graph.topologicalSort(
-      Graph.buildGraph(inVars, varDeclEdges, inVars), varDeclNameEqual);
-    if not listEmpty(cycles) then
-      outVars := inVars;
-    end if;
+  for i in n:-1:1 loop
+    for name in varDeclUses(vars[i]) loop
+      index := UnorderedMap.getOrDefault(name, indices, 0);
+      if index > 0 then
+        users[index] := i :: users[index];
+        missing[i] := missing[i] + 1;
+        sorted := sorted and index < i;
+      end if;
+    end for;
+  end for;
+
+  if sorted then
+    return;
+  end if;
+
+  ready := list(i for i guard missing[i] == 0 in 1:n);
+  while not listEmpty(ready) loop
+    next := {};
+    for i in ready loop
+      order := i :: order;
+      for user in users[i] loop
+        missing[user] := missing[user] - 1;
+        if missing[user] == 0 then
+          next := user :: next;
+        end if;
+      end for;
+    end for;
+    ready := listReverse(next);
+  end while;
+
+  if listLength(order) == n then
+    outVars := list(vars[i] for i in listReverse(order));
   end if;
 end sortVarDecls;
-
-protected function varDeclEdges
-  input DAE.Element inVar;
-  input list<DAE.Element> inVars;
-  output list<DAE.Element> outEdges;
-protected
-  String name = varDeclName(inVar);
-  list<String> uses = varDeclUses(inVar);
-algorithm
-  outEdges := list(v for v guard not stringEq(varDeclName(v), name) and
-    listMember(varDeclName(v), uses) in inVars);
-end varDeclEdges;
-
-protected function varDeclNameEqual
-  input DAE.Element inVar1;
-  input DAE.Element inVar2;
-  output Boolean outEqual = stringEq(varDeclName(inVar1), varDeclName(inVar2));
-end varDeclNameEqual;
 
 protected function varDeclName
   input DAE.Element inVar;
@@ -1714,8 +1721,8 @@ algorithm
 end varDeclName;
 
 protected function varDeclUses
-  "The first identifiers of the crefs in the binding and dimensions of a
-   variable, except its own name."
+  "The first identifiers of the crefs in the binding, the modifiers of record
+   fields and the dimensions of a variable, except its own name."
   input DAE.Element inVar;
   output list<String> outNames = {};
 protected
@@ -1723,12 +1730,25 @@ protected
   DAE.InstDims dims;
   DAE.Type ty;
   list<DAE.Exp> exps = {};
+  DAE.Exp e;
   String name;
 algorithm
   DAE.VAR(binding = binding, dims = dims, ty = ty) := inVar;
   if isSome(binding) then
     exps := {Util.getOption(binding)};
   end if;
+  () := match ty
+    case DAE.T_COMPLEX(complexClassType = ClassInf.RECORD())
+      algorithm
+        for f in ty.varLst loop
+          exps := match f
+            case DAE.TYPES_VAR(binding = DAE.EQBOUND(exp = e), bind_from_outside = true) then e :: exps;
+            else exps;
+          end match;
+        end for;
+      then ();
+    else ();
+  end match;
   for d in listAppend(dims, TypesDump.getDimensions(ty)) loop
     exps := match d
       case DAE.DIM_EXP() then d.exp :: exps;
@@ -1737,8 +1757,8 @@ algorithm
   end for;
 
   name := varDeclName(inVar);
-  for e in exps loop
-    for cr in Expression.extractCrefsFromExp(e) loop
+  for exp in exps loop
+    for cr in Expression.extractCrefsFromExp(exp) loop
       outNames := match cr
         case DAE.CREF_IDENT() guard not stringEq(cr.ident, name) then cr.ident :: outNames;
         case DAE.CREF_QUAL() guard not stringEq(cr.ident, name) then cr.ident :: outNames;
