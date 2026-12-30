@@ -1,0 +1,130 @@
+// name: daeModeArraySlices
+// keywords: NewBackend, daeMode, array, for-equation, algebraic loop
+// status: correct
+//
+// Equations that solve slices of an array state derivative are residuals in
+// DAE mode, together with all equations that solve slices of the same arrays.
+
+loadString("
+model Elements
+  Real x[2](each start = 1, each fixed = true);
+  Real y(start = 1, fixed = true);
+equation
+  der(x[1]) = -x[2];
+  der(x[2]) = x[1];
+  der(y) = -y;
+end Elements;
+
+model ForEquation
+  parameter Integer N = 10;
+  Real T[N](each start = 1, each fixed = true);
+equation
+  der(T[1]) = 10*(sin(time) - 2*T[1] + T[2]);
+  for i in 2:N-1 loop
+    der(T[i]) = 10*(T[i-1] - 2*T[i] + T[i+1]);
+  end for;
+  der(T[N]) = 10*(T[N-1] - T[N]);
+end ForEquation;
+
+model SharedEquation \"the for-equation solves der(x[1]) and y[2]\"
+  Real x[2](each start = 1, each fixed = true);
+  Real y[2];
+equation
+  for i in 1:2 loop
+    der(x[i]) = y[i]*(1 + time);
+  end for;
+  y[1] = -x[1];
+  der(x[2]) = cos(time);
+end SharedEquation;
+
+model Loop \"x[1] and x[2] are solved in an algebraic loop\"
+  Real x[3](each start = 1, each fixed = true);
+equation
+  der(x[1]) + der(x[2])*(1 + x[1]^2) = 1;
+  der(x[1])*x[2] - 2*der(x[2]) = x[1];
+  der(x[3]) = der(x[1]) - x[3];
+end Loop;
+
+model Entwined
+  Real x[4](each start = 1, each fixed = true);
+  Real y[3];
+equation
+  der(x[1]) = 1 - 2*x[1];
+  for i in 1:3 loop
+    y[i] = der(x[i])*0.5;
+    der(x[i+1]) = y[i] - x[i+1];
+  end for;
+end Entwined;
+"); getErrorString();
+setCommandLineOptions("--newBackend --daeMode"); getErrorString();
+
+echo(false);
+simulate(Elements);
+echo(true);
+getErrorString();
+val(x[1], 1);
+val(x[2], 1);
+val(y, 1);
+
+echo(false);
+simulate(ForEquation);
+echo(true);
+getErrorString();
+val(T[1], 1);
+val(T[5], 1);
+val(T[10], 1);
+
+echo(false);
+simulate(SharedEquation);
+echo(true);
+getErrorString();
+val(x[1], 1);
+val(x[2], 1);
+val(y[2], 1);
+
+echo(false);
+simulate(Loop);
+echo(true);
+getErrorString();
+val(x[1], 1);
+val(x[2], 1);
+val(x[3], 1);
+
+echo(false);
+simulate(Entwined);
+echo(true);
+getErrorString();
+val(x[1], 1);
+val(x[4], 1);
+val(y[3], 1);
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// -0.30117080636318594
+// 1.3817750960523856
+// 0.3678794515335972
+// true
+// ""
+// 0.7786036066416936
+// 0.8462354195180423
+// 0.9677008172016041
+// true
+// ""
+// 0.22313034044668367
+// 1.8414721347692855
+// 0.2701511529340699
+// true
+// ""
+// 2.4912943911109187
+// 0.8925865307341861
+// 1.3797608325122601
+// true
+// ""
+// 0.5676665830229005
+// 0.1366437080973523
+// -0.15963635855653743
+// endResult

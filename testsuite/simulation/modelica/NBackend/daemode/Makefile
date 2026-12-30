@@ -3,6 +3,7 @@ TEST = ../../../../rtest -v
 TESTFILES = \
 TestDaeModeNB.mos \
 daeModeAlgebraics.mos \
+daeModeArraySlices.mos \
 daeModeArrayStates.mos \
 daeModeEvents.mos \
 daeModeLoopSparsity.mos \
