@@ -9,6 +9,7 @@ ExportFMUCLI.mos \
 FmuCompletedStep.mos \
 FmuDefaultExperiment.mos \
 FmuDomainError.mos \
+FmuNanGuess.mos \
 FmuContainerDigestMismatch.mos \
 FmuContainerReferenceInvalid.mos \
 FmuFileNamePrefixDash.mos \
