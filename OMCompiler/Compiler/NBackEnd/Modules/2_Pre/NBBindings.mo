@@ -65,8 +65,6 @@ public
         list<Pointer<Equation>> binding_clck = {}   "list of created clocked binding equations";
         list<Pointer<Equation>> binding_disc = {}   "list of created discrete binding equations";
         list<Pointer<Equation>> binding_rec = {}    "list of created record binding equations";
-        Pointer<Variable> parent                    "optional record parent";
-        Boolean skip_record_element                 "true if this variable is part of an array and the array variable is bound";
         UnorderedSet<VariablePointer> new_iters = UnorderedSet.new(BVariable.hash, BVariable.equalName);
 
       case BackendDAE.MAIN(varData = varData as VarData.VAR_DATA_SIM(), eqData = eqData as EqData.EQ_DATA_SIM())
@@ -76,12 +74,7 @@ public
         for var in bound_vars loop
           // do not create bindings for record children with bound parents! they are bound off their record variables
           // if the parent is not fully unkown also create individual bindings
-          skip_record_element := match BVariable.getParent(var)
-            case SOME(parent) then BVariable.isBound(parent) and BVariable.isUnknownRecord(parent);
-            else false;
-          end match;
-
-          if not skip_record_element then
+          if not BVariable.isBoundByParent(var) then
             bind_eqn := Equation.generateBindingEquation(var, eqData.uniqueIndex, false, new_iters);
             if BVariable.isContinuous(var, false) then
               binding_cont := bind_eqn :: binding_cont;
@@ -93,7 +86,7 @@ public
 
         // create record binding equations, but only for unknown records
         // known record binding equations will be created for initialization
-        bound_vars := list(var for var guard(BVariable.isBound(var) and BVariable.isUnknownRecord(var)) in VariablePointers.toList(varData.records));
+        bound_vars := list(var for var guard(BVariable.isBound(var) and BVariable.isUnknownRecord(var) and not BVariable.isBoundByParent(var)) in VariablePointers.toList(varData.records));
         for var in bound_vars loop
           binding_rec := Equation.generateBindingEquation(var, eqData.uniqueIndex, false, new_iters) :: binding_rec;
         end for;

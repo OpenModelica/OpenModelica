@@ -336,23 +336,23 @@ public
     input UnorderedMap<ComponentRef, Integer> map "unordered map to check for relevance";
     input Boolean pseudo;
   protected
-    ComponentRef checkCref, childCref;
-    list<Pointer<Variable>> record_children;
+    ComponentRef checkCref, fieldCref;
+    list<Pointer<Variable>> record_fields;
   algorithm
     // if causalized in pseudo array mode, the variables will only have subscript-free variables
     checkCref := if pseudo then ComponentRef.stripSubscriptsAll(cref) else cref;
-    record_children := BVariable.getRecordChildren(BVariable.getVarPointer(checkCref, sourceInfo()));
-    if listEmpty(record_children) then
+    record_fields := BVariable.getRecordFields(BVariable.getVarPointer(checkCref, sourceInfo()));
+    if listEmpty(record_fields) then
       // not a record
       if UnorderedMap.contains(checkCref, map) then
         UnorderedSet.add(cref, acc);
       end if;
     else
-      // its a record, instead parse all the children
-      for child in record_children loop
-        childCref := BVariable.getVarName(child);
-        if UnorderedMap.contains(childCref, map) then
-          UnorderedSet.add(childCref, acc);
+      // its a record, instead parse all the fields
+      for field in record_fields loop
+        fieldCref := BVariable.getVarName(field);
+        if UnorderedMap.contains(fieldCref, map) then
+          UnorderedSet.add(fieldCref, acc);
         end if;
       end for;
     end if;
@@ -364,23 +364,23 @@ public
   extends filterCref;
     input UnorderedSet<ComponentRef> set "unordered set to check for array crefs for relevance";
   protected
-    ComponentRef checkCref, childCref;
-    list<Pointer<Variable>> record_children;
+    ComponentRef checkCref, fieldCref;
+    list<Pointer<Variable>> record_fields;
   algorithm
     // always remove subscripts here, this analysis is for sparsity pattern -> currently always scalarized!
     checkCref := ComponentRef.stripSubscriptsAll(cref);
-    record_children := BVariable.getRecordChildren(BVariable.getVarPointer(checkCref, sourceInfo()));
-    if listEmpty(record_children) then
+    record_fields := BVariable.getRecordFields(BVariable.getVarPointer(checkCref, sourceInfo()));
+    if listEmpty(record_fields) then
       // not a record
       if UnorderedSet.contains(checkCref, set) then
         UnorderedSet.add(cref, acc);
       end if;
     else
-      // its a record, instead parse all the children
-      for child in record_children loop
-        childCref := BVariable.getVarName(child);
-        if UnorderedSet.contains(childCref, set) then
-          UnorderedSet.add(childCref, acc);
+      // its a record, instead parse all the fields
+      for field in record_fields loop
+        fieldCref := BVariable.getVarName(field);
+        if UnorderedSet.contains(fieldCref, set) then
+          UnorderedSet.add(fieldCref, acc);
         end if;
       end for;
     end if;
@@ -1411,8 +1411,12 @@ protected
               + " for type " + Type.toString(ty) + " is requested, but the cref is not part of a record: " + ComponentRef.toString(cref) + "."});
           then fail();
         end match;
-        // see if there is nested skips
-      then resolveSkips(index, ComponentRef.getSubscriptedType(field), rest, cref, fullmap);
+        // see if there is nested skips, the next skip of an array of records is also a field
+        sub_ty := ComponentRef.getSubscriptedType(field);
+        if not listEmpty(rest) and Type.isRecord(Type.arrayElementType(sub_ty)) then
+          sub_ty := Type.arrayElementType(sub_ty);
+        end if;
+      then resolveSkips(index, sub_ty, rest, cref, fullmap);
 
       // size one arrays do not have a skip associated
       case (Type.ARRAY(), rest) guard(Dimension.sizesProduct(ty.dimensions, true) == 1) algorithm

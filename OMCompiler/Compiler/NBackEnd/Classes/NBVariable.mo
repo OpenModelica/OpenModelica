@@ -1232,6 +1232,19 @@ function isJacobianResultVar
     parent := BackendInfo.strengthen(var.backendinfo.parent);
   end getParent;
 
+  function isBoundByParent
+    "true if the record parent has a binding and is not partly known, the binding of the
+    parent then also binds this variable"
+    extends checkVar;
+  algorithm
+    b := match getParent(var_ptr)
+      local
+        Pointer<Variable> parent;
+      case SOME(parent) then isBound(parent) and isUnknownRecord(parent);
+      else false;
+    end match;
+  end isBoundByParent;
+
   function isDummyVariable
     "Returns true, if the variable is a dummy variable.
     Note: !Only works in the backend, will return true for any variable if used
@@ -1483,6 +1496,15 @@ function isJacobianResultVar
       else {};
     end match;
   end getRecordChildrenCells;
+
+  function getRecordFields
+    "returns all fields of a record that are not records, also those of nested records.
+    returns an empty list if the variable is not a record"
+    input Pointer<Variable> var;
+    output list<Pointer<Variable>> fields;
+  algorithm
+    fields := List.flatten(list(if isRecord(child) then getRecordFields(child) else {child} for child in getRecordChildren(var)));
+  end getRecordFields;
 
   function getRecordChildrenOrSelf
     input Pointer<Variable> var;
