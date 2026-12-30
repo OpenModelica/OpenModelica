@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # cmake/source_checks.sh
 #
 # Source hygiene checks, driven by the CMake targets defined in

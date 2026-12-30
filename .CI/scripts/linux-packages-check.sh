@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Install the .deb (with apt) or .rpm (with dnf) packages of a Linux nightly on
 # a bare distribution, with what they recommend, check them, and remove them
 # again. Runs as root.

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Wrap the macOS .app bundles of a directory in a compressed .dmg from Linux,
 # where there is no hdiutil: `xorrisofs -hfsplus` writes the HFS+ filesystem,
 # libdmg-hfsplus' `dmg` compresses it. Both are in the rust build-deps image.

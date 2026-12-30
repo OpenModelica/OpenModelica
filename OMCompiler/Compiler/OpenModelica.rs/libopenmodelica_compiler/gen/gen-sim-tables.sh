@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #
 # Regenerate src/sim_metadata.rs from the OpenModelica C runtime tables.
 #
