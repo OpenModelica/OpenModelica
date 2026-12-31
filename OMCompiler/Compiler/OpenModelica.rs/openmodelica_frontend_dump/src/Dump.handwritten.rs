@@ -409,10 +409,10 @@ impl AbsynWriter {
         match cdef {
             C::PARTS {
                 typeVars,
+                classAttrs,
                 classParts,
                 ann,
                 comment,
-                ..
             } => {
                 self.s(name);
                 if !typeVars.is_empty() {
@@ -422,6 +422,11 @@ impl AbsynWriter {
                         Ok(())
                     })?;
                     self.text(">");
+                }
+                if !classAttrs.is_empty() {
+                    self.text("(");
+                    self.iter(classAttrs, Sep::Str(", "), |w, a, _| w.named_arg(a))?;
+                    self.text(")");
                 }
                 self.string_comment(comment);
                 self.nl();

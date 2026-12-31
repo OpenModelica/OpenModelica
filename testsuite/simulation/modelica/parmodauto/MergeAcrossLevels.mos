@@ -1,6 +1,7 @@
 // name:      MergeAcrossLevels
 // keywords:  parmodauto clustering merge levels cycle
 // status:    correct
+// suite: parmodauto
 // cflags:
 //
 // The merge_across_levels clustering merges tasks that depend on each other,

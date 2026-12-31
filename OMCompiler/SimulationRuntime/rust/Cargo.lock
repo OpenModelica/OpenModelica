@@ -796,6 +796,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "openmodelica_datarecon"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "openmodelica_lapack",
+ "openmodelica_result_diff",
+]
+
+[[package]]
 name = "openmodelica_init_file"
 version = "0.1.0"
 
@@ -848,6 +857,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "openmodelica_arrow_writer",
+ "openmodelica_datarecon",
  "openmodelica_mat_writer",
  "openmodelica_plt_writer",
  "openmodelica_result_files",
@@ -890,7 +900,7 @@ dependencies = [
  "libc",
  "libm",
  "openmodelica_arrow_writer",
- "openmodelica_lapack",
+ "openmodelica_datarecon",
  "openmodelica_mat_writer",
  "openmodelica_nls",
  "openmodelica_plt_writer",

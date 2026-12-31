@@ -41,14 +41,13 @@ extern "C" {
 #include "../simulation_info_json.h"
 #include "../jacobian_util.h"
 #include "../../util/omc_error.h"
+#include "../../util/omc_lapack.h"
 #include "../../util/varinfo.h"
 #include "model_help.h"
 #include "../../gc/omc_gc.h"
 
 #include "nonlinearSystem.h"
 #include "nonlinearSolverHybrd.h"
-
-extern double enorm_(integer *n, double *x);
 
 static void wrapper_fvec_hybrj(const integer *n_p, const double* x, double* f, double* fjac, const integer* ldjac, integer* iflag, void* userData);
 
@@ -1027,6 +1026,7 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
   /* reset some solving data */
   hybrdData->factor = initial_factor;
   hybrdData->mode = 1;
+  hybrdData->useXScaling = 1;
 
   /* write statistics */
   nlsData->numberOfFEval += hybrdData->numberOfFunctionEvaluations;

@@ -1,0 +1,70 @@
+// name:     ScalarOfArray
+// keywords: scalar, array, function
+// status:   correct
+//
+// scalar() in a function with arrays of unknown size (MLS 3.7, section 10.3.2).
+//
+
+loadString("
+package ScalarOfArray
+  function squareSum
+    input Real x[:];
+    output Real y;
+  algorithm
+    y := scalar(transpose(matrix(x))*matrix(x));
+  end squareSum;
+  function only
+    input Real r[:, :];
+    input Integer i[:];
+    input Boolean b[:];
+    input String s[:];
+    output Real y;
+    output String t;
+  algorithm
+    y := scalar(r) + scalar(i) + (if scalar(b) then 100 else 0);
+    t := scalar(s);
+  end only;
+  model M
+    Real x[2] = {1 + time, 2};
+    Real y = squareSum(x);
+    Real z;
+    String s;
+  equation
+    (z, s) = only({{time}}, {integer(10 + time)}, {time > 0.5}, {String(time > 0.5)});
+  end M;
+  model Wrong
+    Real y = only({{time, 1}}, {1}, {true}, {\"a\"});
+  end Wrong;
+end ScalarOfArray;
+"); getErrorString();
+simulate(ScalarOfArray.M, stopTime = 1); getErrorString();
+{val(y, 0), val(y, 1), val(z, 0), val(z, 1)};
+r := simulate(ScalarOfArray.Wrong, stopTime = 1);
+getErrorString();
+regexBool(r.messages, "scalar");
+r.resultFile;
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ScalarOfArray.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ScalarOfArray.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {5.0, 8.0, 10.0, 112.0}
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ScalarOfArray.Wrong', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: ScalarOfArray.Wrong
+// LOG_ASSERT        | debug   | scalar() needs an array with exactly one element, but the array has 2 elements.
+// LOG_ASSERT        | info    | simulation terminated by an assertion at initialization
+// "
+// end SimulationResult;
+// ""
+// true
+// ""
+// endResult

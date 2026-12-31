@@ -73,8 +73,17 @@ mod imp {
         }
     }
 
-    /// None if the file cannot be created, else the curl error, if any.
-    fn download_one(easy: &mut Easy, url: &str, tmp: &str) -> Option<Result<(), String>> {
+    const RETRIES: u32 = 2;
+    const RETRY_DELAY: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 5 });
+
+    /// The server or the connection can work again a moment later.
+    fn is_temporary(e: &curl::Error) -> bool {
+        e.is_operation_timedout() || e.is_couldnt_connect() || e.is_got_nothing() || e.is_recv_error()
+    }
+
+    /// None if the file cannot be created, else the curl error, if any, and
+    /// whether it is temporary.
+    fn download_one(easy: &mut Easy, url: &str, tmp: &str) -> Option<Result<(), (String, bool)>> {
         use std::io::Write;
         let mut out = std::fs::File::create(tmp).ok()?;
         let mut setup = || -> Result<(), curl::Error> {
@@ -83,12 +92,12 @@ mod imp {
             easy.connect_timeout(Duration::from_secs(8))?;
             easy.fail_on_error(true)?;
             easy.useragent("OpenModelica/1.0")?;
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             easy.ssl_options(curl::easy::SslOpt::new().native_ca(true))?;
             Ok(())
         };
         if let Err(e) = setup() {
-            return Some(Err(e.description().to_owned()));
+            return Some(Err((e.description().to_owned(), false)));
         }
         let mut write_failed = false;
         let result = {
@@ -106,8 +115,8 @@ mod imp {
         };
         Some(match result {
             Ok(()) => Ok(()),
-            Err(e) if write_failed => Err(format!("{} (local write failed)", e.description())),
-            Err(e) => Err(e.description().to_owned()),
+            Err(e) if write_failed => Err((format!("{} (local write failed)", e.description()), false)),
+            Err(e) => Err((e.description().to_owned(), is_temporary(&e))),
         })
     }
 
@@ -118,6 +127,7 @@ mod imp {
                 return;
             };
             let mut urls: VecDeque<String> = std::mem::take(&mut item.urls).into();
+            let mut retries = RETRIES;
             while let Some(url) = urls.pop_front() {
                 let n = shared.transfer_number.fetch_add(1, Ordering::Relaxed);
                 let tmp = format!("{}.tmp{n}", item.file);
@@ -136,9 +146,13 @@ mod imp {
                         shared.ok.store(false, Ordering::Relaxed);
                         break;
                     }
-                    Some(Err(error)) => {
+                    Some(Err((error, temporary))) => {
                         let _ = std::fs::remove_file(&tmp);
-                        if urls.is_empty() {
+                        if urls.is_empty() && temporary && retries > 0 {
+                            retries -= 1;
+                            std::thread::sleep(RETRY_DELAY);
+                            urls.push_back(url);
+                        } else if urls.is_empty() {
                             shared.error("Curl error for URL %s: %s", vec![url, error]);
                             shared.ok.store(false, Ordering::Relaxed);
                         } else {
@@ -281,6 +295,30 @@ mod tests {
             assert!(!name.contains(".tmp"), "leftover temp file {name}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The server closes the first connection without an answer.
+    #[test]
+    fn retries_after_a_connection_problem() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for answer in [
+                "",
+                "HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\npayload",
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0; 1024]);
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        let file = std::env::temp_dir().join(format!("om_download_retry_{}", std::process::id()));
+        let (success, messages) = download(vec![item(&[&url], &file)], 1);
+        server.join().unwrap();
+        assert!(success && messages.is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "payload");
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

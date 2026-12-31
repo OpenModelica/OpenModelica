@@ -1,0 +1,41 @@
+// name: UsedLibraryError
+// keywords: load library syntax error
+// status: correct
+// teardown_command: rm -rf UsedLibraryError_tmp
+//
+// A library that is loaded because a model uses it has a syntax error. #10046
+
+mkdir("UsedLibraryError_tmp/MyPkg");
+writeFile("UsedLibraryError_tmp/MyPkg/package.mo", "within;\npackage MyPkg\nend MyPkg;\n");
+writeFile("UsedLibraryError_tmp/MyPkg/package.order", "Example\n");
+writeFile("UsedLibraryError_tmp/MyPkg/Example.mo", "within MyPkg;\nmodel Example\n  Real x, y;\n  y = sin(x);\nend Example;\n");
+setModelicaPath("UsedLibraryError_tmp");
+loadString("
+model Sauce
+  MyPkg.Example here;
+end Sauce;
+model NoSauce
+  NoPkg.Example here;
+end NoSauce;
+");
+instantiateModel(Sauce);
+getErrorString();
+instantiateModel(NoSauce);
+getErrorString();
+
+// Result:
+// true
+// true
+// true
+// true
+// true
+// true
+// ""
+// "[openmodelica/interactive-API/UsedLibraryError_tmp/MyPkg/Example.mo:4:5-4:6:writable] Error: No viable alternative near token: =
+// Error: Failed to load package MyPkg (default) using OPENMODELICALIBRARY (MODELICAPATH in the language specification) UsedLibraryError_tmp.
+// [<interactive>:3:3-3:21:writable] Error: Class MyPkg.Example not found in scope Sauce.
+// "
+// ""
+// "[<interactive>:6:3-6:21:writable] Error: Class NoPkg.Example not found in scope NoSauce.
+// "
+// endResult

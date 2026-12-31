@@ -1,0 +1,35 @@
+// name:     SampleAtStateEvent.mos
+// keywords: synchronous features, sample, state event, left limit
+// status:   correct
+//
+// Check that sample() returns the left limit if a state event is at the tick.
+
+loadString("
+model SampleAtStateEvent
+  Clock c = Clock(1, 10);
+  Real z(start = 0, fixed = true);
+  Real u = integer(10*z);
+  Real x = sample(u, c);
+equation
+  der(z) = 1;
+end SampleAtStateEvent;
+"); getErrorString();
+
+simulate(SampleAtStateEvent, stopTime = 1); getErrorString();
+{val(u, 0.15), val(u, 0.35), val(u, 0.55)};
+{val(x, 0.15), val(x, 0.35), val(x, 0.55)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SampleAtStateEvent_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SampleAtStateEvent', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 3.0, 5.0}
+// {0.0, 2.0, 4.0}
+// endResult

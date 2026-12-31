@@ -311,95 +311,99 @@ static inline const char* skipTo(const char *str, char c)
 }
 
 /**
-  * @brief Puts double quotes around a string
+ * @brief Get the next name or value of the flags file.
  *
-  * @param str      Null terminated string.
-  * @return char*   Newly allocated string with double quotes around `str`.
-  *                 Needs to be freed with `free`
+ * @param str           Position in the file, moved behind the token.
+ * @param token         Start of the token, without quotes.
+ * @param len           Length of the token.
+ * @return int          0 at the end of the file.
  */
-static inline char* quote(const char *str)
+static int nextToken(const char **str, const char **token, size_t *len)
 {
-  size_t len = strlen(str) + 3; // +2 for quotes, +1 for null terminator
-  char* tmp = (char*) malloc(len);
-  if (tmp == NULL) {
-    return NULL;
-  }
-  snprintf(tmp, len, "\"%s\"", str);
-  return tmp;
- }
+  const char *s = *str;
 
-/**
- * @brief Parse and sets the solver method string
- *
- * @param  solverInfo   Solver info to set solver method in.
- * @param  str          string that starts at solver method string
- * @return const char*  input string skipped to endline
- */
-static inline const char* setSolverMethod(SOLVER_INFO *solverInfo, const char *str)
-{
-  /* Variables */
-  int i;
-  char* value;
-  solverInfo->solverMethod = S_UNKNOWN;
-  for(i=1; i<S_MAX; i++)
-  {
-    value = quote(SOLVER_METHOD_NAME[i]);
-    if (value == NULL) {
-      continue;
-    }
-    if (strncmp(str, value, strlen(SOLVER_METHOD_NAME[i]) + 2) == 0)
-    {
-      solverInfo->solverMethod = i;
-      free(value);
-      break;
-    }
-    free(value);
+  while (*s != '\0' && strchr("{}:, \t\r\n", *s)) {
+    s++;
   }
-  return skipTo(str, '\n');
+  if (*s == '\0') {
+    return 0;
+  }
+  if (*s == '\"') {
+    *token = s + 1;
+    s = skipTo(*token, '\"');
+    *len = s - *token;
+    *str = *s == '\0' ? s : s + 1;
+  } else {
+    *token = s;
+    *len = strcspn(s, "}, \t\r\n");
+    *str = s + *len;
+  }
+  return 1;
 }
 
+static int isToken(const char *token, size_t len, const char *name)
+{
+  return strlen(name) == len && strncmp(token, name, len) == 0;
+}
+
+/* The simulation flags that the ODE solver of an FMU reads, besides -s. */
+static const int FMU_SOLVER_FLAGS[] = {FLAG_CVODE_LMM, FLAG_CVODE_ITER, FLAG_INITIAL_STEP_SIZE, FLAG_JACOBIAN_NOMINAL_FACTOR, FLAG_MAX_ORDER};
+#define N_FMU_SOLVER_FLAGS ((int) (sizeof(FMU_SOLVER_FLAGS)/sizeof(FMU_SOLVER_FLAGS[0])))
+
 /**
- * @brief parses flags from resources/modelName_flags.json
+ * @brief Set the simulation flags from resources/modelName_flags.json
  *
- * @param solverInfo
+ * The solvers read them from omc_flag and omc_flagValue, like the flags of a
+ * simulation executable. All instances of the FMU share them.
+ *
+ * @param comp          FMU component.
+ * @param solverInfo    Solver info to set solver method in.
  * @param str           string read from file
  */
-void parseFlags(SOLVER_INFO *solverInfo, const char *str)
+static void parseFlags(ModelInstance *comp, SOLVER_INFO *solverInfo, const char *str)
 {
-  /* Variables */
-  int i, k;
-  const int k_max = 1000;
-  char* value;
+  const char *name, *value;
+  size_t nameLen, valueLen;
+  int i, flag;
 
-  str = skipTo(str, '\"');
-  k = 0;
-  while(*str != '\0' && k < k_max)
+  if (strncmp(str, "\xEF\xBB\xBF", 3) == 0) /* UTF-8 byte order mark */
   {
-    k++;
-    for(i=1; i<FMU_FLAG_MAX; i++)
+    str += 3;
+  }
+  while (nextToken(&str, &name, &nameLen) && nextToken(&str, &value, &valueLen))
+  {
+    if (isToken(name, nameLen, FLAG_NAME[FLAG_S]))
     {
-      // map the fmu flags to regular flags
-      value = quote(FLAG_NAME[FMU_FLAG_MAP[i]]);
-      if (value == NULL) {
-        /* If allocation failed, skip this entry */
-        continue;
-      }
-
-      if (strncmp(str, value, strlen(FLAG_NAME[FMU_FLAG_MAP[i]]) + 2) == 0)
+      solverInfo->solverMethod = S_UNKNOWN;
+      for (i = 1; i < S_MAX; i++)
       {
-        str = skipTo(str, ':');
-        str = skipTo(str, '\"');
-
-        switch(i) {
-          case FMU_FLAG_SOLVER: str = setSolverMethod(solverInfo, str); break;
-          default: str = skipTo(str, '\n'); break;
+        if (isToken(value, valueLen, SOLVER_METHOD_NAME[i]))
+        {
+          solverInfo->solverMethod = i;
+          break;
         }
       }
-
-      free(value);
+      continue;
     }
-    str = skipTo(str, '\"');
-   }
+
+    for (i = 0; i < N_FMU_SOLVER_FLAGS && !isToken(name, nameLen, FLAG_NAME[FMU_SOLVER_FLAGS[i]]); i++);
+    if (i == N_FMU_SOLVER_FLAGS)
+    {
+      FILTERED_LOG(comp, fmiXWarning, LOG_STATUSWARNING, "The FMU does not support the simulation flag %.*s.", (int)nameLen, name)
+      continue;
+    }
+    flag = FMU_SOLVER_FLAGS[i];
+    if (!omc_flag[flag])
+    {
+      char *copy = (char*) calloc(valueLen + 1, sizeof(char));
+      if (copy)
+      {
+        memcpy(copy, value, valueLen);
+        omc_flagValue[flag] = copy;
+        omc_flag[flag] = 1;
+      }
+    }
+  }
 }
 
 /**
@@ -452,7 +456,7 @@ static int fmuInitializeSolverData(ModelInstance* comp)
     FILTERED_LOG(comp, fmiXOK, LOG_ALL, FMIX_STR(comp, "Instantiate: Found simulation settings %s."), flags_filename)
     omc_mmap_read mmap_reader = {0};
     mmap_reader = omc_mmap_open_read(flags_filename);
-    parseFlags(solverInfo, mmap_reader.data);
+    parseFlags(comp, solverInfo, mmap_reader.data);
     omc_mmap_close_read(mmap_reader);
   }
   else
@@ -462,9 +466,15 @@ static int fmuInitializeSolverData(ModelInstance* comp)
 
 #ifdef OMC_FMI_HAVE_IDA
   /* IDA is the only method that integrates the residual form of a --daeMode model. */
-  if (compiledInDAEMode)
+  if (compiledInDAEMode && data->simulationInfo->daeModeData->nResidualVars + data->simulationInfo->daeModeData->nAlgebraicDAEVars > 0)
   {
     solverInfo->solverMethod = S_IDA;
+  }
+  else if (compiledInDAEMode)
+  {
+    solverInfo->solverMethod = S_EULER;
+    data->callback->functionDAE = evaluateDAEResiduals_wrapperEventUpdate;
+    data->callback->function_ZeroCrossingsEquations = evaluateDAEResiduals_wrapperZeroCrossingsEquations;
   }
   else
 #endif
@@ -849,6 +859,21 @@ static void setLogCategories(ModelInstance *comp, fmiXBoolean loggingOn)
   }
 }
 
+/* The modelDescription.xml of a wasm FMU has the log streams as categories. */
+static int setLogStream(const char *name, fmiXBoolean loggingOn)
+{
+#ifdef OMC_FMU_RUNTIME_MODULE
+  int i;
+  for (i = 1; i < OMC_SIM_LOG_MAX; i++) {
+    if (strcmp(OMC_LOG_STREAM_NAME[i], name) == 0) {
+      if (i != OMC_LOG_STDOUT && i != OMC_LOG_ASSERT) omc_useStream[i] = loggingOn;
+      return 1;
+    }
+  }
+#endif
+  return 0;
+}
+
 static void omc_assert_fmi_common(threadData_t *threadData, fmiXStatus status, int categoryIndex, FILE_INFO info, const char *msg, va_list args)
 {
   ModelInstance* c = threadData ? (ModelInstance*) threadData->fmiComponent : NULL;
@@ -950,10 +975,10 @@ static void omc_terminate_fmi(FILE_INFO info, const char *msg, ...)
 {
   threadData_t *threadData = (threadData_t*)pthread_getspecific(mmc_thread_data_key);
   ModelInstance* c = threadData ? (ModelInstance*) threadData->fmiComponent : NULL;
-  const char *str;
+  char *str;
   va_list ap;
   va_start(ap, msg);
-  GC_vasprintf(&str, msg, ap);
+  str = omc_vasprintf(msg, ap);
   va_end(ap);
   if (c) {
     c->_terminate_simulation_requested = 1;
@@ -962,18 +987,23 @@ static void omc_terminate_fmi(FILE_INFO info, const char *msg, ...)
     printInfo(stderr, info);
     fprintf(stderr, "Modelica Terminate: %s!\n", str);
   }
+  free(str);
 }
 
 // ---------------------------------------------------------------------------
 // Private helpers functions
 // ---------------------------------------------------------------------------
 /* Code without a threadData argument (warning asserts, terminate, ModelicaError)
-   finds it through the key. The importer may call from any thread. */
+   finds it through the key. The importer may call from any thread. The tolerance
+   of the zero crossings is also a value of the thread. */
 void setThreadData(ModelInstance* comp)
 {
 #if defined(OM_HAVE_PTHREADS)
   pthread_setspecific(mmc_thread_data_key, comp->threadData);
 #endif
+  if (comp->fmuData->simulationInfo->tolerance > 0) {
+    setZCtol(comp->fmuData->simulationInfo->tolerance);
+  }
 }
 
 static void holdAsserts(ModelInstance *comp, int hold);
@@ -1153,9 +1183,16 @@ static void applyTunableParameters(ModelInstance *comp)
   }
 }
 
+/* In Continuous-Time Mode, the importer can evaluate the model again at another
+ * point, e.g. with a smaller step. */
+static fmiXStatus evaluationErrorStatus(const ModelInstance* comp)
+{
+  return comp->state == model_state_me_continuous_time_mode ? fmiXDiscard : fmiXError;
+}
+
 static fmiXStatus spatialHistoryError(ModelInstance* comp, const char* func)
 {
-  fmiXStatus status = comp->state == model_state_me_continuous_time_mode ? fmiXDiscard : fmiXError;
+  fmiXStatus status = evaluationErrorStatus(comp);
   FILTERED_LOG(comp, status, LOG_FMIX_CALL, "%s: spatialDistribution transport history exhausted at time %.15g; use smaller integration steps.",
                func, comp->fmuData->localData[0]->timeValue)
   return status;
@@ -1180,6 +1217,7 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
 
   comp->_step_event = 0;
   setThreadData(comp);
+  memcpy(comp->states, comp->fmuData->localData[0]->realVars, NUMBER_OF_STATES * sizeof(fmiXReal));
     /* As simulationUpdate does, hold a violated assert() over the event: the event
      * makes the point it was raised for obsolete. The window spans the whole
      * iteration the master drives, not one pass of it, so `_event_found` and
@@ -1233,6 +1271,9 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
     for(i=0; i<comp->fmuData->modelData->nSamples; ++i) {
       if (comp->fmuData->simulationInfo->nextSampleTimes[i] <= comp->fmuData->localData[0]->timeValue) {
         comp->fmuData->simulationInfo->samples[i] = 1;
+        /* functionAlgebraics resets the when conditions, but not in DAE mode:
+         * there, updateDiscreteSystem does so, as in a simulation. */
+        if (compiledInDAEMode) comp->fmuData->simulationInfo->sampleActivated = 1;
         comp->_event_found = 1;
         infoStreamPrint(LOG_EVENTS, 0, "[%ld] sample(%g, %g)", comp->fmuData->modelData->samplesInfo[i].index, comp->fmuData->modelData->samplesInfo[i].start, comp->fmuData->modelData->samplesInfo[i].interval);
       }
@@ -1244,6 +1285,7 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
     comp->_held_assert_logged |= comp->fmuData->simulationInfo->needToReThrow;
     holdAsserts(comp, 1);
     updateDiscreteSystem(comp->fmuData, threadData);
+    comp->fmuData->simulationInfo->sampleActivated = 0;
     if (OMC_ERROR_RAISED()) goto event_update_cleanup;
     /* The event iteration moved something, so this really is an event: the FMU has
      * no checkEvents() of its own, and by the time updateDiscreteSystem returns the
@@ -1267,6 +1309,14 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
 
     if (syncRet != 0) {
       comp->_event_found = 1;
+    }
+
+    /* updateDiscreteSystem settles a reinit, so needToIterate does not show it */
+    for (i = 0; i < NUMBER_OF_STATES; i++) {
+      if (comp->states[i] != comp->fmuData->localData[0]->realVars[i]) {
+        eventInfo->valuesOfContinuousStatesChanged = fmiXTrue;
+        break;
+      }
     }
 
     if (checkForDiscreteChanges(comp->fmuData, comp->threadData) || comp->fmuData->simulationInfo->needToIterate || checkRelations(comp->fmuData) || syncRet==2 ) {
@@ -1448,7 +1498,7 @@ static void readStateStrings(STATE_READER *r, modelica_string *destination, int 
 static void holdAsserts(ModelInstance *comp, int hold)
 {
   comp->fmuData->simulationInfo->noThrowAsserts = hold;
-  omc_useStream[OMC_LOG_ASSERT] = !hold || !comp->_held_assert_logged;
+  setAssertLogging(!hold || !comp->_held_assert_logged);
 }
 
 /**
@@ -1458,7 +1508,7 @@ static void releaseAsserts(ModelInstance *comp)
 {
   comp->_held_assert_logged |= comp->fmuData->simulationInfo->needToReThrow;
   comp->fmuData->simulationInfo->noThrowAsserts = 0;
-  omc_useStream[OMC_LOG_ASSERT] = 1;
+  setAssertLogging(1);
 }
 
 /**
@@ -1516,9 +1566,8 @@ update_cleanup:
     if (!success)
     {
       if (spatialDistributionNeedsHistory(comp->fmuData, FALSE)) return spatialHistoryError(comp, func);
-      FILTERED_LOG(comp, fmiXError, LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
-      // TODO: Check if fmiXError or fmiXDiscard should be returned
-      return fmiXError;
+      FILTERED_LOG(comp, evaluationErrorStatus(comp), LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
+      return evaluationErrorStatus(comp);
     }
   }
 
@@ -1588,7 +1637,7 @@ fmiXStatus FMIX(SetDebugLogging)(fmiXComponent c, fmiXBoolean loggingOn, size_t 
       setLogCategories(comp, loggingOn);
     } else if (j < NUMBER_OF_CATEGORIES) {
       comp->logCategories[j] = loggingOn;
-    } else {
+    } else if (!setLogStream(categories[i], loggingOn)) {
       FILTERED_LOG(comp, fmiXWarning, LOG_STATUSWARNING,
           "logging category '%s' is not supported by model", categories[i]);
     }
@@ -1626,7 +1675,7 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
     INSTANTIATE_ERROR("Wrong GUID %s. Expected %s.", fmuGUID, MODEL_GUID);
     return NULL;
   }
-  if (fmuType == OMC_CS && !omc_fmu_model.coSimulation) {
+  if (fmuType == OMC_CS && !CO_SIMULATION) {
     INSTANTIATE_ERROR("The FMU has no Co-Simulation interface.");
     return NULL;
   }
@@ -1690,8 +1739,10 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   omc_assert_withEquationIndexes = omc_assert_fmi_withEquationIndexes;
   omc_assert_warning_withEquationIndexes = omc_assert_fmi_warning_withEquationIndexes;
   omc_terminate = omc_terminate_fmi;
-  if (messageFunction != messageFunctionFMI) {
-    messageFunctionNext = messageFunction;
+  /* Read once: another thread can do the same. */
+  void (*next)(int, int, FILE_INFO, int, char *, int, const int *) = messageFunction;
+  if (next != messageFunctionFMI) {
+    messageFunctionNext = next;
     messageFunction = messageFunctionFMI;
   }
 
@@ -1734,6 +1785,7 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
     INSTANTIATE_ERROR("%s", comp->paramDeps->error);
     omc_fmu_paramdeps_free(comp->paramDeps);
     omc_fmu_init_free(init);
+    modelInfoDeinit(&comp->fmuData->modelData->modelDataXml);
     free(comp->fmuData->modelData->resourcesDir);
     free(threadData);
     free(simInfo);
@@ -1755,13 +1807,13 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   allocModelDataVars(comp->fmuData->modelData, FALSE, comp->threadData);
   readStaticModelData(comp->fmuData->modelData, omc_fmu_init_bin(init));
   scalarAllocArrayAttributes(comp->fmuData->modelData);
+
+  /* setup model data with default start data */
+  omc_fmu_init_variables(init, comp->fmuData->modelData, 1);
   if (comp->fmuData->callback->updateStructuralParameters) {
     comp->fmuData->callback->updateStructuralParameters(comp->fmuData, comp->threadData);
   }
   calculateAllScalarLength(comp->fmuData->modelData);
-
-  /* setup model data with default start data */
-  omc_fmu_init_variables(init, comp->fmuData->modelData, 1);
   initializeDataStruc(comp->fmuData, comp->threadData);
 #ifdef OMC_FMI_LS_DAE
   if (lsDAE(comp)) {
@@ -1778,11 +1830,6 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   setAllVarsToStart(comp->fmuData->localData[0], comp->fmuData->simulationInfo, comp->fmuData->modelData);
   omc_fmu_init_variables(init, comp->fmuData->modelData, 0);
   omc_fmu_init_free(init);
-
-
-#if !defined(OMC_MINIMAL_METADATA)
-  modelInfoInit(&(comp->fmuData->modelData->modelDataXml));
-#endif
 
 #if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0
   /* allocate memory for non-linear system solvers */
@@ -1844,14 +1891,17 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
 
   comp->states = newReals(NUMBER_OF_STATES);
   comp->states_der = newReals(NUMBER_OF_STATES);
-  comp->input_real_derivative = newReals(NUMBER_OF_REAL_INPUTS);
-  comp->input_real_start = newReals(NUMBER_OF_REAL_INPUTS);
+  /* omc_fmu_model.realInputs gives the position among the inputs of all types */
+  comp->input_real_derivative = newReals(comp->fmuData->modelData->nInputVars);
+  comp->input_real_start = newReals(comp->fmuData->modelData->nInputVars);
 
   comp->_need_update = 1;
   DAE_MODE_CHANGED(comp);
 
-  if (isCoSimulation(comp)) {
-    omc_fmu_model.coSimulation->initializeSolver(comp);
+  if (isCoSimulation(comp) && CO_SIMULATION->initializeSolver(comp) != 0) {
+    FILTERED_LOG(comp, fmiXError, LOG_STATUSERROR, FMIX_STR(comp, "Instantiate: The solver could not be set up."))
+    FMIX(FreeInstance)(comp);
+    return NULL;
   }
 
   FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR(comp, "Instantiate: GUID=%s"), fmuGUID)
@@ -1872,7 +1922,7 @@ void FMIX(FreeInstance)(fmiXComponent c)
   /* Free CS simulator (CVODE & co) first, while the model data it references
    * (e.g. the states array wrapped by the solver's N_Vector y) is still alive. */
   if (comp->solverInfo) {
-    omc_fmu_model.coSimulation->freeSolver(comp);
+    CO_SIMULATION->freeSolver(comp);
   }
 
   setThreadData(comp);
@@ -2027,7 +2077,7 @@ fmiXStatus FMIX(ExitInitializationMode)(fmiXComponent c)
 
   /* The nominals and the tolerance are known now. */
   if (comp->solverInfo) {
-    omc_fmu_model.coSimulation->setSolverNominals(comp);
+    CO_SIMULATION->setSolverNominals(comp);
   }
 
   /* use defined stopTime, if stopTimeDefined is given to calculate the sample events beforehand.
@@ -2108,7 +2158,7 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
    * (e.g. the states array wrapped by the solver's N_Vector y) is still alive,
    * see #16319/#14074/#8615. */
   if (comp->solverInfo) {
-    omc_fmu_model.coSimulation->freeSolver(comp);
+    CO_SIMULATION->freeSolver(comp);
   }
 
   /* Free modelData */
@@ -2151,11 +2201,14 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
     allocModelDataVars(comp->fmuData->modelData, FALSE, comp->threadData);
     readStaticModelData(comp->fmuData->modelData, omc_fmu_init_bin(init));
     scalarAllocArrayAttributes(comp->fmuData->modelData);
-    if (comp->fmuData->callback->updateStructuralParameters) {
-      comp->fmuData->callback->updateStructuralParameters(comp->fmuData, comp->threadData);
-    }
-    calculateAllScalarLength(comp->fmuData->modelData);
   }
+
+  /* reset model data with default start data */
+  omc_fmu_init_variables(init, comp->fmuData->modelData, 1);
+  if (comp->fmuData->callback->updateStructuralParameters) {
+    comp->fmuData->callback->updateStructuralParameters(comp->fmuData, comp->threadData);
+  }
+  calculateAllScalarLength(comp->fmuData->modelData);
   omc_fmu_init_experiment(init, comp->fmuData->simulationInfo);
   initializeDataStruc(comp->fmuData, comp->threadData);
 #ifdef OMC_FMI_LS_DAE
@@ -2167,15 +2220,10 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
   }
 #endif
 
-  /* reset model data with default start data */
-  omc_fmu_init_variables(init, comp->fmuData->modelData, 1);
   setAllParamsToStart(comp->fmuData->simulationInfo, comp->fmuData->modelData);
   setAllVarsToStart(comp->fmuData->localData[0], comp->fmuData->simulationInfo ,comp->fmuData->modelData);
   omc_fmu_init_variables(init, comp->fmuData->modelData, 0);
   omc_fmu_init_free(init);
-#if !defined(OMC_MINIMAL_METADATA)
-  modelInfoInit(&(comp->fmuData->modelData->modelDataXml));
-#endif
 
 #if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0
   /* allocate memory for non-linear system solvers */
@@ -2197,8 +2245,8 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
     return fmiXError;
   }
 
-  if (isCoSimulation(comp)) {
-    omc_fmu_model.coSimulation->initializeSolver(comp);
+  if (isCoSimulation(comp) && CO_SIMULATION->initializeSolver(comp) != 0) {
+    return fmiXError;
   }
 
   comp->_need_update = 1;
@@ -2524,6 +2572,7 @@ fmiXStatus FMIX(GetFMUstate)(fmiXComponent c, fmiXFMUstate* FMUstate)
 
   INTERNAL_FMU_STATE* internal_state = (INTERNAL_FMU_STATE*) calloc(1, sizeof(INTERNAL_FMU_STATE));
   internal_state->mode = comp->state;
+  internal_state->eventInfo = comp->eventInfo;
   internal_state->simulationData = allocRingBuffer(SIZERINGBUFFER, sizeof(SIMULATION_DATA));
 
   DATA* fmudata = (DATA *) comp->fmuData;
@@ -2588,9 +2637,11 @@ fmiXStatus FMIX(GetFMUstate)(fmiXComponent c, fmiXFMUstate* FMUstate)
   //printRingBufferSimulationData(fmudata->simulationData, fmudata); // original ringBuffer data
   //printRingBufferSimulationData(internal_state->simulationData, fmudata); // copied ringBuffer data
 
-  internal_state->nHistory = delayStateWords(fmudata, NULL) + spatialDistributionStateWords(fmudata, NULL);
-  internal_state->history = (double*) calloc(internal_state->nHistory ? internal_state->nHistory : 1, sizeof(double));
-  spatialDistributionStateWords(fmudata, internal_state->history + delayStateWords(fmudata, internal_state->history));
+  internal_state->nHistory = delayStateWords(fmudata, NULL) + spatialDistributionStateWords(fmudata, NULL) + eventStateWords(fmudata, NULL);
+  internal_state->history = (double*) calloc(internal_state->nHistory, sizeof(double));
+  double *words = internal_state->history + delayStateWords(fmudata, internal_state->history);
+  words += spatialDistributionStateWords(fmudata, words);
+  eventStateWords(fmudata, words);
 
   /* release previous fmu state if existent */
   /* TODO: ideally, previous state's memory should be re-used instead of re-allocation */
@@ -2599,6 +2650,19 @@ fmiXStatus FMIX(GetFMUstate)(fmiXComponent c, fmiXFMUstate* FMUstate)
   // return the fmu state
   *FMUstate = (fmiXFMUstate) internal_state;
   return fmiXOK;
+}
+
+/* Returns the number of words or -1 if they do not fit to the model. */
+static long setHistory(DATA *data, const INTERNAL_FMU_STATE *state, int apply)
+{
+  long k = 0, n;
+
+  if ((n = setDelayStateWords(data, state->history, state->nHistory, apply)) < 0) return -1;
+  k += n;
+  if ((n = setSpatialDistributionStateWords(data, state->history + k, state->nHistory - k, apply)) < 0) return -1;
+  k += n;
+  if ((n = setEventStateWords(data, state->history + k, state->nHistory - k, apply)) < 0) return -1;
+  return k + n;
 }
 
 fmiXStatus FMIX(SetFMUstate)(fmiXComponent c, fmiXFMUstate FMUstate)
@@ -2651,13 +2715,11 @@ fmiXStatus FMIX(SetFMUstate)(fmiXComponent c, fmiXFMUstate FMUstate)
     omc_string_slots_store(fmudata->localData[i]->stringVars, sdata->stringVars, fmudata->modelData->nVariablesString);
   }
 
-  {
-    long k = setDelayStateWords(fmudata, internal_state->history, internal_state->nHistory, 1);
-    if (k < 0 || setSpatialDistributionStateWords(fmudata, internal_state->history + k, internal_state->nHistory - k, 1) < 0) {
-      status = fmiXError;
-      goto cleanup;
-    }
+  if (setHistory(fmudata, internal_state, 1) < 0) {
+    status = fmiXError;
+    goto cleanup;
   }
+  comp->eventInfo = internal_state->eventInfo;
 
   for (long i = 0; i < md->nParametersReal; i++) {
     if (!keep[OMC_SLOT(md->nVariablesReal + i, OMC_SLOT_REAL)]) fmudata->simulationInfo->realParameter[i] = internal_state->realParameter[i];
@@ -2705,7 +2767,7 @@ fmiXStatus FMIX(SetFMUstate)(fmiXComponent c, fmiXFMUstate FMUstate)
     comp->solverInfo->currentTime = comp->fmuData->localData[0]->timeValue;
     comp->solverInfo->didEventStep = 1;
     listClear(comp->solverInfo->eventLst);
-    omc_fmu_model.coSimulation->setSolverNominals(comp);
+    CO_SIMULATION->setSolverNominals(comp);
   }
 
 cleanup:
@@ -2773,7 +2835,7 @@ fmiXStatus FMIX(SerializedFMUstateSize)(fmiXComponent c, fmiXFMUstate FMUstate, 
   DATA *fmudata = (DATA *) comp->fmuData;
   INTERNAL_FMU_STATE *internal_state = (INTERNAL_FMU_STATE *) FMUstate;
 
-  size_t stateSize = sizeof(ModelState);
+  size_t stateSize = sizeof(ModelState) + sizeof(EventInfo);
 
   /* space for ringbuffer / simulation data contents */
   stateSize += ringBufferLength(internal_state->simulationData)    /* timeValue */
@@ -2831,6 +2893,8 @@ fmiXStatus FMIX(SerializeFMUstate)(fmiXComponent c, fmiXFMUstate FMUstate, fmiXB
   fmiXByte *currElement = serializedState;
   memcpy(currElement, &internal_state->mode, sizeof(ModelState));
   currElement += sizeof(ModelState);
+  memcpy(currElement, &internal_state->eventInfo, sizeof(EventInfo));
+  currElement += sizeof(EventInfo);
   for (int i = 0; i < ringBufferLength(internal_state->simulationData); i++) {
     SIMULATION_DATA *sdata =
                         (SIMULATION_DATA *)getRingData(internal_state->simulationData, i);
@@ -2884,6 +2948,7 @@ fmiXStatus FMIX(DeSerializeFMUstate)(fmiXComponent c, const fmiXByte serializedS
   internal_state->simulationData = allocRingBuffer(SIZERINGBUFFER, sizeof(SIMULATION_DATA));
 
   readStateBytes(&r, &internal_state->mode, sizeof(ModelState));
+  readStateBytes(&r, &internal_state->eventInfo, sizeof(EventInfo));
   if ((internal_state->mode & (internal_state->mode - 1)) || !(internal_state->mode & (FMU_STATE_ME_STATES | FMU_STATE_CS_STATES(comp))))
     r.ok = 0;
 
@@ -2910,7 +2975,6 @@ fmiXStatus FMIX(DeSerializeFMUstate)(fmiXComponent c, const fmiXByte serializedS
   readStateBytes(&r, internal_state->booleanParameter, sizeof(modelica_boolean) * md->nParametersBoolean);
   readStateStrings(&r, internal_state->stringParameter, md->nParametersString);
 
-  /* delay() and spatialDistribution() histories */
   readStateBytes(&r, &internal_state->nHistory, sizeof(size_t));
   if (internal_state->nHistory > r.left / sizeof(double)) {
     r.ok = 0;
@@ -2920,8 +2984,7 @@ fmiXStatus FMIX(DeSerializeFMUstate)(fmiXComponent c, const fmiXByte serializedS
   readStateBytes(&r, internal_state->history, internal_state->nHistory * sizeof(double));
 
   if (r.ok && r.left == 0) {
-    long k = setDelayStateWords(fmudata, internal_state->history, internal_state->nHistory, 0);
-    r.ok = k >= 0 && setSpatialDistributionStateWords(fmudata, internal_state->history + k, internal_state->nHistory - k, 0) == (long) (internal_state->nHistory - k);
+    r.ok = setHistory(fmudata, internal_state, 0) == (long) internal_state->nHistory;
   }
   if (!r.ok || r.left != 0) {
     freeInternalState(comp, internal_state);
@@ -3161,7 +3224,9 @@ fmiXStatus internal_CompletedIntegratorStep(fmiXComponent c, const char *func, f
 
     holdAsserts(comp, 1);
     spatialDistributionNeedsHistory(comp->fmuData, TRUE);
-    if (comp->fmuData->modelData->nSpatialDistributions > 0)
+    /* functionAlgebraics uses the results of functionODE, and the importer might
+     * not have asked for the derivatives at this point. */
+    if (comp->_need_update || comp->fmuData->modelData->nSpatialDistributions > 0)
       comp->fmuData->callback->functionODE(comp->fmuData, threadData);
     evalDAEModeContinuous(comp);
     if (OMC_ERROR_RAISED()) goto completed_step_cleanup;
@@ -3276,7 +3341,7 @@ fmiXStatus FMIX(SetContinuousStates)(fmiXComponent c, const fmiXReal x[], size_t
 
 fmiXStatus internalGetDerivatives(fmiXComponent c, const char *func, fmiXReal derivatives[], size_t nx)
 {
-  int i, done=0;
+  int i, done=0, finite=1;
   ModelInstance* comp = (ModelInstance *)c;
   threadData_t *threadData = comp->threadData;
   if (invalidNumber(comp, func, "nx", nx, NUMBER_OF_STATES))
@@ -3300,6 +3365,7 @@ fmiXStatus internalGetDerivatives(fmiXComponent c, const char *func, fmiXReal de
     for (i = 0; i < nx; i++) {
       fmiXValueReference vr = omc_fmu_model.vrStatesDerivatives[i];
       derivatives[i] = getReal(comp, vr);
+      finite = finite && isfinite(derivatives[i]);
       FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, "%s: #r%u# = %.16g", func, vr, derivatives[i])
     }
 
@@ -3308,12 +3374,16 @@ fmiXStatus internalGetDerivatives(fmiXComponent c, const char *func, fmiXReal de
 
   releaseAsserts(comp);
 
+  if (done && !finite && comp->state == model_state_me_continuous_time_mode) {
+    FILTERED_LOG(comp, fmiXDiscard, LOG_FMIX_CALL, "%s: a derivative is not finite.", func)
+    return fmiXDiscard;
+  }
   if (done) {
     return fmiXOK;
   }
   if (spatialDistributionNeedsHistory(comp->fmuData, FALSE)) return spatialHistoryError(comp, func);
-  FILTERED_LOG(comp, fmiXError, LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
-  return fmiXError;
+  FILTERED_LOG(comp, evaluationErrorStatus(comp), LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
+  return evaluationErrorStatus(comp);
 }
 
 fmiXStatus FMIX(GetDerivatives)(fmiXComponent c, fmiXReal derivatives[], size_t nx)
@@ -3342,9 +3412,8 @@ fmiXStatus internalGetEventIndicators(fmiXComponent c, const char *func, fmiXRea
       if (comp->_need_update)
       {
         spatialDistributionNeedsHistory(comp->fmuData, TRUE);
-        comp->fmuData->callback->functionODE(comp->fmuData, comp->threadData);
         evalDAEModeContinuous(comp);
-        if (!OMC_ERROR_RAISED()) comp->_need_update = 0;
+        if (!OMC_ERROR_RAISED()) comp->fmuData->callback->function_ZeroCrossingsEquations(comp->fmuData, comp->threadData);
       }
       releaseAsserts(comp);
       comp->fmuData->callback->function_ZeroCrossings(comp->fmuData, comp->threadData, comp->fmuData->simulationInfo->zeroCrossings);
@@ -3362,8 +3431,8 @@ fmiXStatus internalGetEventIndicators(fmiXComponent c, const char *func, fmiXRea
     return fmiXOK;
   }
   if (spatialDistributionNeedsHistory(comp->fmuData, FALSE)) return spatialHistoryError(comp, func);
-  FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
-  return fmiXError;
+  FILTERED_LOG(comp, evaluationErrorStatus(comp), LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
+  return evaluationErrorStatus(comp);
 }
 
 fmiXStatus FMIX(GetEventIndicators)(fmiXComponent c, fmiXReal eventIndicators[], size_t nx)
@@ -3731,6 +3800,10 @@ static fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunication
       /* FMI 3.0 Co-Simulation with Event Mode: the importer handles the event
          in Event Mode. An event inside the step is only left to it if it
          allows an early return. */
+      if (syncRet != NO_TIMER_FIRED) {
+        /* functionAlgebraics resets the clocked variables to their pre values */
+        storePreValues(data);
+      }
       listClear(solverInfo->eventLst);
       data->simulationInfo->sampleActivated = 0;
       data->simulationInfo->noThrowAsserts = 0;

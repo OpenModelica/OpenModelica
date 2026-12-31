@@ -73,6 +73,11 @@ private slots:
   void pathFunctions();
   void pathFunctions_data();
   /*!
+   * \brief decodeCIdentifier
+   * Tests the StringHandler::decodeCIdentifier function.
+   */
+  void decodeCIdentifier();
+  /*!
    * \brief Checks that error kind names with either qualification are recognized.
    */
   void errorKind();

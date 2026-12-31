@@ -41,6 +41,7 @@
 
 #include "../arrayIndex.h"
 #include "epsilon.h"
+#include "events.h"
 #include "external_input.h"
 #include "model_help.h"
 #include "omc_math.h"
@@ -108,7 +109,7 @@ int jacA_symColored(double *t, double *y, double *yprime,
                    double *deltaD, double *pd, double *cj, double *h,
                    double *wt, double *rpar, int* ipar);
 
-void  DDASKR(
+int DDASKR(
     int (*res) (double *t, double *y, double *yprime, double* cj, double *delta, int *ires, double *rpar, int* ipar),
     int *neq,
     double *t,
@@ -484,6 +485,7 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
   int return_from_small_step = 0;
   int firstStepRestarts = 0;
   int workRetries = 0;
+  double quotaTime = solverInfo->currentTime;
   const modelica_boolean storeSolverSteps = spatialDistributionStoresSolverSteps(data, solverInfo->solverRootFinding);
 
   DASSL_DATA *dasslData = (DASSL_DATA*) solverInfo->solverData;
@@ -497,7 +499,7 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
 
   MODEL_DATA *mData = (MODEL_DATA*) data->modelData;
 
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
+  startSolverTimer();
 
   memcpy(stateDer, data->localData[1]->realVars + data->modelData->nStates, sizeof(double)*data->modelData->nStates);
 
@@ -578,11 +580,11 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
       /* rhs final flag is FALSE during for dassl evaluation */
       RHSFinalFlag = 0;
 
-      if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
+      stopSolverTimer();
       /* read input vars */
       externalInputUpdate(data);
       data->callback->input_function(data, threadData);
-      if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
+      startSolverTimer();
 
       tStepStart = solverInfo->currentTime;
       DDASKR(dasslData->residualFunction, (int*) &dasslData->N,
@@ -619,7 +621,7 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
       /* rhs final flag is TRUE during for output evaluation */
       RHSFinalFlag = 1;
 
-      if(dasslData->idid == -1 && workRetries++ < SOLVER_WORK_RETRIES)
+      if(dasslData->idid == -1 && continueAfterWorkQuota(solverInfo->currentTime, &quotaTime, &workRetries))
       {
         fflush(stderr);
         fflush(stdout);
@@ -648,7 +650,7 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
         warningStreamPrint(OMC_LOG_STDOUT, 0, "can't continue. time = %f", sData->timeValue);
         break;
       }
-      else if(dasslStuck(dasslData, solverInfo->currentTime))
+      else if(dasslStuck(dasslData, solverInfo->currentTime) || solverTooSlow(data, solverInfo, dasslData->iwork[10]))
       {
         retVal = -1;
         break;
@@ -727,7 +729,7 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
   }
 
   infoStreamPrint(OMC_LOG_DASSL, 0, "Finished DASSL step.");
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
+  stopSolverTimer();
 
   return retVal;
 }
@@ -851,7 +853,7 @@ static int functionODE_residual(double *t, double *y, double *yd, double* cj,
   int saveJumpState;
   int success = 0;
 
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
+  const modelica_boolean solverTimer = stopSolverTimer();
   if (measure_time_flag) rt_tick(SIM_TIMER_RESIDUALS);
 
   if (data->simulationInfo->currentContext == CONTEXT_ALGEBRAIC)
@@ -897,7 +899,7 @@ static int functionODE_residual(double *t, double *y, double *yd, double* cj,
   }
 
   if (measure_time_flag) rt_accumulate(SIM_TIMER_RESIDUALS);
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
+  if (solverTimer) startSolverTimer();
 
   return 0;
 }
@@ -912,7 +914,7 @@ static int function_ZeroCrossingsDASSL(int *neqm, double *t, double *y, double *
   double timeBackup;
   int saveJumpState;
 
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
+  const modelica_boolean solverTimer = stopSolverTimer();
   if (measure_time_flag) rt_tick(SIM_TIMER_EVENT);
 
   if (data->simulationInfo->currentContext == CONTEXT_ALGEBRAIC)
@@ -943,7 +945,7 @@ static int function_ZeroCrossingsDASSL(int *neqm, double *t, double *y, double *
   }
 
   if (measure_time_flag) rt_accumulate(SIM_TIMER_EVENT);
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
+  if (solverTimer) startSolverTimer();
 
   return 0;
 }
@@ -1188,7 +1190,7 @@ static int callJacobian(double *t, double *y, double *yprime, double *deltaD,
   int i;
 
   /* profiling */
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
+  const modelica_boolean solverTimer = stopSolverTimer();
   rt_tick(SIM_TIMER_JACOBIAN);
 
   /* Initialize dense Jacobian buffer. */
@@ -1268,7 +1270,7 @@ static int callJacobian(double *t, double *y, double *yprime, double *deltaD,
 
   /* profiling */
   rt_accumulate(SIM_TIMER_JACOBIAN);
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
+  if (solverTimer) startSolverTimer();
 
   return 0;
 }

@@ -115,6 +115,8 @@ pub struct CEngine {
     pub keep_params: bool,
     /// gbode's `evalSelectionFast` over `modelData->dag`.
     eval_sel: Option<crate::support::EvalSelection>,
+    /// `Some(None)`: all equations are evaluated for each color.
+    ode_colors: Option<Option<crate::support::OdeColors>>,
     /// Where the driver's relation mode and open region live, which every model
     /// call reads; null for one the region map converts.
     words: Option<(*const i32, *const i32)>,
@@ -129,6 +131,7 @@ impl CEngine {
             stage: error_stage::SIMULATION,
             keep_params: false,
             eval_sel: None,
+            ode_colors: None,
             words: None,
             assert_stream: None,
         }
@@ -344,6 +347,14 @@ impl SimEngine for CEngine {
         crate::spatial::history(self.rt.data, action)
     }
 
+    fn next_delay_event(&mut self, time: f64) -> Option<(f64, f64)> {
+        crate::operators::next_delay_event(self.rt.data, time)
+    }
+
+    fn delay_phase(&mut self) -> Option<&mut openmodelica_sim_meta::delay::Phase> {
+        crate::operators::delay_phase(self.rt.data)
+    }
+
     /// The `[stage, hit]` pair, in the driver's own memory past the layout's end.
     fn error_stage_addr(&mut self) -> u32 {
         self.err_off()
@@ -363,16 +374,12 @@ impl SimEngine for CEngine {
         let Some(jr) = (unsafe { j.as_mut() }) else {
             return Some(false);
         };
-        if let Some(f) = cb.getDAG_JacA {
-            unsafe { f(data, td, j) };
-        }
-        Some(!jr.dag.is_null())
+        Some(jr.evalColumn.is_some())
     }
 
     fn select_fast_states(&mut self, fast: &[usize]) {
-        let n_states = self.rt.model().nStates.max(0) as usize;
         let Some(sel) = self.eval_sel.as_mut() else { return };
-        sel.select_states(fast, n_states);
+        sel.select_rows(fast);
         if omclog::active(omclog::GBODE_V) {
             let time = self.rt.local(0).timeValue;
             let mut row = format!("eqFunctions (time={}): =", omclog::g(time, 0, 6));
@@ -391,6 +398,45 @@ impl SimEngine for CEngine {
             _ => core::ptr::null_mut(),
         };
         self.rt.info().evalSelection = sel;
+    }
+
+    fn start_ode_colors(&mut self, colors: &[Vec<u32>], t: f64, states: &[f64]) -> bool {
+        let rt = &self.rt;
+        let colors = self.ode_colors.get_or_insert_with(|| {
+            let md = unsafe { &mut *(*rt.data).modelData };
+            if md.dag.is_null()
+                && let Some(f) = rt.callbacks().getDAG_ODE
+            {
+                unsafe { f(rt.data, rt.thread_data) };
+            }
+            crate::support::OdeColors::new(md, colors)
+        });
+        let Some(colors) = colors else { return false };
+        let vars = rt.local(0);
+        if vars.timeValue != t || unsafe { core::slice::from_raw_parts(vars.realVars, states.len()) } != states {
+            return false;
+        }
+        colors.save(vars);
+        true
+    }
+
+    fn select_ode_color(&mut self, color: usize) {
+        let Some(Some(colors)) = self.ode_colors.as_mut() else {
+            return;
+        };
+        if color > 0 {
+            colors.restore(self.rt.local(0));
+        }
+        self.rt.info().evalSelection = colors.selection(color);
+    }
+
+    fn end_ode_colors(&mut self) {
+        if !self.rt.info().evalSelection.is_null()
+            && let Some(Some(colors)) = &self.ode_colors
+        {
+            colors.restore(self.rt.local(0));
+            self.rt.info().evalSelection = core::ptr::null_mut();
+        }
     }
 
     /// The per-system statistics `LOG_STATS_V` renders, measured where the systems
@@ -429,9 +475,9 @@ impl SimEngine for CEngine {
             }
             unsafe { core::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned()
         }
-        let info = unsafe { crate::support::TermInfo };
+        let info = unsafe { *crate::support::term_info_slot() };
         Some(driver::TerminateInfo {
-            msg: cstr(unsafe { crate::support::TermMsg }),
+            msg: cstr(unsafe { *crate::support::term_msg_slot() }),
             file: cstr(info.filename),
             span: [info.lineStart, info.colStart, info.lineEnd, info.colEnd],
             readonly: info.readonly != 0,
@@ -634,8 +680,10 @@ impl SimEngine for CEngine {
             "functionInitStartValues" => Ok(()),
             "functionInitDelay" => {
                 let md = self.rt.model();
-                let start = self.rt.info().startTime;
-                crate::operators::init(self.rt.data, md.nDelayExpressions as usize, start);
+                let start = unsafe { (**(*self.rt.data).localData).timeValue };
+                let stop = self.rt.info().stopTime;
+                let scale = openmodelica_solvers::time_scale(start, stop);
+                crate::operators::init(self.rt.data, md.nDelayExpressions as usize, start, scale);
                 Ok(())
             }
             // C's `analyticJacobians[INDEX_JAC_A]` column evaluation; the driver
@@ -691,8 +739,8 @@ impl SimEngine for CEngine {
             "functionReconInputs" => self.call_cb(cb.data_function),
             "functionReconSetC" => self.call_cb(cb.setc_function),
             "functionReconSetB" => self.call_cb(cb.setb_function),
-            // C's `functionJac<X>` (`linearize.cpp`) and `getJacobianMatrix<X>`
-            // (`dataReconciliation.cpp`), into the flat window the shared
+            // C's `functionJac<X>` (`linearize.c`) and `getJacobian`
+            // (`dataReconciliation.c`), into the flat window the shared
             // implementation reads the matrix back from.
             "linearJacA" | "linearJacB" | "linearJacC" | "linearJacD" | "reconJacF" | "reconJacH" => {
                 let (k, recon) = match crate::datarecon::index_of(name) {

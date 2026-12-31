@@ -1,9 +1,9 @@
 //! `libSimulationRuntimeRust`: the simulation runtime behind `--simCodeTarget=C+Rust`.
 //!
 //! The C code generator's output is unchanged; this library provides the runtime
-//! half of its ABI. Simulation itself is the same Rust the `wasm-jit` target runs:
-//! [`openmodelica_sim_meta::driver`] over [`openmodelica_solvers`], reached through
-//! a [`SimEngine`](openmodelica_sim_meta::driver::SimEngine) that calls the model
+//! half of its ABI. Simulation itself is [`openmodelica_sim_meta::driver`] over
+//! [`openmodelica_solvers`], reached through a
+//! [`SimEngine`](openmodelica_sim_meta::driver::SimEngine) that calls the model
 //! through `data->callback` (src/engine.rs).
 
 #![allow(non_snake_case)]

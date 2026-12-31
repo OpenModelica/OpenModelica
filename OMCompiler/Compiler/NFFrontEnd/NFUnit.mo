@@ -170,6 +170,16 @@ public constant list<tuple<String, Unit>> LU_COMPLEXUNITS = {
 //("sone",      UNIT(1e0, 0, 0, 0, 0, 0, 0, 0, 0.0)), //Sone
 };
 
+protected
+// https://www.bipm.org/en/measurement-units/si-prefixes
+constant list<tuple<String, Real>> SI_PREFIXES = {
+  ("k", 1e3), ("M", 1e6), ("G", 1e9), ("T", 1e12), ("P", 1e15), ("E", 1e18),
+  ("Z", 1e21), ("Y", 1e24), ("R", 1e27), ("Q", 1e30), ("m", 1e-3), ("u", 1e-6),
+  ("n", 1e-9), ("p", 1e-12), ("f", 1e-15), ("a", 1e-18), ("z", 1e-21),
+  ("y", 1e-24), ("r", 1e-27), ("q", 1e-30)};
+constant list<tuple<String, Real>> SMALL_SI_PREFIXES = {
+  ("c", 1e-2), ("d", 1e-1), ("da", 1e1), ("h", 1e2)};
+
 public function getKnownUnits
   output StringToUnitTable outKnownUnits;
 protected
@@ -484,70 +494,23 @@ algorithm
   end match;
 end unitRoot;
 
-public function unitString "Unit to Modelica unit string"
+public function unitString
+  "Unit to Modelica unit string. If no SI prefix can express the factor of the
+   unit, the string starts with the factor and is not a valid Modelica unit."
   input Unit inUnit;
   input UnitToStringTable inHtU2S = getKnownUnitsInverse();
   output String outString;
 protected
   Option<String> opt_s;
-  String s, s1, s2, s3, s4, s5, s6, s7, sExponent;
-  Boolean b;
-  Unit unit;
 algorithm
-  opt_s := UnorderedMap.get(inUnit, inHtU2S);
+  opt_s := modelicaUnitString(inUnit, inHtU2S);
 
-  if isSome(opt_s) then
-    SOME(outString) := opt_s;
-    return;
-  end if;
+  outString := match (opt_s, inUnit)
+    case (SOME(outString), _) then outString;
 
-  outString := match inUnit
-    case unit as UNIT() algorithm
-      s := if unit.factor == 1.0 then "" else prefix2String(unit.factor);
-      b := false;
-      sExponent := if intEq(unit.mol, 1) then "" else intString(unit.mol);
-      s1 := "mol" + sExponent;
-      s1 := if intEq(unit.mol, 0) then "" else s1;
-      b := b or intNe(unit.mol, 0);
-
-      s2 := if b and intNe(unit.cd, 0) then "." else "";
-      sExponent := if intEq(unit.cd, 1) then "" else intString(unit.cd);
-      s2 := s2 + "cd" + sExponent;
-      s2 := if intEq(unit.cd, 0) then "" else s2;
-      b := b or intNe(unit.cd, 0);
-
-      s3 := if b and intNe(unit.m, 0) then "." else "";
-      sExponent := if intEq(unit.m, 1) then "" else intString(unit.m);
-      s3 := s3 + "m" + sExponent;
-      s3 := if intEq(unit.m, 0) then "" else s3;
-      b := b or intNe(unit.m, 0);
-
-      s4 := if b and intNe(unit.s, 0) then "." else "";
-      sExponent := if intEq(unit.s, 1) then "" else intString(unit.s);
-      s4 := s4 + "s" + sExponent;
-      s4 := if intEq(unit.s, 0) then "" else s4;
-      b := b or intNe(unit.s, 0);
-
-      s5 := if b and intNe(unit.A, 0) then "." else "";
-      sExponent := if intEq(unit.A, 1) then "" else intString(unit.A);
-      s5 := s5 + "A" + sExponent;
-      s5 := if intEq(unit.A, 0) then "" else s5;
-      b := b or intNe(unit.A, 0);
-
-      s6 := if b and intNe(unit.K, 0) then "." else "";
-      sExponent := if intEq(unit.K, 1) then "" else intString(unit.K);
-      s6 := s6 + "K" + sExponent;
-      s6 := if intEq(unit.K, 0) then "" else s6;
-      b := b or intNe(unit.K, 0);
-
-      s7 := if b and intNe(unit.g, 0) then "." else "";
-      sExponent := if intEq(unit.g, 1) then "" else intString(unit.g);
-      s7 := s7 + "g" + sExponent;
-      s7 := if intEq(unit.g, 0) then "" else s7;
-      b := b or intNe(unit.g, 0);
-
-      s := if b then s + s1 + s2 + s3 + s4 + s5 + s6 + s7 else "1";
-    then s;
+    case (_, UNIT()) algorithm
+      SOME(outString) := baseUnitString(inUnit, 1.0);
+    then realString(inUnit.factor / 1e3^intReal(inUnit.g)) + outString;
 
     else algorithm
       Error.addCompilerWarning("function Unit.unitString failed for \"" + unit2string(inUnit) +"\".");
@@ -555,39 +518,88 @@ algorithm
   end match;
 end unitString;
 
-protected function prefix2String
-  "from https://www.bipm.org/en/measurement-units/si-prefixes"
-  input Real inReal;
-  output String outPrefix;
+public function modelicaUnitString
+  "Returns the Modelica unit string of a unit, or NONE() if there is none."
+  input Unit inUnit;
+  input UnitToStringTable inHtU2S = getKnownUnitsInverse();
+  output Option<String> outString;
 algorithm
-  outPrefix := match inReal
-    case 1e30   then "Q";   // quetta
-    case 1e27   then "R";   // ronna
-    case 1e24   then "Y";   // yotta
-    case 1e21   then "Z";   // zetta
-    case 1e18   then "E";   // exa
-    case 1e15   then "P";   // peta
-    case 1e12   then "T";   // tera
-    case 1e9    then "G";   // giga
-    case 1e6    then "M";   // mega
-    case 1e3    then "k";   // kilo
-    case 1e2    then "h";   // hecto
-    case 1e1    then "da";  // deca
-    case 1e-1   then "d";   // deci
-    case 1e-2   then "c";   // centi
-    case 1e-3   then "m";   // milli
-    case 1e-6   then "u";   // micro
-    case 1e-9   then "n";   // nano
-    case 1e-12  then "p";   // pico
-    case 1e-15  then "f";   // femto
-    case 1e-18  then "a";   // atto
-    case 1e-21  then "z";   // zepto
-    case 1e-24  then "y";   // yocto
-    case 1e-27  then "r";   // ronto
-    case 1e-30  then "q";   // quecto
-    else realString(inReal);
-  end match;
-end prefix2String;
+  outString := UnorderedMap.get(inUnit, inHtU2S);
+
+  if isNone(outString) then
+    outString := match inUnit
+      case UNIT() then baseUnitString(inUnit, inUnit.factor / 1e3^intReal(inUnit.g));
+      else NONE();
+    end match;
+  end if;
+end modelicaUnitString;
+
+protected function baseUnitString
+  "Writes a unit as a product of SI base units."
+  input Unit inUnit;
+  input Real inFactor "the factor in relation to the unit in kg";
+  output Option<String> outString;
+protected
+  list<tuple<String, Integer>> units;
+  list<String> strs = {};
+  String name;
+  Integer s, m, g, A, K, mol, cd, exponent;
+  Boolean found = true;
+algorithm
+  UNIT(s = s, m = m, g = g, A = A, K = K, mol = mol, cd = cd) := inUnit;
+  units := {("mol", mol), ("cd", cd), ("m", m), ("s", s), ("A", A), ("K", K), ("kg", g)};
+  units := list(u for u guard Util.tuple22(u) <> 0 in units);
+
+  if not realAlmostEqRel(inFactor, 1.0) then
+    (units, found) := prefixUnits(units, inFactor);
+  end if;
+
+  if not found then
+    outString := NONE();
+    return;
+  end if;
+
+  for unit in units loop
+    (name, exponent) := unit;
+    strs := (if exponent == 1 then name else name + intString(exponent)) :: strs;
+  end for;
+
+  outString := SOME(if listEmpty(strs) then "1" else stringDelimitList(listReverse(strs), "."));
+end baseUnitString;
+
+protected function prefixUnits
+  "Adds a prefix with the given factor to one of the units. The prefix gets the
+   exponent of the unit: km3 is (km)^3."
+  input list<tuple<String, Integer>> inUnits;
+  input Real inFactor;
+  output list<tuple<String, Integer>> outUnits = inUnits;
+  output Boolean outFound = false;
+protected
+  String name, prefix;
+  Integer exponent;
+  Real factor, prefix_factor;
+algorithm
+  for prefixes in {SI_PREFIXES, SMALL_SI_PREFIXES} loop
+    for unit in listAppend(list(u for u guard Util.tuple21(u) == "kg" in inUnits), inUnits) loop
+      (name, exponent) := unit;
+      factor := inFactor^(1.0 / intReal(exponent));
+
+      if name == "kg" then
+        factor := 1e3*factor;
+      end if;
+
+      for p in if name == "kg" then ("", 1.0) :: prefixes else prefixes loop
+        (prefix, prefix_factor) := p;
+        if realAlmostEqRel(factor, prefix_factor) then
+          prefix := prefix + (if name == "kg" then "g" else name);
+          outUnits := list(if Util.tuple21(u) == name then (prefix, exponent) else u for u in inUnits);
+          outFound := true;
+          return;
+        end if;
+      end for;
+    end for;
+  end for;
+end prefixUnits;
 
 public function parseUnitString "author: lochel
   The second argument is optional."

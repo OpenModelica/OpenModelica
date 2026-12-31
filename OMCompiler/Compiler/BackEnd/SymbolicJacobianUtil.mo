@@ -71,6 +71,13 @@ protected import Vector;
 // size used for DAE_Mode symbolic jacobians
 public constant String DAE_CJ = "$DAE_CJ";
 
+public function stateOutputCref
+  "The name of the output variable that the linearization adds for an output that
+   is a state."
+  input DAE.ComponentRef state;
+  output DAE.ComponentRef cref = ComponentReference.prependStringCref("$OUT_", state);
+end stateOutputCref;
+
 public function evaluateConstantJacobian
   "Evaluate a constant Jacobian so we can solve a linear system during runtime"
   input Integer size;

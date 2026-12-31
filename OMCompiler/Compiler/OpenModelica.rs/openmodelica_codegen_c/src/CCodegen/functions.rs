@@ -113,7 +113,6 @@ pub(crate) fn function_body_regular_function(w: &mut W, func: &Ref<Function>, is
             wr!(w;
                 &l.vars, SNL,
                 when (!is_simulation) { "OMC_SO();\n" },
-                "_tailrecursive: OMC_LABEL_UNUSED\n",
                 &var_inits, SNL,
                 &body_part, SNL,
                 "_return: OMC_LABEL_UNUSED\n",
@@ -649,7 +648,7 @@ pub(crate) fn fun_arg_unbox(var: &Ref<Variable>, d: &mut Decls, var_box: &mut W)
             let var_name = context_cref_no_prev_exp(name, &SimCodeFunction::contextFunction(), d.aux)?;
             unbox_variable(&var_name, ty, var_box, d)
         }
-        Variable::FUNCTION_PTR { name, .. } => Ok(cat!("_", name)),
+        Variable::FUNCTION_PTR { name, .. } => Ok(cat!("_", System::unquoteIdentifier(name.clone()))),
     }
 }
 
@@ -759,7 +758,7 @@ pub(crate) fn mmc_constructor(ty: &Ref<T>, var_name: &str, pre: &mut W, d: &mut 
             let var_count = dae_exp_meta_helper_box_start(F::incrementInt(vars.len(), 1))?;
             let vars_str = join(vars.iter(), "", |it| {
                 let tmp = temp_decl("modelica_metatype", d)?;
-                let varname = cat!(var_name, "._", &it.name);
+                let varname = record_member(var_name, &it.name);
                 Ok(cat!(", ", fun_arg_box(&tmp, &varname, "", &it.ty, pre, d)?))
             })?;
             Ok(cat!(
@@ -899,10 +898,10 @@ pub(crate) fn var_init(var: &Ref<Variable>, out_struct: &str, d: &mut Decls, var
         }
         Variable::VARIABLE { .. } => par_var_init(var, d, var_inits),
         Variable::FUNCTION_PTR { name, defaultValue, .. } => {
-            wr!(d.vars; "modelica_fnptr _", name, ";\n");
+            wr!(d.vars; "modelica_fnptr _", System::unquoteIdentifier(name.clone()), ";\n");
             let var_init_text = if let Some(exp) = defaultValue {
                 let v = dae_exp(exp, &SimCodeFunction::contextFunction(), var_inits, d)?;
-                txt!("_", name, " = ", &v, ";\n")
+                txt!("_", System::unquoteIdentifier(name.clone()), " = ", &v, ";\n")
             } else {
                 W::buffer()
             };

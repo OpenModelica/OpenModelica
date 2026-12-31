@@ -1,0 +1,76 @@
+// name:     clockedLoops.mos
+// keywords: synchronous features, algebraic loop, interval, NewBackend
+// status:   correct
+//
+// Check a nonlinear, a linear and a mixed algebraic loop in clocked partitions.
+
+setCommandLineOptions("--newBackend"); getErrorString();
+
+loadString("
+model clockedLoops
+  Clock c1 = Clock(1, 10);
+  Clock c2 = Clock(2, 10);
+  Real u1 = sample(time, c1);
+  Real u2 = sample(time, c2);
+  Real x(start = 1), y(start = 1), p, q;
+equation
+  x + interval(u1)*sin(y) = u1 + 1;
+  y - 0.1*x^3 = interval(u1);
+  p + u2*q = 1;
+  q - u2*p = interval(u2);
+end clockedLoops;
+
+model clockedMixedLoop
+  Clock c = Clock(1, 10);
+  Real u = sample(time, c);
+  Real x(start = 1), y(start = 1);
+  Boolean b;
+equation
+  b = x > 1.5;
+  x + (if b then 0.1 else 0.2)*sin(y) = u + 1;
+  y - 0.1*x^3 = 0.1;
+end clockedMixedLoop;
+"); getErrorString();
+
+simulate(clockedLoops, stopTime = 1); getErrorString();
+max(abs(val(x, t) + 0.1*sin(val(y, t)) - val(u1, t) - 1) for t in {0.05, 0.45, 0.95}) < 1e-6;
+max(abs(val(y, t) - 0.1*val(x, t)^3 - 0.1) for t in {0.05, 0.45, 0.95}) < 1e-6;
+max(abs(val(p, t) + val(u2, t)*val(q, t) - 1) for t in {0.05, 0.45, 0.95}) < 1e-6;
+max(abs(val(q, t) - val(u2, t)*val(p, t) - 0.2) for t in {0.05, 0.45, 0.95}) < 1e-6;
+{val(u1, 0.95), val(u2, 0.95)};
+
+simulate(clockedMixedLoop, stopTime = 1); getErrorString();
+{val(b, t) for t in {0.45, 0.55, 0.65, 0.75, 0.95}};
+max(abs(val(x, t) + 0.2*sin(val(y, t)) - val(u, t) - 1) for t in {0.45, 0.55}) < 1e-6;
+max(abs(val(x, t) + 0.1*sin(val(y, t)) - val(u, t) - 1) for t in {0.65, 0.75, 0.95}) < 1e-6;
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "clockedLoops_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'clockedLoops', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// true
+// true
+// true
+// {0.8999999999999999, 0.7999999999999999}
+// record SimulationResult
+//     resultFile = "clockedMixedLoop_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'clockedMixedLoop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.0, 0.0, 1.0, 1.0, 1.0}
+// true
+// true
+// endResult

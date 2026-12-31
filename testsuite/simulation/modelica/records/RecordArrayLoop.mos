@@ -1,0 +1,48 @@
+// name: RecordArrayLoop
+// keywords: record, array, algorithm, for loop
+// status: correct
+// teardown_command: rm -rf RecordArrayLoop_* RecordArrayLoop RecordArrayLoop.exe RecordArrayLoop.c RecordArrayLoop.o RecordArrayLoop.makefile RecordArrayLoop.libs RecordArrayLoop.log
+//
+// An algorithm of a model assigns the array of a record in a loop.
+// r[i].v = {10*i + 1, 10*i + 2}, m[i, j].v = {i, j}
+
+loadString("
+record R
+  Real a;
+  Real v[2];
+end R;
+
+model RecordArrayLoop
+  R r[3];
+  R m[2, 2];
+algorithm
+  for i in 1:3 loop
+    r[i].a := i;
+    r[i].v := {10*i + 1, 10*i + 2};
+  end for;
+  for i in 1:2 loop
+    for j in 1:2 loop
+      m[i, j].a := time;
+      m[i, j].v := {i, j};
+    end for;
+  end for;
+end RecordArrayLoop;
+"); getErrorString();
+simulate(RecordArrayLoop); getErrorString();
+{val(r[1].v[1], 1), val(r[1].v[2], 1), val(r[3].v[1], 1), val(r[3].v[2], 1)};
+{val(m[1, 2].v[1], 1), val(m[1, 2].v[2], 1), val(m[2, 1].v[1], 1), val(m[2, 1].v[2], 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordArrayLoop_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordArrayLoop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {11.0, 12.0, 31.0, 32.0}
+// {1.0, 2.0, 2.0, 1.0}
+// endResult

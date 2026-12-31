@@ -1,0 +1,55 @@
+// name:     TickAtStateEvent.mos
+// keywords: synchronous features, state event
+// status:   correct
+//
+// Check clock ticks with a state event at the tick or directly before it.
+
+loadString("
+model TickAtStateEvent
+  parameter Real one = 1;
+  Clock c = Clock(1, 10);
+  Real n(start = 0) = previous(n) + sample(one, c) \"number of ticks\";
+  Integer k = integer(10*time);
+end TickAtStateEvent;
+
+model TickAfterStateEvent
+  Clock c = Clock(1, 10);
+  Real w(start = 0, fixed = true);
+  Real z(start = 1, fixed = true);
+  Real x = sample(z, c);
+equation
+  der(w) = 1;
+  der(z) = 0;
+  when w > 0.4993 then
+    reinit(z, 5);
+  end when;
+end TickAfterStateEvent;
+"); getErrorString();
+
+simulate(TickAtStateEvent, stopTime = 1); getErrorString();
+{val(n, 0.05), val(n, 0.35), val(n, 0.75), val(n, 0.95)};
+simulate(TickAfterStateEvent, stopTime = 1, simflags = "-s=euler"); getErrorString();
+{val(x, 0.45), val(x, 0.55), val(x, 0.65)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "TickAtStateEvent_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TickAtStateEvent', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 4.0, 8.0, 10.0}
+// record SimulationResult
+//     resultFile = "TickAfterStateEvent_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TickAfterStateEvent', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-s=euler'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 5.0, 5.0}
+// endResult

@@ -181,10 +181,9 @@ fn exp_equal_different_rconst() -> Result<()> {
 /// `valueConstructor::<DAE::Operator>()` calls receive the same type parameter
 /// and therefore produce the same hash.
 #[test]
-fn operator_compare_add_vs_sub_should_return_nonzero() -> Result<()> {
-    let result = ExpressionBasics::operatorCompare(&add_op(), &sub_op())?;
+fn operator_compare_add_vs_sub_should_return_nonzero() {
+    let result = ExpressionBasics::operatorCompare(&add_op(), &sub_op());
     assert_ne!(result, 0, "ADD and SUB should compare as unequal");
-    Ok(())
 }
 
 /// Corollary: compare(BINARY(a,ADD,b), BINARY(a,SUB,b)) should return non-zero.
@@ -199,10 +198,9 @@ fn compare_binary_add_vs_binary_sub_should_return_nonzero() -> Result<()> {
 }
 
 #[test]
-fn operator_compare_same_add_returns_zero() -> Result<()> {
-    let result = ExpressionBasics::operatorCompare(&add_op(), &add_op())?;
+fn operator_compare_same_add_returns_zero() {
+    let result = ExpressionBasics::operatorCompare(&add_op(), &add_op());
     assert_eq!(result, 0, "same operator should compare as equal");
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------

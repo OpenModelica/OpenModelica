@@ -162,10 +162,6 @@ impl Gen<'_> {
                 r.lit("break;");
                 r.nl();
             }
-            S::STMT_CONTINUE { .. } => {
-                r.lit("continue;");
-                r.nl();
-            }
             S::STMT_RETURN { .. } => r.lit("break;/*Todo stmt return*/"),
             S::STMT_NORETCALL { exp, .. } => {
                 let mut pre = W::buffer();

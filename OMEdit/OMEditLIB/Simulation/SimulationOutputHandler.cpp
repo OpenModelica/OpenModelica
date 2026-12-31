@@ -350,7 +350,7 @@ void SimulationOutputHandler::parseSimulationOutput(const QString &output)
           mpSimulationOutputWidget->embeddedServerInitialized();
         }
         if (mpSimulationOutputWidget->isOutputStructured()) {
-          mpSimulationMessage->mText = Qt::convertFromPlainText(attributes.value("text").toString(), Qt::WhiteSpaceNormal);
+          mpSimulationMessage->mText = QString("<p>%1</p>").arg(attributes.value("text").toString().toHtmlEscaped().replace("\n", "<br />"));
         } else {
           mpSimulationMessage->mText = attributes.value("text").toString();
         }

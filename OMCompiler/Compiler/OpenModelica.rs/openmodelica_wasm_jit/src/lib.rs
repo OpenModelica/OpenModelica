@@ -90,6 +90,8 @@ pub mod c_host;
 #[cfg(all(feature = "jit", target_arch = "wasm32"))]
 #[path = "c_host_wasmer.rs"]
 pub mod c_host;
+#[cfg(all(feature = "jit", any(not(feature = "engine-wasmer"), target_arch = "wasm32")))]
+mod c_run;
 #[cfg(all(feature = "jit", not(feature = "engine-wasmer"), not(target_arch = "wasm32")))]
 #[path = "dylink_wasmtime.rs"]
 pub mod dylink_engine;

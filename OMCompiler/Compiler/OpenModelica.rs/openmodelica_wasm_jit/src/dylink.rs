@@ -5,6 +5,8 @@
 //! `env.__table_base`, so the loader may place it anywhere in the simulation's
 //! memory. Engine-independent — both hosts drive it.
 
+use std::collections::HashSet;
+
 use openmodelica_external_c::{ExtCallSig, ExtLang, SigTy};
 
 /// The `WASM_DYLINK_MEM_INFO` subsection.
@@ -91,26 +93,70 @@ pub fn parse(module: &[u8]) -> Option<Dylink> {
     None
 }
 
-/// The payload of the custom section `wanted`.
-pub fn custom_section<'a>(module: &'a [u8], wanted: &str) -> Option<&'a [u8]> {
-    if module.len() < 8 || &module[..4] != b"\0asm" {
-        return None;
-    }
-    let mut pos = 8;
-    while pos < module.len() {
+/// The ids and the payloads of the sections of `module`.
+fn sections(module: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
+    let mut pos = if module.starts_with(b"\0asm") { 8 } else { module.len() };
+    std::iter::from_fn(move || {
         let id = *module.get(pos)?;
         pos += 1;
         let size = uleb(module, &mut pos)? as usize;
-        let end = pos.checked_add(size)?;
-        if id == 0 {
-            let mut p = pos;
-            if name(module, &mut p)? == wanted {
-                return module.get(p..end);
-            }
-        }
-        pos = end;
-    }
-    None
+        let payload = module.get(pos..pos.checked_add(size)?)?;
+        pos += size;
+        Some((id, payload))
+    })
+}
+
+/// The payload of the custom section `wanted`.
+pub fn custom_section<'a>(module: &'a [u8], wanted: &str) -> Option<&'a [u8]> {
+    sections(module).filter(|(id, _)| *id == 0).find_map(|(_, payload)| {
+        let mut p = 0;
+        (name(payload, &mut p)? == wanted).then(|| &payload[p..])
+    })
+}
+
+/// The names of the functions that `module` exports.
+pub fn exported_functions(module: &[u8]) -> Vec<&str> {
+    const EXPORT: u8 = 7;
+    const FUNC: u8 = 0;
+    let Some((_, exports)) = sections(module).find(|(id, _)| *id == EXPORT) else {
+        return Vec::new();
+    };
+    let mut pos = 0;
+    let count = uleb(exports, &mut pos).unwrap_or(0);
+    let export = |_| {
+        let name = name(exports, &mut pos)?;
+        let kind = *exports.get(pos)?;
+        pos += 1;
+        uleb(exports, &mut pos)?;
+        Some((name, kind))
+    };
+    (0..count)
+        .map_while(export)
+        .filter(|(_, kind)| *kind == FUNC)
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// Whether `function` belongs to libc or to a library that omc carries.
+pub fn is_system_function(function: &str) -> bool {
+    static LIBC: std::sync::OnceLock<HashSet<&str>> = std::sync::OnceLock::new();
+    let libc = LIBC.get_or_init(|| exported_functions(crate::LIBC_PIC()).into_iter().collect());
+    libc.is_empty() || libc.contains(function) || crate::ondemand_library_for(function).is_some()
+}
+
+/// The functions of the runtime module that `libs`, those of a model by their
+/// names, define too. The model and its libraries get the ones of `libs`, as in a
+/// native link, but one libc and one LAPACK.
+pub fn replaced_functions<'a>(
+    libs: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+    in_runtime: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    libs.into_iter()
+        .filter(|(name, _)| !crate::EXT_FAMILY.iter().any(|(carried, _)| carried == name))
+        .flat_map(|(_, module)| exported_functions(module))
+        .filter(|f| in_runtime(f) && !is_system_function(f))
+        .map(str::to_string)
+        .collect()
 }
 
 fn parse_dylink0(body: &[u8]) -> Option<Dylink> {
@@ -198,6 +244,14 @@ mod tests {
         assert_eq!(d.mem.mem_size, 52);
         assert_eq!(d.mem.mem_align(), 4);
         assert_eq!(d.needed, vec!["libc.so".to_string()]);
+    }
+
+    #[test]
+    fn exports_are_functions_only() {
+        // The function `f` and the memory `m`, after an empty custom section.
+        let module = b"\0asm\x01\0\0\0\x00\x02\x01c\x07\x09\x02\x01f\x00\x00\x01m\x02\x00";
+        assert_eq!(exported_functions(module), ["f"]);
+        assert!(exported_functions(b"\0asm\x01\0\0\0").is_empty());
     }
 
     #[test]

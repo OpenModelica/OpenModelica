@@ -1,0 +1,124 @@
+// name:     ReductionEvents
+// keywords: events, reduction, min, max, iterator
+// status:   correct
+//
+// Relations and event functions that use the iterators of a reduction.
+//
+
+loadString("
+package ReductionEvents
+  partial model Base
+    parameter Integer n = 3;
+    parameter Real u[n] = {2, 1, 0.5};
+    parameter Real a[n] = {10, 7, 5};
+    parameter Real b[n] = {20, 0, 0};
+    Real x[n](each start = 0, each fixed = true);
+  equation
+    der(x) = u;
+  end Base;
+
+  model Relations
+    extends Base;
+    Real y1, y2, y3, y4, y5, y6;
+  equation
+    y1 = max(if x[j] > 1 then a[j] else b[j] for j in 1:n);
+    y2 = max(if x[j] > k then a[j] else -b[j] - k for j in 1:n, k in 4:-2:1);
+    y3 = max(if x[j] > 1 then a[j] else b[j] for j in {3, 1, 2});
+    y4 = max(if x[j] > 1 and x[1] < 4 or time > 2 then a[j] else b[j] for j in 1:n);
+    y5 = max(min(if x[j]*k > 1 then a[j] + k else b[j] - k for k in 1:n) for j in 1:n);
+    y6 = max(if time > a[j]/9.7 then a[j] else 0 for j in 1:n);
+  end Relations;
+
+  model Functions
+    extends Base;
+    Real y1, y2, y3;
+    Integer m(start = 0, fixed = true);
+  equation
+    y1 = max(integer(x[j]*j) for j in 1:n);
+    y2 = max(mod(x[j]*j, 1.5) + rem(x[j], 0.7) + div(x[j], 0.45) for j in 1:2:n);
+    y3 = floor(time*3) + min(floor(x[j]*k) + ceil(x[j]) for j in 1:n, k in {5, 3, 4});
+    when max(integer(x[j]*j) for j in 1:n) > 2 then
+      m = pre(m) + 1;
+    end when;
+  end Functions;
+
+  model Algorithms
+    extends Base;
+    Real y1, y2, v[n], w[n];
+  algorithm
+    y1 := max(if x[j] > 1 then a[j] else b[j] for j in 1:n);
+    for i in 1:n loop
+      v[i] := max(if x[j]*i > 1 then a[j] else b[j] for j in 1:n);
+      w[i] := integer(x[i]*2) + max(integer(x[j]*i) for j in {1, 3, 2});
+    end for;
+    y2 := max(if not x[j] > 1 then b[j] else a[j] for j in 1:n);
+  end Algorithms;
+end ReductionEvents;
+"); getErrorString();
+
+simulate(ReductionEvents.Relations, stopTime = 2.5); getErrorString();
+{val(y1, t) for t in {0, 0.6, 1.1, 2.4}};
+{val(y2, t) for t in {0, 0.6, 1.1, 2.4}};
+{val(y3, t) for t in {0, 0.6, 1.1, 2.4}};
+{val(y4, t) for t in {0, 0.6, 1.1, 2.4}};
+{val(y5, t) for t in {0, 0.6, 1.1, 2.4}};
+{val(y6, t) for t in {0, 0.6, 1.1, 2.4}};
+
+simulate(ReductionEvents.Functions, stopTime = 2.5); getErrorString();
+{val(y1, t) for t in {0, 0.6, 1.1, 2.4}};
+{val(y2, t) for t in {0, 0.6, 1.1, 2.4}};
+{val(y3, t) for t in {0, 0.6, 1.1, 2.4}};
+{val(m, t) for t in {0, 0.6, 1.1, 2.4}};
+
+simulate(ReductionEvents.Algorithms, stopTime = 2.5); getErrorString();
+{val(y1, t) for t in {0, 0.6, 1.1, 2.4}};
+{val(y2, t) for t in {0, 0.6, 1.1, 2.4}};
+{val(v[1], t) for t in {0, 0.6, 1.1, 2.4}};
+{val(v[3], t) for t in {0, 0.6, 1.1, 2.4}};
+{val(w[2], t) for t in {0, 0.6, 1.1, 2.4}};
+{val(w[3], t) for t in {0, 0.6, 1.1, 2.4}};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ReductionEvents.Relations_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 2.5, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ReductionEvents.Relations', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {20.0, 10.0, 10.0, 10.0}
+// {-2.0, -2.0, 10.0, 10.0}
+// {20.0, 10.0, 10.0, 10.0}
+// {20.0, 10.0, 10.0, 10.0}
+// {17.0, 11.0, 11.0, 11.0}
+// {0.0, 5.0, 10.0, 10.0}
+// record SimulationResult
+//     resultFile = "ReductionEvents.Functions_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 2.5, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ReductionEvents.Functions', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.0, 1.0, 2.0, 4.0}
+// {0.0, 3.7, 4.800000000000001, 10.9}
+// {0.0, 2.0, 5.0, 12.0}
+// {0.0, 0.0, 0.0, 1.0}
+// record SimulationResult
+//     resultFile = "ReductionEvents.Algorithms_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 2.5, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ReductionEvents.Algorithms', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {20.0, 10.0, 10.0, 10.0}
+// {20.0, 10.0, 10.0, 10.0}
+// {20.0, 10.0, 10.0, 10.0}
+// {20.0, 10.0, 10.0, 10.0}
+// {0.0, 3.0, 6.0, 13.0}
+// {0.0, 3.0, 7.0, 16.0}
+// endResult

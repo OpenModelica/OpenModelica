@@ -54,6 +54,34 @@ void resolveLoopPairs(SPARSE_PAIRS* pairs, unsigned int nCols, unsigned int nRow
 SPARSE_PATTERN* sparsePatternFromPairs(SPARSE_PAIRS* pairs, unsigned int nCols);
 SPARSE_PATTERN* getJacobianCscPattern(JACOBIAN* jac);
 void freeSparsePattern(SPARSE_PATTERN *spp);
+
+/* Columns in the order of their colors: color c, from 0, has columns[start[c]]
+ * to columns[start[c+1]-1], in ascending order. */
+typedef struct COLOR_COLUMNS
+{
+  unsigned int *start;
+  unsigned int *columns;
+} COLOR_COLUMNS;
+
+COLOR_COLUMNS* allocColorColumns(const SPARSE_PATTERN *sp);
+void freeColorColumns(COLOR_COLUMNS *cc);
+
+/* Evaluates only the equations of functionODE that depend on the states of a
+ * color, in the colored numerical Jacobian. */
+typedef struct ODE_COLORS
+{
+  unsigned int nColors;
+  EVAL_SELECTION *selections;       /* of each color */
+  modelica_real *realVars;          /* variables at the point of the Jacobian */
+  modelica_integer *integerVars;
+  modelica_boolean *booleanVars;
+} ODE_COLORS;
+
+ODE_COLORS* allocOdeColors(DATA *data, threadData_t *threadData, unsigned int nColors, const COLOR_COLUMNS *cc);
+void freeOdeColors(ODE_COLORS *oc);
+ODE_COLORS* startOdeColors(DATA *data, ODE_COLORS *oc, double time, const double *states);
+void selectOdeColor(DATA *data, const ODE_COLORS *oc, unsigned int color);
+void endOdeColors(DATA *data, const ODE_COLORS *oc);
 void debugPrintSparsePattern(const SPARSE_PATTERN* sp);
 void computeColumnColoring(SPARSE_PATTERN* sp, unsigned int nRows, unsigned int nCols);
 void sortSparseColumns(SPARSE_PATTERN* sp, unsigned int nCols);

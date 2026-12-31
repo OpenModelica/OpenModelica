@@ -66,7 +66,7 @@ QString Helper::omEncryptedFileTypes = "Encrypted Modelica Libraries (*.mol)";
 QString Helper::omnotebookFileTypes = "OMNotebook Files (*.onb *.onbz *.nb)";
 QString Helper::ngspiceNetlistFileTypes = "ngspice Netlist Files (*.cir *.sp *.spice)";
 QString Helper::imageFileTypes = "SVG (*.svg);;PNG image (*.png);;Windows BMP image (*.bmp);;TIFF (*.tiff)";
-QString Helper::bitmapFileTypes = "Image Files (*.png *.bmp *.jpg *.jpeg);;PNG image (*.png);;Windows BMP image (*.bmp);;JPEG (*.jpg *.jpeg)";
+QString Helper::bitmapFileTypes = "Image Files (*.png *.bmp *.jpg *.jpeg *.svg);;SVG (*.svg);;PNG image (*.png);;Windows BMP image (*.bmp);;JPEG (*.jpg *.jpeg)";
 QString Helper::fmuFileTypes = "FMU Files (*.fmu)";
 QString Helper::xmlFileTypes = "XML Files (*.xml)";
 QString Helper::initFileTypes = "Init Files (*_init.bin)";
@@ -437,7 +437,7 @@ QString Helper::switchModel;
 void Helper::initHelperVariables()
 {
   /* Global translated variables */
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
   Helper::toolsOptionsPath = tr("OMEdit->Preferences");
 #else
   Helper::toolsOptionsPath = tr("Tools->Options");

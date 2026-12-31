@@ -1,4 +1,4 @@
-//! A model on the C+Rust runtime in wasm: the runtime module
+//! A model on the C runtime in wasm: the runtime module
 //! ([`crate::blobs::C_RUNTIME_WASIP1`]) and the model's side module in one store,
 //! run as the executable of a C model runs.
 
@@ -76,6 +76,10 @@ impl Session {
                 openmodelica_wasi::monotonic_nanos() as f64 / 1e6
             })
             .map_err(err("omc_clock"))?;
+        crate::c_run::set_alarm(0);
+        linker
+            .func_wrap("omc_clock", "alarm", crate::c_run::set_alarm)
+            .map_err(err("omc_clock"))?;
         let instance = match linker.instantiate(&mut store, &runtime) {
             Ok(i) => i,
             Err(e) if crate::sim_runtime::out_of_address_space(&e) && !crate::sim_runtime::constrained() => {
@@ -143,6 +147,10 @@ impl Session {
             let call = natives::host_call(&mut store, &table, malloc.clone(), free, rhs_flag)?;
             funcs.insert("omc_native_call".to_string(), call);
         }
+        let own = libs.iter().map(|l| (&l.name[..], &l.bytes[..]));
+        for name in crate::dylink::replaced_functions(own, |n| funcs.contains_key(n)) {
+            funcs.remove(&name);
+        }
         let mut all = libs;
         all.push(Library::model("model", model.to_vec()));
         let tags = instance
@@ -203,6 +211,7 @@ impl Session {
         openmodelica_wasi::wasi::start_stdout_capture();
         let ran = self.advance.call(&mut self.store, budget_ms);
         self.ended(ran);
+        crate::c_run::check_alarm(&mut self.status, &mut self.output);
         self.status
     }
 
@@ -240,7 +249,7 @@ impl Session {
 /// Run the side module `model` to its end, as its executable would.
 pub fn run(model: &[u8], libs: Vec<Library>, args: &[String]) -> Result<Outcome> {
     let mut s = Session::start(model, libs, args)?;
-    while s.advance(f64::INFINITY) == 0 {}
+    crate::c_run::run_to_end(|budget_ms| s.advance(budget_ms))?;
     let exit_code = s.exit.unwrap_or(match s.status() {
         1 | 2 => 0,
         _ => 1,
@@ -282,83 +291,95 @@ fn add_host_libm(linker: &mut wasmtime::Linker<HostState>) -> wasmtime::Result<(
     Ok(())
 }
 
-/// The runtime module's dense LU (`omc_lapack`) with the LAPACK a C+Rust
-/// executable links, so that both take the same Newton steps; else the port.
-/// The arrays are copied out of the guest's memory and back.
+/// `omc_lapack`: `dgesv`, `dgetrf` and `dgetrs` of the LAPACK that an executable
+/// links, so that both take the same Newton steps. They work in the memory of the
+/// module, on arrays that are checked first.
 fn add_host_lapack(linker: &mut wasmtime::Linker<HostState>) -> wasmtime::Result<()> {
     type Caller<'a> = wasmtime::Caller<'a, HostState>;
-    fn memory<'a>(c: &'a mut Caller<'_>) -> wasmtime::Result<&'a mut [u8]> {
-        let m = c
+    type Result<T> = wasmtime::Result<T>;
+
+    fn array<T>(c: &mut Caller<'_>, ptr: i32, count: i64) -> Result<*mut T> {
+        let memory = c
             .data()
             .memory
             .ok_or_else(|| wasmtime::Error::msg("omc_lapack: no memory"))?;
-        Ok(m.data_mut(c))
-    }
-    fn range(ptr: i32, count: usize, size: usize, len: usize) -> wasmtime::Result<std::ops::Range<usize>> {
+        let mem = memory.data_mut(c);
         let start = ptr as u32 as usize;
-        count
-            .checked_mul(size)
-            .and_then(|n| start.checked_add(n))
-            .filter(|end| *end <= len)
-            .map(|end| start..end)
-            .ok_or_else(|| wasmtime::Error::msg("omc_lapack: an array outside the memory"))
+        let elements = usize::try_from(count)
+            .ok()
+            .and_then(|n| n.checked_mul(size_of::<T>()))
+            .and_then(|bytes| mem.get_mut(start..start.checked_add(bytes)?))
+            .map(|m| m.as_mut_ptr().cast::<T>())
+            .filter(|p| p.is_aligned());
+        elements.ok_or_else(|| wasmtime::Error::msg("omc_lapack: an array outside the memory"))
     }
-    fn read<T: Copy, const N: usize>(
-        mem: &[u8],
-        ptr: i32,
-        count: usize,
-        f: fn([u8; N]) -> T,
-    ) -> wasmtime::Result<Vec<T>> {
-        let bytes = &mem[range(ptr, count, N, mem.len())?];
-        Ok(bytes.chunks_exact(N).map(|c| f(c.try_into().unwrap())).collect())
-    }
-    fn write<T: Copy, const N: usize>(
-        mem: &mut [u8],
-        ptr: i32,
-        values: &[T],
-        f: fn(T) -> [u8; N],
-    ) -> wasmtime::Result<()> {
-        let r = range(ptr, values.len(), N, mem.len())?;
-        for (c, v) in mem[r].chunks_exact_mut(N).zip(values) {
-            c.copy_from_slice(&f(*v));
+    /// The elements of a matrix with `n` columns and `rows <= ld`.
+    fn size(rows: i32, n: i32, ld: i32) -> Result<i64> {
+        if rows < 0 || n < 0 || ld < rows {
+            return Err(wasmtime::Error::msg("omc_lapack: a wrong size"));
         }
-        Ok(())
+        Ok(ld as i64 * n as i64)
     }
+
+    linker.func_wrap("omc_lapack", "available", || host_lapack::system().is_some() as i32)?;
+    linker.func_wrap(
+        "omc_lapack",
+        "dgesv",
+        |mut c: Caller<'_>, n: i32, nrhs: i32, a: i32, lda: i32, ipiv: i32, b: i32, ldb: i32| -> Result<i32> {
+            let a = array::<f64>(&mut c, a, size(n, n, lda)?)?;
+            let ipiv = array::<i32>(&mut c, ipiv, n as i64)?;
+            let b = array::<f64>(&mut c, b, size(n, nrhs, ldb)?)?;
+            let mut info = 0;
+            unsafe { (host_lapack::get()?.gesv)(&n, &nrhs, a, &lda, ipiv, b, &ldb, &mut info) };
+            Ok(info)
+        },
+    )?;
     linker.func_wrap(
         "omc_lapack",
         "dgetrf",
-        |mut c: Caller<'_>, n: i32, a: i32, ipiv: i32| -> wasmtime::Result<i32> {
-            let n = n.max(0) as usize;
-            let mem = memory(&mut c)?;
-            let mut lu = read(mem, a, n * n, f64::from_le_bytes)?;
-            let mut piv = vec![0i32; n];
-            let info = host_lapack::getrf(n, &mut lu, &mut piv);
-            write(mem, a, &lu, f64::to_le_bytes)?;
-            write(mem, ipiv, &piv, i32::to_le_bytes)?;
+        |mut c: Caller<'_>, m: i32, n: i32, a: i32, lda: i32, ipiv: i32| -> Result<i32> {
+            let a = array::<f64>(&mut c, a, size(m, n, lda)?)?;
+            let ipiv = array::<i32>(&mut c, ipiv, m.min(n) as i64)?;
+            let mut info = 0;
+            unsafe { (host_lapack::get()?.getrf)(&m, &n, a, &lda, ipiv, &mut info) };
             Ok(info)
         },
     )?;
     linker.func_wrap(
         "omc_lapack",
         "dgetrs",
-        |mut c: Caller<'_>, n: i32, a: i32, ipiv: i32, b: i32| -> wasmtime::Result<()> {
-            let n = n.max(0) as usize;
-            let mem = memory(&mut c)?;
-            let lu = read(mem, a, n * n, f64::from_le_bytes)?;
-            let piv = read(mem, ipiv, n, i32::from_le_bytes)?;
-            let mut x = read(mem, b, n, f64::from_le_bytes)?;
-            host_lapack::getrs(n, &lu, &piv, &mut x);
-            write(mem, b, &x, f64::to_le_bytes)
+        |mut c: Caller<'_>,
+         trans: i32,
+         n: i32,
+         nrhs: i32,
+         a: i32,
+         lda: i32,
+         ipiv: i32,
+         b: i32,
+         ldb: i32|
+         -> Result<i32> {
+            let a = array::<f64>(&mut c, a, size(n, n, lda)?)?;
+            let ipiv = array::<i32>(&mut c, ipiv, n as i64)?;
+            let b = array::<f64>(&mut c, b, size(n, nrhs, ldb)?)?;
+            // LAPACK swaps these rows of `b` without a check.
+            let pivots = unsafe { std::slice::from_raw_parts(ipiv, n as usize) };
+            if pivots.iter().any(|p| !(1..=n).contains(p)) {
+                return Err(wasmtime::Error::msg("omc_lapack: a wrong pivot"));
+            }
+            let (trans, mut info) = (trans as u8, 0);
+            unsafe { (host_lapack::get()?.getrs)(&trans, &n, &nrhs, a, &lda, ipiv, b, &ldb, &mut info, 1) };
+            Ok(info)
         },
     )?;
     Ok(())
 }
 
-/// `dgetrf_`/`dgetrs_` of the LAPACK a C+Rust executable links (by the name it
-/// links, so the same library), or the port where there is none.
+/// The LAPACK that an executable links, by the name that it links.
 mod host_lapack {
     use std::sync::OnceLock;
 
+    type Gesv =
+        unsafe extern "C" fn(*const i32, *const i32, *mut f64, *const i32, *mut i32, *mut f64, *const i32, *mut i32);
     type Getrf = unsafe extern "C" fn(*const i32, *const i32, *mut f64, *const i32, *mut i32, *mut i32);
     type Getrs = unsafe extern "C" fn(
         *const u8,
@@ -373,6 +394,12 @@ mod host_lapack {
         usize,
     );
 
+    pub struct Lapack {
+        pub gesv: Gesv,
+        pub getrf: Getrf,
+        pub getrs: Getrs,
+    }
+
     const LIBRARY: &str = if cfg!(target_os = "macos") {
         "/System/Library/Frameworks/Accelerate.framework/Accelerate"
     } else if cfg!(windows) {
@@ -381,55 +408,31 @@ mod host_lapack {
         "liblapack.so.3"
     };
 
-    fn system() -> Option<(Getrf, Getrs)> {
-        static LAPACK: OnceLock<Option<(Getrf, Getrs)>> = OnceLock::new();
-        *LAPACK.get_or_init(|| {
-            use openmodelica_util::dynload::{function_addr, load_library, lookup_function};
-            // `OMC_WASM_HOST_LIN_SOLVE=0`: the port, which is what the browser has.
-            if std::env::var("OMC_WASM_HOST_LIN_SOLVE").as_deref() == Ok("0") {
-                return None;
-            }
-            let lib = load_library(LIBRARY, false, false).ok()?;
-            let addr = |name| lookup_function(lib, name).and_then(function_addr).ok();
-            let (getrf, getrs) = (addr("dgetrf_")?, addr("dgetrs_")?);
-            Some(unsafe {
-                (
-                    std::mem::transmute::<usize, Getrf>(getrf),
-                    std::mem::transmute::<usize, Getrs>(getrs),
-                )
+    pub fn system() -> Option<&'static Lapack> {
+        static LAPACK: OnceLock<Option<Lapack>> = OnceLock::new();
+        LAPACK
+            .get_or_init(|| {
+                use openmodelica_util::dynload::{function_addr, load_library, lookup_function};
+                // `OMC_WASM_HOST_LIN_SOLVE=0`: the port, which is what the browser has.
+                if std::env::var("OMC_WASM_HOST_LIN_SOLVE").as_deref() == Ok("0") {
+                    return None;
+                }
+                let lib = load_library(LIBRARY, false, false).ok()?;
+                let addr = |name| lookup_function(lib, name).and_then(function_addr).ok();
+                let (gesv, getrf, getrs) = (addr("dgesv_")?, addr("dgetrf_")?, addr("dgetrs_")?);
+                Some(unsafe {
+                    Lapack {
+                        gesv: std::mem::transmute::<usize, Gesv>(gesv),
+                        getrf: std::mem::transmute::<usize, Getrf>(getrf),
+                        getrs: std::mem::transmute::<usize, Getrs>(getrs),
+                    }
+                })
             })
-        })
+            .as_ref()
     }
 
-    pub fn getrf(n: usize, lu: &mut [f64], ipiv: &mut [i32]) -> i32 {
-        let Some((getrf, _)) = system() else {
-            return openmodelica_lapack::dgetrf(n, n, lu, n, ipiv);
-        };
-        let (n, mut info) = (n as i32, 0);
-        unsafe { getrf(&n, &n, lu.as_mut_ptr(), &n, ipiv.as_mut_ptr(), &mut info) };
-        info
-    }
-
-    pub fn getrs(n: usize, lu: &[f64], ipiv: &[i32], b: &mut [f64]) {
-        let Some((_, getrs)) = system() else {
-            openmodelica_lapack::dgetrs("N", n, 1, lu, n, ipiv, b, n);
-            return;
-        };
-        let (n, one, mut info) = (n as i32, 1, 0);
-        unsafe {
-            getrs(
-                b"N".as_ptr(),
-                &n,
-                &one,
-                lu.as_ptr(),
-                &n,
-                ipiv.as_ptr(),
-                b.as_mut_ptr(),
-                &n,
-                &mut info,
-                1,
-            )
-        };
+    pub fn get() -> wasmtime::Result<&'static Lapack> {
+        system().ok_or_else(|| wasmtime::Error::msg("omc_lapack: the host has no LAPACK"))
     }
 }
 

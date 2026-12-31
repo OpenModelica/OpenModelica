@@ -167,6 +167,41 @@ static double chatteringTimeLimit(SIMULATION_INFO *simulationInfo, double interv
   return simulationInfo->stepSize;
 }
 
+/* A fast transient can also need thousands of very small steps, but not so many. */
+#define SLOW_SOLVER_STEPS 100000
+#define SLOW_SOLVER_INTERVAL_FRACTION 1e-3
+
+/**
+ * @brief With -abortSlowSimulation, check if the solver hardly advances the time.
+ *
+ * This is chattering without events, e.g. of noEvent(x > 0).
+ *
+ * @param numSteps  Steps of the solver since its last restart.
+ */
+modelica_boolean solverTooSlow(DATA *data, SOLVER_INFO *solverInfo, long numSteps)
+{
+  SOLVER_PACE *pace = &solverInfo->pace;
+  double limit;
+
+  if (!omc_flag[FLAG_ABORT_SLOW]) {
+    return FALSE;
+  }
+  pace->steps += numSteps < pace->numSteps ? numSteps : numSteps - pace->numSteps;
+  pace->numSteps = numSteps;
+  if (pace->steps < SLOW_SOLVER_STEPS) {
+    return FALSE;
+  }
+  limit = chatteringTimeLimit(data->simulationInfo, SLOW_SOLVER_INTERVAL_FRACTION);
+  if (solverInfo->currentTime - pace->time < limit) {
+    errorStreamPrint(OMC_LOG_STDOUT, 0, "Aborting the slow simulation: %ld solver steps from time %.12g to %.12g are less than %.12g, the smaller of the step size and %g times the simulation interval.",
+                     pace->steps, pace->time, solverInfo->currentTime, limit, SLOW_SOLVER_INTERVAL_FRACTION);
+    return TRUE;
+  }
+  pace->steps = 0;
+  pace->time = solverInfo->currentTime;
+  return FALSE;
+}
+
 /*! \fn handleEvents
  *
  *  \param [ref] [data]
@@ -195,6 +230,12 @@ void handleEvents(DATA* data, threadData_t *threadData, LIST* eventLst, double *
       }
     }
 
+#ifndef OMC_FMI_RUNTIME
+    if (0 == externalInputEvent(data)) {
+      data->callback->input_function(data, threadData);
+    }
+#endif
+
     solverInfo->sampleEvents++;
   }
   /* state event */
@@ -204,7 +245,7 @@ void handleEvents(DATA* data, threadData_t *threadData, LIST* eventLst, double *
     data->localData[0]->timeValue = *eventTime;
     /* time = data->localData[0]->timeValue; */
 
-    if (omc_useStream[OMC_LOG_EVENTS])
+    if (OMC_ACTIVE_STREAM(OMC_LOG_EVENTS))
     {
       for(it = listFirstNode(eventLst); it; it = listNextNode(it))
       {
@@ -359,7 +400,8 @@ double findRoot(DATA* data, threadData_t* threadData, LIST* eventList, double ti
  */
 void bisection(DATA* data, threadData_t *threadData, double* a, double* b, double* states_a, double* states_b, LIST *tmpEventList, LIST *eventList)
 {
-  double TTOL = MINIMAL_STEP_SIZE + MINIMAL_STEP_SIZE*fabs(*b-*a); /* absTol + relTol*abs(b-a) */
+  const double minStep = MINIMAL_STEP_SIZE*timeScale(data->simulationInfo->startTime, data->simulationInfo->stopTime);
+  double TTOL = minStep + MINIMAL_STEP_SIZE*fabs(*b-*a); /* absTol + relTol*abs(b-a) */
   double c;
   long i=0;
   /* n >= log(2)/log(2) + log(|b-a|/TOL)/log(2)*/
@@ -370,7 +412,7 @@ void bisection(DATA* data, threadData_t *threadData, double* a, double* b, doubl
   infoStreamPrint(OMC_LOG_ZEROCROSSINGS, 0, "bisection method starts in interval [%e, %e]", *a, *b);
   infoStreamPrint(OMC_LOG_ZEROCROSSINGS, 0, "TTOL is set to %e and maximum number of intersections %d.", TTOL, n);
 
-  while(fabs(*b - *a) > MINIMAL_STEP_SIZE && n-- > 0)
+  while(fabs(*b - *a) > minStep && n-- > 0)
   {
     c = 0.5 * (*a + *b);
     data->localData[0]->timeValue = c;
@@ -513,7 +555,7 @@ static fire_timer_t simulationUpdateFailed(DATA* data, threadData_t *threadData,
 
 /**
  * @brief First part of simulationUpdate: evaluate the system after a solver
- * step, fire the timers and find the event (checkEvents).
+ * step, find the event (checkEvents) and fire the timers.
  *
  * If OMC_ERROR_RAISED() afterwards, do not call simulationUpdateEvents.
  */
@@ -536,10 +578,12 @@ fire_timer_t simulationUpdateStart(DATA* data, threadData_t *threadData, SOLVER_
   /***** Event handling *****/
   if (measure_time_flag) rt_tick(SIM_TIMER_EVENT);
 
+  /* findRoot can move currentTime back, and it resets the clocked variables to
+     their pre values: the clocks must fire after it. */
+  *eventType = checkEvents(data, threadData, solverInfo->eventLst, !solverInfo->solverRootFinding, /*out*/ &solverInfo->currentTime);
+  if (OMC_ERROR_RAISED()) return simulationUpdateFailed(data, threadData, 0, 0);
   syncRet = handleTimers(data, threadData, solverInfo);
   timerWasActivated = syncRet == TIMER_FIRED || syncRet == TIMER_FIRED_EVENT;
-  if (OMC_ERROR_RAISED()) return simulationUpdateFailed(data, threadData, 0, timerWasActivated);
-  *eventType = checkEvents(data, threadData, solverInfo->eventLst, !solverInfo->solverRootFinding, /*out*/ &solverInfo->currentTime);
   if (OMC_ERROR_RAISED()) return simulationUpdateFailed(data, threadData, 0, timerWasActivated);
   return syncRet;
 }
@@ -623,7 +667,12 @@ fire_timer_t simulationUpdateEvents(DATA* data, threadData_t *threadData, SOLVER
 
   /* Store event histories after the timer updates. */
   if (foundEvent==1)
+  {
+    if (data->simulationInfo->delayPhase == DELAY_BEFORE_EVENT)
+      data->simulationInfo->delayPhase = DELAY_AFTER_EVENT;
     data->callback->function_storeDelayed(data, threadData);
+    data->simulationInfo->delayPhase = DELAY_CONTINUOUS;
+  }
   if ((foundEvent || timerWasActivated) && data->callback->function_storeSpatialDistribution(data, threadData)) goto update_failed;
 
   /* Check if ignored assert throw was actually a valid throw */

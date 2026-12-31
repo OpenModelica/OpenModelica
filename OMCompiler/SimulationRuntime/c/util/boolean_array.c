@@ -607,7 +607,10 @@ void size_boolean_array(const boolean_array* a, integer_array* dest)
 modelica_boolean scalar_boolean_array(const boolean_array* a)
 {
     omc_check_return(base_array_ok(a), 0);
-    omc_check_return(base_array_one_element_ok(a), 0);
+    if (!base_array_one_element_ok(a)) {
+        raise_not_scalar_array(a);
+        return 0;
+    }
 
     return boolean_get(*a, 0);
 }

@@ -42,10 +42,6 @@ pub(crate) fn cref_c_comment_with_variability(v: &Ref<SimVar>) -> Result<String>
     }
 }
 
-pub(crate) fn escape_single_quote_ident(ident: &str) -> Result<ArcStr> {
-    Ok(ArcStr::from(&*ident.replace("\\'", "\\\\'").replace("'", "\\'")))
-}
-
 pub(crate) fn variability_string(var_kind: &VarKind) -> Result<Str> {
     match var_kind {
         VarKind::VARIABLE { .. } => Ok("variable".into()),
@@ -920,14 +916,10 @@ pub(crate) fn array_cref_str(cr: &Ref<Cr>) -> Result<String> {
 
 pub(crate) fn cref_function_name(cr: &Ref<Cr>) -> Result<String> {
     match &**cr {
-        Cr::CREF_IDENT { ident, .. } => Ok(System::unquoteIdentifier(ident.clone()).replace("_", "__")),
+        Cr::CREF_IDENT { ident, .. } => Ok(function_name_part(ident).to_string()),
         Cr::CREF_QUAL {
             ident, componentRef, ..
-        } => Ok(cat!(
-            System::unquoteIdentifier(ident.clone()).replace("_", "__"),
-            "_",
-            cref_function_name(componentRef)?
-        )),
+        } => Ok(cat!(function_name_part(ident), "_", cref_function_name(componentRef)?)),
         _ => Ok(String::new()),
     }
 }

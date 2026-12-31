@@ -91,6 +91,7 @@ import Binding = NFBinding;
 import Call = NFCall;
 import Ceval = NFCeval;
 import Class = NFClass;
+import Component = NFComponent;
 import Dimension = NFDimension;
 import DisjointSets;
 import NFFunction.Function;
@@ -110,6 +111,7 @@ import Connections = NFConnections;
 import Connection = NFConnection;
 import InstContext = NFInstContext;
 import UnorderedMap;
+import UnorderedSet;
 
 type Edge  = tuple<ComponentRef,ComponentRef> "an edge is a tuple with two component references";
 type Edges = list<Edge> "A list of edges";
@@ -202,6 +204,9 @@ algorithm
   graph := addBreakableBranches(conns.connections, isDeleted, print_trace, graph);
   (eql, graph) := addRootsAndBranches(List.flatten(list(expandArrayOperatorCall(eq) for eq in flatModel.equations)), print_trace, graph);
   flatModel.equations := eql;
+  if Flags.getConfigBool(Flags.CHECK_MODEL) then
+    flatModel.outsideEquations := countOutsideEquations(graph, flatModel.variables);
+  end if;
 
   // now we have the graph, remove the broken connects and evaluate the equation operators
   (flatModel, connected, broken) := handleOverconstrainedConnections_dispatch(graph, flatModel);
@@ -231,6 +236,9 @@ algorithm
   graph := addBreakableBranches(conns.connections, isDeleted, print_trace, graph);
   (_, graph) := addRootsAndBranches(List.flatten(list(expandArrayOperatorCall(eq) for eq in unrolledEquations)), print_trace, graph);
   flatModel.equations := removeConnectionsOperatorCalls(flatModel.equations);
+  if Flags.getConfigBool(Flags.CHECK_MODEL) then
+    flatModel.outsideEquations := countOutsideEquations(graph, flatModel.variables);
+  end if;
 
   (roots, connected, broken) := findResultGraph(graph, FlatModel.fullName(flatModel));
   if print_trace then
@@ -249,6 +257,52 @@ algorithm
 end handleOverconstrainedArrayConnections;
 
 protected
+function countOutsideEquations
+  "Each spanning tree without a root that contains a public overdetermined
+   connector gets a root from the outside. This adds the difference between the
+   size of the type and the size of the residue, MLS 3.7 section 4.8."
+  input NFOCConnectionGraph graph;
+  input list<Variable> variables;
+  output Integer size = 0;
+protected
+  CrefCrefTable table;
+  UnorderedSet<ComponentRef> nodes = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+  UnorderedSet<ComponentRef> trees = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+  ComponentRef tree;
+  Component comp;
+  Integer residue;
+algorithm
+  for v in variables loop
+    if Variable.isPublic(v) and isOverconstrainedCref(v.name) and
+       Component.isConnector(InstNode.component(ComponentRef.node(ComponentRef.last(v.name)))) then
+      for c in componentElements(getOverconstrainedCref(v.name)) loop
+        UnorderedSet.add(c, nodes);
+      end for;
+    end if;
+  end for;
+
+  if UnorderedSet.isEmpty(nodes) then
+    return;
+  end if;
+
+  table := resultGraphWithRoots(graph.definiteRoots);
+  addBranchesToTable(table, graph.branches);
+  addConnections(table, graph.connections);
+  addPotentialRootsToTable(table, graph.potentialRoots, graph.definiteRoots, NFBuiltin.TIME_CREF);
+  UnorderedSet.add(canonical(table, NFBuiltin.TIME_CREF), trees);
+
+  for n in UnorderedSet.toList(nodes) loop
+    tree := canonical(table, n);
+
+    if not UnorderedSet.contains(tree, trees) then
+      UnorderedSet.add(tree, trees);
+      comp := InstNode.component(ComponentRef.node(n));
+      residue := Component.countConnectorVars(comp);
+      size := size + Type.sizeOf(Component.getType(comp)) - residue;
+    end if;
+  end for;
+end countOutsideEquations;
+
 function expandArrayOperatorCall
   "Connections.root, potentialRoot, uniqueRoot and branch of an array of
    components (e.g. Connections.branch(line.a.theta, line.b.theta) for line[N])
@@ -496,7 +550,7 @@ protected
   list<Connector> conns;
 algorithm
   conns := Connector.split(conn);
-  conns := List.mapFlat(conns, Connector.scalarizePrefix);
+  conns := listReverse(List.mapFlatReverse(conns, Connector.scalarizePrefix));
   crefs := list(getOverconstrainedCref(c.name) for c
     guard not isDeleted(c.name) and isOverconstrainedCref(c.name) in conns);
   crefs := List.uniqueOnTrue(crefs, ComponentRef.isEqual);

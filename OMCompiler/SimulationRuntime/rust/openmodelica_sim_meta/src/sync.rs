@@ -370,15 +370,22 @@ impl Sync {
     ) -> Result<Fired> {
         let clock = &self.clocks[base as usize];
         let flat = clock.sub_base + sub;
-        let hold = clock.sub[sub as usize].hold_events;
+        let meta = &clock.sub[sub as usize];
+        let hold = meta.hold_events;
+        let factor = Rat::new(meta.factor_num, meta.factor_den).to_real();
         if let Some(r) = rows {
             driver::capture_row(e, r, self.sim_data, &self.layout)?;
         }
         let s_off = self.sim_data + self.layout.sub_clock_off(flat);
         let n = read_i32(e, s_off + clock_field::SUB_COUNT)? + 1;
         write_i32(e, s_off + clock_field::SUB_COUNT, n)?;
-        let last = read_f64(e, s_off + clock_field::SUB_LAST_ACTIVATION)?;
-        write_f64(e, s_off + clock_field::SUB_PREV_INTERVAL, time - last)?;
+        let interval = if n > 1 {
+            time - read_f64(e, s_off + clock_field::SUB_LAST_ACTIVATION)?
+        } else {
+            let off = self.sim_data + self.layout.base_clock_off(base);
+            read_f64(e, off + clock_field::PREV_INTERVAL)? * factor
+        };
+        write_f64(e, s_off + clock_field::SUB_PREV_INTERVAL, interval)?;
         write_f64(e, s_off + clock_field::SUB_LAST_ACTIVATION, time)?;
         e.call2(MODEL_FN_EQS_SYNC, self.sim_data, flat)?;
         let what = if hold { "which triggered event " } else { "" };

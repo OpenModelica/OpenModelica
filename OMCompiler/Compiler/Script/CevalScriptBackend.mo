@@ -71,6 +71,7 @@ import ContainerImage;
 import Dump;
 import Error;
 import ErrorExt;
+import ErrorTypes;
 import ExecStat;
 import Expression;
 import ExpressionBasics;
@@ -3922,6 +3923,29 @@ algorithm
   end if;
 end isCrossPlatform;
 
+protected function checkFMUPlatforms
+  "Two platforms with the same tuple would write the same binary of the FMU."
+  input list<String> platforms;
+  output Boolean ok = true;
+protected
+  String tuple;
+  list<tuple<String, String>> done = {};
+algorithm
+  for platform in platforms loop
+    tuple := Codegen.fmuPlatform(if isDockerPlatform(platform) then listHead(System.strtok(platform, " ")) else platform);
+    if not stringEmpty(tuple) then
+      for other in done loop
+        if Util.tuple21(other) == tuple then
+          Error.addMessage(Error.FMU_SAME_PLATFORM, {Util.tuple22(other), platform});
+          ok := false;
+          return;
+        end if;
+      end for;
+      done := (tuple, platform) :: done;
+    end if;
+  end for;
+end checkFMUPlatforms;
+
 protected function hostPlatformAsStatic
   "The platform omc runs on, named by its tuple, is built as static."
   input String platform;
@@ -3955,6 +3979,7 @@ algorithm
   systemName := if System.stringFind(triple, "linux") >= 0 then "Linux"
                 elseif System.stringFind(triple, "mingw") >= 0 or System.stringFind(triple, "windows") >= 0 then "Windows"
                 elseif System.stringFind(triple, "darwin") >= 0 then "Darwin"
+                elseif System.stringFind(triple, "freebsd") >= 0 then "FreeBSD"
                 else "";
   dirs := Util.stringSplitAtChar(Util.makeValueOrDefault(System.readEnv, "PATH", ""), if Autoconf.os == "Windows_NT" then ";" else ":");
   for name in {triple + "-cc", triple + "-gcc", triple + "-clang"} loop
@@ -4312,12 +4337,10 @@ protected function fmuMethodToSimulationFlag
    `resources/<prefix>_flags.json`, which only `--fmiFlags` writes. So fold an
    explicit method in there, unless the caller already said `s:`.
 
-   Only a method the FMU can integrate with: C's `FMI2CS_initializeSolverData`
-   takes `euler`/`cvode` and rejects the rest at instantiation (so a model's own
-   `dassl` default must not become `s:dassl`); a wasm FMU serves the whole
-   wasm-jit driver set. An unaccepted method is left out, and the FMU falls back
-   to what it defaults to without one: CVODE for C, the model's own method (else
-   DASKR) for wasm."
+   Only a method the FMU can integrate with: `fmuInitializeSolverData` rejects the
+   rest at instantiation (so a model's own `dassl` default must not become
+   `s:dassl`). A wasm FMU also has `ida`, which another FMU has for DAE mode only.
+   An unaccepted method is left out, and the FMU uses its default, CVODE."
   input String method;
   input Boolean isWasmFMU;
 protected
@@ -4341,7 +4364,7 @@ algorithm
 end fmuMethodToSimulationFlag;
 
 protected function fmuAnnotationSimulationFlags
-  "A wasm FMU runs the model with the flags simulate() would: the class's
+  "A wasm FMU runs the model with the solver simulate() would: the class's
    __OpenModelica_simulationFlags go into --fmiFlags, whose `_flags.json` the FMU
    applies when it instantiates. A flag already named wins, and one the FMU cannot
    honour is left out rather than baked in to fail at the importer's first
@@ -4415,11 +4438,11 @@ algorithm
 end fmuSimulationFlagValue;
 
 protected function reportFMUPlatformsBuilt
-  "The platform progress the C export reports around each platform's compile.
-   A wasm FMU, and the binaries of a lowered target, are already linked by the
-   time `translateModel` returns, so the pair is reported after it — which is
-   where the C export's own messages land relative to the translation's, so the
-   log reads the same either way."
+  "The notifications the C export adds around each platform's compile. A wasm
+   FMU, and the binaries of a lowered target, are already linked by the time
+   `translateModel` returns, so the pair is added after it — which is where the
+   C export's own messages land relative to the translation's, so the log reads
+   the same either way."
   input list<String> platforms;
 protected
   Integer platformIndex = 0, platformCount = listLength(platforms);
@@ -4428,12 +4451,9 @@ algorithm
   for platform in platforms loop
     platformIndex := platformIndex + 1;
     platformName := listGet(Util.stringSplitAtChar(platform, " "), 1);
-    System.reportProgress(intDiv((platformIndex - 1) * 1000, platformCount), 4 /* PHASE_BACKEND */);
-    System.reportProgressMessage("Building FMU for " + platformName + " (" + String(platformIndex) + "/" + String(platformCount) + ")");
     Error.addCompilerNotification("Building FMU for platform '" + platformName + "' (" + String(platformIndex) + "/" + String(platformCount) + ").");
     Error.addCompilerNotification("Finished FMU for platform '" + platformName + "' (" + String(platformIndex) + "/" + String(platformCount) + ").");
   end for;
-  System.reportProgress(1000, 4 /* PHASE_BACKEND */);
 end reportFMUPlatformsBuilt;
 
 protected function fmuSimulationSettings
@@ -4545,6 +4565,9 @@ algorithm
   elseif not FMI.checkFMIType(FMUType) then
     outValue := Values.STRING("");
     Error.addMessage(Error.UNKNOWN_FMU_TYPE, {FMUType});
+    return;
+  elseif not checkFMUPlatforms(platforms) then
+    outValue := Values.STRING("");
     return;
   end if;
   if not FMI.canExportFMU(FMUVersion, FMUType) then
@@ -4714,9 +4737,9 @@ algorithm
   for platform in cmakePlatforms loop
     platformIndex := platformIndex + 1;
     platformName := listGet(Util.stringSplitAtChar(platform, " "), 1);
-    Error.checkCancel();
     System.reportProgress(intDiv((platformIndex - 1) * 1000, platformCount), 4 /* PHASE_BACKEND */);
     System.reportProgressMessage("Building FMU for " + platformName + " (" + String(platformIndex) + "/" + String(platformCount) + ")");
+    Error.checkCancel();
     Error.addCompilerNotification("Building FMU for platform '" + platformName + "' (" + String(platformIndex) + "/" + String(platformCount) + ").");
 
     configureLogFile := System.realpath(fmutmp)+"/resources/"+System.stringReplace(platformName,"/","-")+".log";
@@ -6139,17 +6162,15 @@ algorithm
 
         Error.clearMessages() "Clear messages";
 
-        // If simflags is empty and --ignoreSimulationFlagsAnnotation isn't used,
-        // use the __OpenModelica_simulationFlags annotation in the class to be simulated.
-        if stringEmpty(simflags) and not Flags.getConfigBool(Flags.IGNORE_SIMULATION_FLAGS_ANNOTATION) then
+        // Unless --ignoreSimulationFlagsAnnotation is used, add the flags of the
+        // __OpenModelica_simulationFlags annotation that simflags doesn't contain.
+        if not Flags.getConfigBool(Flags.IGNORE_SIMULATION_FLAGS_ANNOTATION) then
           loadProgram(classname);
           simflags_mod := ProgramUtil.getNamedAnnotationExp(classname, SymbolTable.getAbsyn(),
             Absyn.IDENT("__OpenModelica_simulationFlags"), SOME(NONE()), Util.id);
-          simflags := formatSimulationFlagsString(simflags_mod);
-
-          if not stringEmpty(simflags) then
-            values := List.replaceAt(Values.STRING(simflags), 12, values);
-          end if;
+          simflags := stringDelimitList(list(str for str guard not stringEmpty(str) in
+            {formatSimulationFlagsString(simflags_mod, simulationFlagNames(simflags)), simflags}), " ");
+          values := List.replaceAt(Values.STRING(simflags), 12, values);
         end if;
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6208,6 +6229,7 @@ end buildModel;
 function formatSimulationFlagsString
   "Formats a modification in the format expected by the simflags argument to buildModel."
   input Option<Absyn.Modification> mod;
+  input list<String> excluded = {} "names of flags to leave out";
   output String str;
 algorithm
   str := match mod
@@ -6215,11 +6237,33 @@ algorithm
       list<Absyn.ElementArg> args;
 
     case SOME(Absyn.CLASSMOD(elementArgLst = args))
-      then List.toStringCustom(args, formatSimulationFlagString, "", "-", " -", "", false);
+      algorithm
+        args := list(arg for arg guard not listMember(simulationFlagName(arg), excluded) in args);
+      then
+        List.toStringCustom(args, formatSimulationFlagString, "", "-", " -", "", false);
 
     else "";
   end match;
 end formatSimulationFlagsString;
+
+function simulationFlagName
+  input Absyn.ElementArg arg;
+  output String name;
+algorithm
+  name := match arg
+    case Absyn.ElementArg.MODIFICATION() then AbsynUtil.pathString(arg.path);
+    else "";
+  end match;
+end simulationFlagName;
+
+function simulationFlagNames
+  "The names of the flags in a simflags string, e.g. {\"s\", \"cpu\"} for -s=euler -cpu."
+  input String simflags;
+  output list<String> names;
+algorithm
+  names := list(System.trim(listHead(System.strtok(flag, "=")), "-")
+    for flag guard StringUtil.startsWith(flag, "-") in System.strtok(simflags, " "));
+end simulationFlagNames;
 
 function formatSimulationFlagString
   input Absyn.ElementArg arg;
@@ -6583,11 +6627,10 @@ algorithm
     warnings := ErrorExt.getNumWarningMessages() - warnings;
     errors := ErrorExt.getNumErrorMessages() - errors;
 
-    msg_lines := {stringAppendList({"Check of ", classNameStr, " completed successfully",
-                                    format_errors(warnings, errors), "."})};
-
-    // Report if the class is globally balanced or not for non-functions.
-    if not NFRestriction.isFunction(flatModel.restriction) then
+    // Report if the class is globally balanced or not, for classes that can be.
+    if not (NFRestriction.isFunction(flatModel.restriction) or
+            NFRestriction.isConnector(flatModel.restriction) or
+            NFRestriction.isRecord(flatModel.restriction)) then
       resStr := NFRestriction.toString(flatModel.restriction);
       simpleEqnsStr := stringAppendList({simpleEqnsStr, " of these are trivial equation(s)."});
 
@@ -6609,10 +6652,16 @@ algorithm
           elseif not (NFExpression.isInteger(varSizeExp) and NFExpression.isInteger(eqnSizeExp)) then
             // The balance of the class depends on parameters with no default values.
             msg_lines := stringAppendList({"The global balance of the ", resStr, " depends on parameters with no default values."}) :: msg_lines;
+          elseif not (NFRestriction.isModel(flatModel.restriction) or NFRestriction.isBlock(flatModel.restriction)) then
+            // Only models and blocks have to be balanced.
+          elseif not stringEmpty(NFCheckModel.needsEnclosingModel(flatModel)) then
+            msg_lines := stringAppendList({"The ", resStr, " has ", NFCheckModel.needsEnclosingModel(flatModel),
+                                           ", so its global balance depends on the model that uses it."}) :: msg_lines;
           else
             // The class is just globally unbalanced.
             varSize := stringInt(varsStr);
             eqnSize := stringInt(eqnsStr);
+            errors := errors + 1;
             msg_lines := stringAppendList({"Error: The ", resStr, " has ", String(abs(eqnSize - varSize)),
                                            " equation(s) too ", if eqnSize > varSize then "many." else "few."}) :: msg_lines;
           end if;
@@ -6620,7 +6669,9 @@ algorithm
       end if;
     end if;
 
-    retStr := stringDelimitList(MetaModelica.Dangerous.listReverseInPlace(msg_lines), "\n");
+    retStr := stringDelimitList(stringAppendList({"Check of ", classNameStr, " completed",
+      if errors == 0 then " successfully" else "", format_errors(warnings, errors), "."}) ::
+      MetaModelica.Dangerous.listReverseInPlace(msg_lines), "\n");
   else
     if Interactive.existClass(className, SymbolTable.getAbsyn()) then
       warnings := ErrorExt.getNumWarningMessages() - warnings;
@@ -6650,12 +6701,14 @@ protected
   list<Absyn.Path> allClassPaths;
   String ret;
   Integer failed;
+  list<ErrorTypes.TotalMessage> messages;
 algorithm
   try
     allClassPaths := ProgramUtil.getClassNamesRecursive(SOME(className), SymbolTable.getAbsyn(), checkProtected, false);
     print("Number of classes to check: " + intString(listLength(allClassPaths)) + "\n");
     // print ("All paths:\n" + stringDelimitList(List.map(allClassPaths, AbsynUtil.pathString), "\n") + "\n");
-    failed := checkAll(allClassPaths, reportTimes and not Testsuite.isRunning(), 0);
+    (failed, messages) := checkAll(allClassPaths, reportTimes and not Testsuite.isRunning(), 0, {});
+    Error.addTotalMessages(listReverse(messages));
     ret := "Number of classes checked / failed: " + intString(listLength(allClassPaths)) + "/" + intString(failed);
   else
     ret := stringAppend("Error checking: ", AbsynUtil.pathString(className));
@@ -6693,7 +6746,9 @@ function checkAll
   input list<Absyn.Path> allClasses;
   input Boolean reportTimes;
   input output Integer failed;
+  input output list<ErrorTypes.TotalMessage> messages "the messages of the checks, newest first";
 protected
+  list<ErrorTypes.TotalMessage> msgs;
   Absyn.Program p;
   list<Absyn.Path> rest;
   Absyn.Path className;
@@ -6739,19 +6794,22 @@ algorithm
         print (System.stringReplace(str, "\n", "\n\t"));
         print ("\n");
         print ("Error String:\n" + Print.getErrorString() + "\n");
+        msgs := ErrorExt.getMessages();
+        messages := listAppend(msgs, messages);
+        Error.addTotalMessages(listReverse(msgs));
         print ("Error Buffer:\n" + ErrorExt.printMessagesStr(false) + "\n");
         print ("#" + (if f then "[-]" else "[+]") + ", " +
           (if reportTimes then realString(elapsedTime) + ", " else "") +
           AbsynUtil.pathString(className) + "\n");
         print ("-------------------------------------------------------------------------\n");
-        failed := checkAll(rest, reportTimes, failed);
+        (failed, messages) := checkAll(rest, reportTimes, failed, messages);
       then ();
 
     case className::rest
       algorithm
         c := ProgramUtil.getPathedClassInProgram(className, p);
         print("Checking skipped: " + Dump.unparseClassAttributesStr(c) + " " + AbsynUtil.pathString(className) + "...\n");
-        failed := checkAll(rest, reportTimes, failed);
+        (failed, messages) := checkAll(rest, reportTimes, failed, messages);
       then
         ();
   end matchcontinue;
@@ -10053,28 +10111,39 @@ protected function showPlot
   input Real y2R;
   input Boolean stack;
 protected
-  String pd = Autoconf.pathDelimiter, file, omplot, args, quote;
+  String pd = Autoconf.pathDelimiter, file, omplot;
+  list<String> args;
 algorithm
   file := System.pwd() + pd + filename;
   file := if System.regularFileExists(file) then file else filename;
   if forceOMPlot or not System.plotCallBackDefined() then
     omplot := stringAppendList({Settings.getInstallationDirectoryPath(), pd, "bin", pd, "OMPlot",
       if Autoconf.os == "Windows_NT" then ".exe" else ""});
-    quote := if plotType == "plotParametric" then "\"" else "'";
-    args := "--filename=\"" + file + "\" --title=\"" + title + "\" --grid=" + grid + " --" + plotType + " --logx=" + boolString(logX) + " --logy=" + boolString(logY) + " --yaxis=\"" + yAxis + "\" --xlabel=\"" + xLabel + "\" --ylabel=\"" + yLabel + "\" --ylabel-right=\"" + yLabelRight + "\" --xrange=" + realString(x1) + ":" + realString(x2) + " --yrange=" + realString(y1) + ":" + realString(y2) + " --yrange-right=" + realString(y1R) + ":" + realString(y2R) + " --new-window=" + boolString(externalWindow) + " --curve-width=" + realString(curveWidth) + " --curve-style=" + intString(curveStyle) + " --legend-position=\"" + legendPosition + "\" --footer=\"" + footer + "\" --auto-scale=" + boolString(autoScale);
+    args := {"--filename=" + file, "--title=" + title, "--grid=" + grid, "--" + plotType, "--logx=" + boolString(logX),
+      "--logy=" + boolString(logY), "--yaxis=" + yAxis, "--xlabel=" + xLabel, "--ylabel=" + yLabel, "--ylabel-right=" + yLabelRight,
+      "--xrange=" + realString(x1) + ":" + realString(x2), "--yrange=" + realString(y1) + ":" + realString(y2),
+      "--yrange-right=" + realString(y1R) + ":" + realString(y2R), "--new-window=" + boolString(externalWindow),
+      "--curve-width=" + realString(curveWidth), "--curve-style=" + intString(curveStyle), "--legend-position=" + legendPosition,
+      "--footer=" + footer, "--auto-scale=" + boolString(autoScale)};
     if plotType <> "plotParametric" then
-      args := args + " --stack=" + boolString(stack);
+      args := listAppend(args, {"--stack=" + boolString(stack)});
     end if;
-    if not listEmpty(vars) then
-      args := args + " " + quote + stringDelimitList(vars, quote + " " + quote) + quote;
-    end if;
-    0 := System.spawnCall(omplot, "\"" + omplot + "\" " + args);
+    0 := System.spawnCall(omplot, stringDelimitList(list(quoteArgument(arg) for arg in omplot :: listAppend(args, vars)), " "));
   else
     System.plotCallBack(externalWindow, file, title, grid, System.tolower(plotType), boolString(logX), boolString(logY),
       xLabel, yLabel, realString(x1), realString(x2), realString(y1), realString(y2), realString(curveWidth),
       intString(curveStyle), legendPosition, footer, boolString(autoScale), stringDelimitList(vars, " "));
   end if;
 end showPlot;
+
+protected function quoteArgument
+  "Quotes an argument for the shell, or for the command line on Windows."
+  input String arg;
+  output String quoted;
+algorithm
+  quoted := if Autoconf.os == "Windows_NT" then "\"" + System.stringReplace(arg, "\"", "\\\"") + "\""
+    else "'" + System.stringReplace(arg, "'", "'\\''") + "'";
+end quoteArgument;
 
 protected function plotFigureJSON
   "The arguments of plot, plotAll and plotParametric as a Figure in JSON, for SimulationResults.plotFigure."

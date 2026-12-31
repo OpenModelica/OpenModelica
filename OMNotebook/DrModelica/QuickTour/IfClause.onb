@@ -153,7 +153,7 @@ p, li { white-space: pre-wrap; }
   Diode d(s(start = 0));  
   Resistor R1 (R = 2.0);
   Ground G;
-  SineVoltage src (V = 3.0, freqHz = 5.0);
+  SineVoltage src (V = 3.0, f = 5.0);
 equation
   connect(G.p,src.n);
   connect(src.p,R1.n);

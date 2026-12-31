@@ -177,14 +177,15 @@ impl FnCtx {
         }
     }
 
-    /// [`Self::emit_sim_base`] of a variable of `RealVars` or a parameter, in
-    /// `old` instead of `RealVars`: the same positions in `localData[1]`.
+    /// [`Self::emit_sim_base`] of a variable of `RealVars`, its `pre` or a
+    /// parameter, in `old` instead of `RealVars`: the same positions in
+    /// `localData[1]`.
     pub(crate) fn emit_sim_base_old(&mut self, off: SimOff) -> Result<(c_data::CRegion, u32)> {
         use c_data::CRegion;
         let c = self.sim()?.c_data.clone();
         let old = |region: CRegion| match region {
             CRegion::RealVars => Ok(CRegion::RealVarsOld),
-            CRegion::RealParameter => Ok(region),
+            CRegion::RealParameter | CRegion::RealVarsPre => Ok(region),
             _ => Err("Codegen: linear system variable is not a Real variable"),
         };
         match split_dyn(off) {

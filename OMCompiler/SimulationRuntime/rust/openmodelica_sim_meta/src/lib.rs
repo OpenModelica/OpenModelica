@@ -1775,7 +1775,7 @@ pub struct SimMeta {
     /// parameters `--calculateSensitivities` selected, in block order.
     pub sens_params: Vec<u32>,
     /// Per nonlinear system, its equation index and the iteration variables in
-    /// solver order — C reads the same list out of the `_info.json` `defines` array
+    /// solver order — C reads the same list out of the init file
     /// to name the unknowns in its `-lv=LOG_NLS` blocks.
     pub nls_vars: Vec<NlsVars>,
     /// C's `modelData->nLinearSystems`, which `initializeLinearSystems` announces.
@@ -1999,8 +1999,7 @@ impl SimMeta {
     /// exempt either way — `initializeOutputFilter` never touches one.
     pub fn output_keep(&self, matcher: Option<&dyn Fn(&str) -> bool>) -> Vec<bool> {
         let (emit_protected, ignore_hide) = crate::simflags::with_flags(|f| (f.emit_protected, f.ignore_hide_result));
-        let mut keep: Vec<bool> = self
-            .vars
+        self.vars
             .iter()
             .map(|v| {
                 let extra = |col: u32| self.layout.extra_cols != 0 && col >= self.layout.extra_col0();
@@ -2030,30 +2029,10 @@ impl SimMeta {
                     _ => v.filter & var_filter::FILTERED == 0,
                 }
             })
-            .collect();
-        // `Const` has no slot to share.
-        let slot_of = |v: &MetaVar| match v.kind {
-            MetaKind::Column { col, .. } => Some((0u8, col)),
-            MetaKind::Param { off, .. } => Some((1u8, off)),
-            _ => None,
-        };
-        let mut needed = alloc::collections::BTreeSet::new();
-        for (i, v) in self.vars.iter().enumerate() {
-            if keep[i] && v.filter & var_filter::ALIAS != 0 {
-                needed.extend(slot_of(v));
-            }
-        }
-        if !needed.is_empty() {
-            for (i, v) in self.vars.iter().enumerate() {
-                if !keep[i] && v.filter & var_filter::ALIAS == 0 {
-                    keep[i] = slot_of(v).is_some_and(|s| needed.contains(&s));
-                }
-            }
-        }
-        keep
+            .collect()
     }
 
-    /// C's result-file resolution (`simulation_runtime.cpp`): `-r` outright, else
+    /// C's result-file resolution (`simulation_runtime.c`): `-r` outright, else
     /// `<prefix>_res.<format>` under `-outputPath`. What a driver that writes the
     /// file itself names it, and what `+profiling` reports as `outputFilename`.
     pub fn result_file(&self) -> String {
@@ -4192,7 +4171,7 @@ mod tests {
         }
     }
 
-    /// The sample's `x` is protected and its alias `y` is not, so `x` rides along.
+    /// The sample's `x` is protected and its alias `y` is not.
     #[test]
     fn output_keep_follows_the_flags() {
         let m = sample();
@@ -4205,14 +4184,14 @@ mod tests {
                 .collect()
         };
         simflags::set_flags(simflags::SimFlags::default());
-        assert_eq!(names(m.output_keep(None)), ["time", "x", "y", "p"]);
+        assert_eq!(names(m.output_keep(None)), ["time", "y", "p"]);
 
         let mut f = simflags::SimFlags {
             ignore_hide_result: true,
             ..Default::default()
         };
         simflags::set_flags(f.clone());
-        assert_eq!(names(m.output_keep(None)), ["time", "x", "y", "p", "n"]);
+        assert_eq!(names(m.output_keep(None)), ["time", "y", "p", "n"]);
 
         // A `-variableFilter` replaces the model's verdict, so `k` is reachable;
         // `time` is never filtered and the parameter `p` is exempt.

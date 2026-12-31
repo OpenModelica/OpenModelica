@@ -273,10 +273,10 @@ void omc_fmu_init_variables(OMC_FMU_INIT *init, MODEL_DATA *md, int startOnly)
         case 0:
         case 1: {
           STATIC_REAL_DATA *d = a == 0 ? &md->realVarsData[i] : &md->realParameterData[i];
+          t.dimension = &d->dimension;
           t.attribute[ATTR_START] = &d->attribute.start;
           if (!startOnly) {
             t.info = &d->info;
-            t.dimension = &d->dimension;
             t.attribute[ATTR_MIN] = &d->attribute.min;
             t.attribute[ATTR_MAX] = &d->attribute.max;
             t.attribute[ATTR_NOMINAL] = &d->attribute.positiveNominal;
@@ -289,10 +289,10 @@ void omc_fmu_init_variables(OMC_FMU_INIT *init, MODEL_DATA *md, int startOnly)
         case 2:
         case 3: {
           STATIC_INTEGER_DATA *d = a == 2 ? &md->integerVarsData[i] : &md->integerParameterData[i];
+          t.dimension = &d->dimension;
           t.attribute[ATTR_START] = &d->attribute.start;
           if (!startOnly) {
             t.info = &d->info;
-            t.dimension = &d->dimension;
             t.attribute[ATTR_MIN] = &d->attribute.min;
             t.attribute[ATTR_MAX] = &d->attribute.max;
             t.fixed = &d->attribute.fixed;
@@ -302,20 +302,20 @@ void omc_fmu_init_variables(OMC_FMU_INIT *init, MODEL_DATA *md, int startOnly)
         case 4:
         case 5: {
           STATIC_BOOLEAN_DATA *d = a == 4 ? &md->booleanVarsData[i] : &md->booleanParameterData[i];
+          t.dimension = &d->dimension;
           t.attribute[ATTR_START] = &d->attribute.start;
           if (!startOnly) {
             t.info = &d->info;
-            t.dimension = &d->dimension;
             t.fixed = &d->attribute.fixed;
           }
           break;
         }
         default: {
           STATIC_STRING_DATA *d = a == 6 ? &md->stringVarsData[i] : &md->stringParameterData[i];
+          t.dimension = &d->dimension;
           t.attribute[ATTR_START] = &d->attribute.start;
           if (!startOnly) {
             t.info = &d->info;
-            t.dimension = &d->dimension;
           }
           break;
         }

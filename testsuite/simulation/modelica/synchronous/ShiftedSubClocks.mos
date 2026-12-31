@@ -1,0 +1,53 @@
+// name:     ShiftedSubClocks.mos
+// keywords: synchronous features, subSample, superSample, shiftSample, backSample
+// status:   correct
+//
+// Check the time of the first tick of clocks that are derived from a shifted clock.
+
+loadString("
+model FirstTick
+  input Clock c;
+  Real x(start = 0, fixed = true);
+  Real t(start = 0);
+  output Real first = hold(t);
+equation
+  der(x) = 600;
+  when c then
+    t = if firstTick() then sample(x) else previous(t);
+  end when;
+end FirstTick;
+
+model ShiftedSubClocks
+  Clock c = shiftSample(Clock(1, 600), 47, 100);
+  FirstTick t[8](c = {c, shiftSample(c, 4), subSample(c, 12), subSample(shiftSample(c, 4), 12),
+    shiftSample(subSample(c, 12), 4, 12), backSample(shiftSample(c, 4), 1), superSample(c, 2), shiftSample(superSample(c, 2), 1)});
+end ShiftedSubClocks;
+"); getErrorString();
+
+simulate(ShiftedSubClocks, stopTime = 0.1); getErrorString();
+for v in {val(t[1].first, 0.1), val(t[2].first, 0.1), val(t[3].first, 0.1), val(t[4].first, 0.1),
+          val(t[5].first, 0.1), val(t[6].first, 0.1), val(t[7].first, 0.1), val(t[8].first, 0.1)} loop
+  print(String(v, significantDigits = 5) + "\n");
+end for;
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ShiftedSubClocks_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ShiftedSubClocks', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.47
+// 4.47
+// 0.47
+// 4.47
+// 4.47
+// 3.47
+// 0.47
+// 0.97
+//
+// endResult

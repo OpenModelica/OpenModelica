@@ -30,6 +30,9 @@ globalThis.__omcWasmBlob = (file) => {
 };
 omc.omc_enable_wasm_blobs();
 
+const regex = omc.omc_eval('regex("ab12", "([a-z]+)([0-9]+)", 3)').trim();
+if (regex !== '(3, {"ab12", "ab", "12"})') fail(`regex returned ${regex}`);
+
 const model = `model WebSimulateTest
   Real x(start = 1, fixed = true);
   Real y, z, w;
@@ -61,4 +64,30 @@ console.log(`x = ${x}, z = ${z}, w = ${w}, n = ${n}`);
 for (const [what, ok] of checks) {
   if (!ok) fail(`wrong value of ${what} at time 1`);
 }
+
+const lin = omc.omc_eval('linearize(WebSimulateTest, stopTime = 0.1)');
+const linear = omc.omc_eval('readFile("linearized_model.mo")');
+const a = Number(/A\[n, n\] =\n\t\[([^\]]*)\];/.exec(linear)?.[1]);
+if (!(Math.abs(a + 1) < 1e-6)) {
+  console.log(lin, linear);
+  fail('linearize');
+}
+
+// In slices, as the simulator page runs it.
+if (!omc.omc_sim_start('WebSimulateTest', 'WebSimulateTest_res.arrow', '-outputFormat=arrow')) fail('omc_sim_start');
+let status;
+do {
+  status = omc.omc_sim_advance(150);
+} while (status === 0);
+if (status !== 1) fail(`omc_sim_advance returned ${status}`);
+if (!omc.omc_sim_info()) fail('omc_sim_info has no result');
+omc.omc_sim_free();
+
+// The alarm stops the command in which it runs out, and omc continues.
+omc.omc_eval('alarm(100)');
+const left = Number(omc.omc_eval('alarm(1)'));
+if (!(left > 90 && left <= 100)) fail(`alarm returned ${left}`);
+const long = omc.omc_eval('simulate(WebSimulateTest, stopTime = 1e8, numberOfIntervals = 100000000, outputFormat = "empty")');
+if (!long.includes('the simulation was cancelled')) fail(`alarm: ${long}`);
+if (omc.omc_eval('1 + 1').trim() !== '2') fail('after the alarm');
 console.log('PASSED');

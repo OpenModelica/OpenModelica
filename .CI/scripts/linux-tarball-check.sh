@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Simulate, and export an FMU of, a model whose tables link ModelicaMatIO and
 # so HDF5, with an unpacked Linux distribution, then check that both results
 # load. Meant for a machine other than the build host: a bare container of

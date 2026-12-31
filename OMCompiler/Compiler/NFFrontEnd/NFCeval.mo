@@ -404,7 +404,7 @@ protected
   Integer dim_diff;
   list<Integer> errors;
 algorithm
-  exp_context := InstContext.nodeContext(node, target.context);
+  exp_context := InstContext.crefContext(cref, target.context);
   Typing.typeComponentBinding(node, exp_context, typeChildren = false);
   comp := InstNode.component(node);
   binding := Component.getBinding(comp);
@@ -423,6 +423,12 @@ algorithm
         // evaluated by evalComponentStartBinding, so skip the rest of the function.
         SOME(exp) := start_exp;
         return;
+      end if;
+
+      // A parent with a binding gives the component its value, but the value
+      // could not be evaluated.
+      if not hasParentBinding(cref) then
+        binding := makeImplicitStartBinding(comp, node, target);
       end if;
     end if;
   end if;
@@ -745,6 +751,70 @@ algorithm
   end matchcontinue;
 end makeComponentBinding;
 
+function hasParentBinding
+  input ComponentRef cref;
+  output Boolean hasBinding = false;
+protected
+  ComponentRef parent_cr = ComponentRef.rest(cref);
+  InstNode parent;
+algorithm
+  while ComponentRef.isCref(parent_cr) and not hasBinding loop
+    parent := ComponentRef.node(parent_cr);
+    hasBinding := InstNode.isComponent(parent) and
+                  Binding.hasExp(Component.getBinding(InstNode.component(parent)));
+    parent_cr := ComponentRef.rest(parent_cr);
+  end while;
+end hasParentBinding;
+
+function makeImplicitStartBinding
+  "Creates a binding for a fixed parameter that has neither a binding nor a start
+   attribute, if --allowNonStandardModelica=implicitParameterStartAttribute is used."
+  input Component component;
+  input InstNode node;
+  input EvalTarget target;
+  output Binding binding = NFBinding.EMPTY_BINDING;
+protected
+  Type ty = Component.getType(component);
+  Variability var = Component.variability(component);
+algorithm
+  if not Error.nonStandardAccepted("implicitParameterStartAttribute") or
+     (var <> Variability.PARAMETER and var <> Variability.STRUCTURAL_PARAMETER) or
+     not Component.isFixed(component) or
+     not Type.isBasic(Type.arrayElementType(ty)) or not Type.hasKnownSize(ty) then
+    return;
+  end if;
+
+  // The limits might depend on the parameter itself, so it needs a value first.
+  binding := Binding.CEVAL_BINDING(Expression.makeDefaultValue(ty));
+  InstNode.updateComponent(Component.setBinding(binding, component), node);
+  binding := Binding.CEVAL_BINDING(Expression.makeDefaultValue(ty,
+    evalTypeAttribute("min", node, target), evalTypeAttribute("max", node, target)));
+  InstNode.updateComponent(Component.setBinding(binding, component), node);
+end makeImplicitStartBinding;
+
+function evalTypeAttribute
+  input String name;
+  input InstNode node;
+  input EvalTarget target;
+  output Option<Expression> exp = NONE();
+protected
+  InstNode attr;
+  Binding binding;
+algorithm
+  try
+    attr := Class.lookupElement(name, InstNode.getClass(node));
+  else
+    return;
+  end try;
+
+  Typing.typeComponentBinding(attr, target.context);
+  binding := Component.getBinding(InstNode.component(attr));
+
+  if Binding.isBound(binding) then
+    exp := SOME(tryEvalExp(Binding.getExp(binding)));
+  end if;
+end evalTypeAttribute;
+
 function makeRecordFieldBindingFromParent
   input ComponentRef cref;
   input EvalTarget target;
@@ -759,7 +829,7 @@ protected
 algorithm
   parent_cr := ComponentRef.rest(cref);
   parent := ComponentRef.node(parent_cr);
-  exp_context := InstContext.nodeContext(parent, target.context);
+  exp_context := InstContext.crefContext(parent_cr, target.context);
 
   comp := InstNode.component(parent);
   binding := Component.getBinding(comp);
@@ -1356,13 +1426,15 @@ algorithm
     case (Expression.REAL(), Expression.REAL())
       guard exp1.value < 0 and not integerRHS
       algorithm
-        if EvalTarget.hasInfo(target) then
-          Error.addSourceMessage(Error.INVALID_NEGATIVE_POW,
-            {Expression.toString(exp1), Expression.toString(exp2)}, EvalTarget.getInfo(target));
+        if not EvalTarget.hasInfo(target) then
+          exp := Expression.BINARY(exp1, Operator.makePow(Type.REAL()), exp2);
+        elseif checkNegativePow(exp1, exp2, EvalTarget.getInfo(target)) then
+          exp := Expression.REAL(exp1.value ^ exp2.value);
+        else
           fail();
         end if;
       then
-        Expression.BINARY(exp1, Operator.makePow(Type.REAL()), exp2);
+        exp;
 
     case (Expression.REAL(), Expression.REAL())
       then Expression.REAL(exp1.value ^ exp2.value);
@@ -1381,6 +1453,28 @@ algorithm
         fail();
   end match;
 end evalBinaryPow;
+
+function checkNegativePow
+  "Reports a negative base with a Real exponent. MLS 3.7 section 10.6.7 defines
+   it, but deprecates it, if the exponent has a non-zero integer value."
+  input Expression base;
+  input Expression exponent;
+  input SourceInfo info;
+  output Boolean accepted;
+protected
+  list<String> tokens = {Expression.toString(base), Expression.toString(exponent)};
+algorithm
+  accepted := match exponent
+    case Expression.REAL() guard exponent.value <> 0.0 and floor(exponent.value) == exponent.value
+      then Error.addNonStandardMessage("negativeBaseRealExponent", Error.INVALID_NEGATIVE_POW, tokens, info);
+
+    else
+      algorithm
+        Error.addSourceMessage(Error.INVALID_NEGATIVE_POW, tokens, info);
+      then
+        false;
+  end match;
+end checkNegativePow;
 
 function evalBinaryScalarArray
   input Expression scalarExp;
@@ -2432,7 +2526,10 @@ algorithm
   sz := listLength(es);
 
   if sz == 0 then
-    result := listHead(args);
+    // The size of dimension n is the sum of all, the other sizes are equal.
+    dims := list(if i == n then sum(Dimension.size(Type.nthDimension(Expression.typeOf(e), n)) for e in args)
+                 else Dimension.size(Type.nthDimension(ty, i)) for i in 1:nd);
+    result := Expression.makeEmptyArray(Type.ARRAY(Type.arrayElementType(ty), list(Dimension.fromInteger(d) for d in dims)));
   elseif sz == 1 then
     result := listHead(es);
   else
@@ -3636,6 +3733,13 @@ algorithm
     subs := subscripts;
   end if;
 
+  // The value doesn't depend on the split indices if all elements are equal,
+  // e.g. for a size that is the same in all elements of a component array.
+  if Expression.isArray(result) and List.all(subs, Subscript.isSplitIndex) and
+     listLength(subs) == Type.dimensionCount(Expression.typeOf(result)) and Expression.arrayAllEqual(result) then
+    subs := list(Subscript.fromTypedExp(Expression.INTEGER(1)) for s in subs);
+  end if;
+
   result := Expression.applySubscripts(subs, result);
 end evalSubscriptedExp;
 
@@ -3648,7 +3752,7 @@ protected
   Integer index;
 algorithm
   Expression.RECORD_ELEMENT(recordExp = e, index = index) := exp;
-  e := evalExp(e, target);
+  e := evalPart(e, target);
 
   try
     result := Expression.mapSplitExpressions(e,
@@ -3657,7 +3761,27 @@ algorithm
     Error.terminate(getInstanceName() + " could not evaluate " +
       Expression.toString(exp), sourceInfo());
   end try;
+  result := evalExp(result, target);
 end evalRecordElement;
+
+function evalPart
+  "Like evalExp, but does not evaluate all elements of a variable of which only a
+   part is used, for example x[i] for x[i].y."
+  input Expression exp;
+  input EvalTarget target;
+  output Expression result;
+algorithm
+  result := match exp
+    case Expression.MUTABLE() then Mutable.access(exp.exp);
+
+    case Expression.SUBSCRIPTED_EXP(exp = Expression.MUTABLE())
+      then Expression.applySubscripts(
+        list(Subscript.mapShallowExp(s, function evalExp(target = target)) for s in exp.subscripts),
+        evalPart(exp.exp, target));
+
+    else evalExp(exp, target);
+  end match;
+end evalPart;
 
 function evalRecordElement2
   input Expression exp;

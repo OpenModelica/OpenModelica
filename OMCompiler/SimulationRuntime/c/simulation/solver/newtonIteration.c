@@ -40,6 +40,7 @@ extern "C" {
 #include "model_help.h"
 #include "omc_math.h"
 #include "util/omc_error.h"
+#include "util/omc_lapack.h"
 #include "util/varinfo.h"
 
 #include "nonlinearSystem.h"
@@ -67,10 +68,6 @@ void Backtracking(double* x, genericResidualFunc f, double current_fvec_enorm,
                   int n, double* fvec, DATA_NEWTON* solverData,
                   NLS_USERDATA* userdata);
 void printErrors(double delta_x, double delta_x_scaled, double delta_f, double error_f, double scaledError_f, double* eps);
-
-/* Extern function prototypes */
-
-extern double enorm_(int *n, double *x);
 
 /**
  * @brief Allocate NLS Newton data.

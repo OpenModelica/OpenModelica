@@ -1,0 +1,64 @@
+// name: saveMultiple
+// status: correct
+// teardown_command: rm -f saveMultiple.mo
+//
+// Checks that save keeps all the classes in the file.
+
+writeFile("saveMultiple.mo", "model A
+  Real x = 1;
+end A;
+
+model B
+  A a;
+end B;
+
+package C
+  model D
+  end D;
+end C;
+"); getErrorString();
+loadFile("saveMultiple.mo"); getErrorString();
+setComponentModifierValue(B, a.x, $Code(=3)); getErrorString();
+save(B); getErrorString();
+readFile("saveMultiple.mo"); getErrorString();
+save(C.D); getErrorString();
+readFile("saveMultiple.mo"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// "model A
+//   Real x = 1;
+// end A;
+//
+// model B
+//   A a(x = 3);
+// end B;
+//
+// package C
+//   model D
+//   end D;
+// end C;"
+// ""
+// true
+// ""
+// "model A
+//   Real x = 1;
+// end A;
+//
+// model B
+//   A a(x = 3);
+// end B;
+//
+// package C
+//   model D
+//   end D;
+// end C;"
+// ""
+// endResult

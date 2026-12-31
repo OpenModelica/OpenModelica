@@ -195,7 +195,7 @@ const char *FLAG_NAME[FLAG_MAX+1] = {
 const char *FLAG_DESC[FLAG_MAX+1] = {
   "unknown",
 
-  /* FLAG_ABORT_SLOW */                   "aborts if the simulation chatters",
+  /* FLAG_ABORT_SLOW */                   "aborts if the simulation chatters or if the solver hardly advances the time",
   /* FLAG_ALARM */                        "aborts after the given number of seconds (0 disables)",
   /* FLAG_CLOCK */                        "selects the type of clock to use -clock=RT, -clock=CYC or -clock=CPU",
   /* FLAG_CPU */                          "dumps the cpu-time into the result file",
@@ -229,7 +229,7 @@ const char *FLAG_DESC[FLAG_MAX+1] = {
   /* FLAG_HOMOTOPY_TAU_MAX */             "[double (default 10.0)] maximum homotopy step size tau for the homotopy process",
   /* FLAG_HOMOTOPY_TAU_MIN */             "[double (default 1e-4)] minimum homotopy step size tau for the homotopy process",
   /* FLAG_HOMOTOPY_TAU_START */           "[double (default 0.2)] homotopy step size tau at the beginning of the homotopy process",
-  /* FLAG_IDA_MAXERRORTESTFAIL */         "value specifies the maximum number of error test failures in attempting one step. The default value is 7.",
+  /* FLAG_IDA_MAXERRORTESTFAIL */         "value specifies the maximum number of error test failures in attempting one step. The default value is 100.",
   /* FLAG_IDA_MAXNONLINITERS */           "value specifies the maximum number of nonlinear solver iterations at one step. The default value is 3.",
   /* FLAG_IDA_MAXCONVFAILS */             "value specifies the maximum number of nonlinear solver convergence failures at one step. The default value is 10.",
   /* FLAG_IDA_NONLINCONVCOEF */           "value specifies the safety factor in the nonlinear convergence test. The default value is 0.33.",
@@ -244,7 +244,7 @@ const char *FLAG_DESC[FLAG_MAX+1] = {
   /* FLAG_INITIAL_STEP_SIZE */            "value specifies an initial step size for supported solver",
   /* FLAG_INPUT_CSV */                    "value specifies an csv-file with inputs for the simulation/optimization of the model",
   /* FLAG_INPUT_FILE_STATES */            "value specifies an file with states start values for the optimization of the model",
-  /* FLAG_INPUT_PATH */                   "value specifies a path for reading the input files i.e., model_init.bin and model_info.json",
+  /* FLAG_INPUT_PATH */                   "value specifies a path for reading the input files i.e., model_init.bin",
   /* FLAG_IPOPT_HESSE */                  "value specifies the hessian for Ipopt",
   /* FLAG_IPOPT_INIT */                   "value specifies the initial guess for optimization",
   /* FLAG_IPOPT_JAC */                    "deprecated and ignored",
@@ -267,7 +267,7 @@ const char *FLAG_DESC[FLAG_MAX+1] = {
   /* FLAG_MAX_BISECTION_ITERATIONS */     "[int (default 0)] value specifies the maximum number of bisection iterations for state event detection or zero for default behavior",
   /* FLAG_MAX_EVENT_ITERATIONS */         "[int (default 20)] value specifies the maximum number of event iterations",
   /* FLAG_MAX_ORDER */                    "value specifies maximum integration order for supported solver",
-  /* FLAG_MAX_STEP_SIZE */                "value specifies maximum absolute step size for supported solver",
+  /* FLAG_MAX_STEP_SIZE */                "value specifies maximum absolute step size, used by the methods: dassl, ida, cvode, gbode",
   /* FLAG_MAX_STEP_RETRIES */             "value specifies how often a failed step is retried with half the step size",
   /* FLAG_MIN_RETRY_STEP_SIZE */          "value specifies the minimum step size for retrying a failed step",
   /* FLAG_MEASURETIMEPLOTFORMAT */        "value specifies the output format of the measure time functionality",
@@ -289,12 +289,12 @@ const char *FLAG_DESC[FLAG_MAX+1] = {
   /* FLAG_NLS_JAC_TEST_ATOL */            "[double] value specifies the absolute tolerance for the Jacobian derivative test.",
   /* FLAG_NLS_JAC_TEST_RTOL */            "[double] value specifies the relative tolerance for the Jacobian derivative test.",
   /* FLAG_NOEMIT */                       "do not emit any results to the result file",
-  /* FLAG_NOEQUIDISTANT_GRID */           "stores results not in equidistant time grid as given by stepSize or numberOfIntervals, instead the variable step size of dassl or ida integrator.",
+  /* FLAG_NOEQUIDISTANT_GRID */           "stores results not in equidistant time grid as given by stepSize or numberOfIntervals, instead the variable step size of the integrator (dassl, ida, cvode or gbode).",
   /* FLAG_NOEQUIDISTANT_OUT_FREQ*/        "value controls the output frequency in noEquidistantTimeGrid mode",
   /* FLAG_NOEQUIDISTANT_OUT_TIME*/        "value controls the output time point in noEquidistantOutputTime mode",
   /* FLAG_NOEVENTEMIT */                  "do not emit event points to the result file",
-  /* FLAG_NO_RESTART */                   "disables the restart of the integration method after an event is performed, used by the methods: dassl, ida, gbode",
-  /* FLAG_NO_ROOTFINDING */               "disables the internal root finding procedure of methods: dassl and ida.",
+  /* FLAG_NO_RESTART */                   "disables the restart of the integration method after an event is performed, used by the methods: dassl, gbode",
+  /* FLAG_NO_ROOTFINDING */               "disables the internal root finding procedure of methods: dassl, ida, cvode and gbode.",
   /* FLAG_NO_SCALING */                   "disables scaling for the variables and the residuals in the algebraic nonlinear solver KINSOL.",
   /* FLAG_NO_SUPPRESS_ALG */              "flag to not suppress algebraic variables in the local error test of ida solver in daeMode",
   /* FLAG_OPTDEBUGEJAC */                 "value specifies the number of iter from the dyn. optimization, which will be debug, creating *csv and *py file",
@@ -361,7 +361,9 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   "unknown",
   /* FLAG_ABORT_SLOW */
   "  Aborts if the simulation chatters: 1000 state events in a row within 1e-6 times\n"
-  "  the simulation interval, or 100 within 1e-9 times it, and within the step size.",
+  "  the simulation interval, or 100 within 1e-9 times it, and within the step size.\n"
+  "  Also aborts if 100000 steps of cvode, ida or dassl are within 0.001 times the\n"
+  "  simulation interval and within the step size.",
   /* FLAG_ALARM */
   "  Aborts after the given number of seconds (default=0 disables the alarm).",
   /* FLAG_CLOCK */
@@ -452,7 +454,7 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_HOMOTOPY_TAU_START */
   "  Homotopy step size tau at the beginning of the homotopy process (default: 0.2).",
   /* FLAG_IDA_MAXERRORTESTFAIL */
-  "  Value specifies the maximum number of error test failures in attempting one step. The default value is 7.",
+  "  Value specifies the maximum number of error test failures in attempting one step. The default value is 100.",
   /* FLAG_IDA_MAXNONLINITERS */
   "  Value specifies the maximum number of nonlinear solver iterations at one step. The default value is 3.",
   /* FLAG_IDA_MAXCONVFAILS */
@@ -483,7 +485,7 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_INPUT_FILE_STATES */
   "  Value specifies an file with states start values for the optimization of the model.",
   /* FLAG_INPUT_PATH */
-  "  Value specifies a path for reading the input files i.e., model_init.bin and model_info.json",
+  "  Value specifies a path for reading the input files i.e., model_init.bin",
   /* FLAG_IPOPT_HESSE */
   "  Value specifies the hessematrix for Ipopt(OMC, BFGS, const).",
   /* FLAG_IPOPT_INIT */
@@ -554,7 +556,7 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_MAX_ORDER */
   "  Value specifies maximum integration order, used by the methods: dassl, ida.",
   /* FLAG_MAX_STEP_SIZE */
-  "  Value specifies maximum absolute step size, used by the methods: dassl, ida, gbode.",
+  "  Value specifies maximum absolute step size, used by the methods: dassl, ida, cvode, gbode.",
   /* FLAG_MAX_STEP_RETRIES */
   "  Value specifies how often a step is retried in a row, when evaluating the model at the end of the step failed,\n"
   "  e.g. because of an assert or a non-linear system that could not be solved.\n"
@@ -563,7 +565,7 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_MIN_RETRY_STEP_SIZE */
   "  Value specifies the minimum step size for retrying a failed step, see -maxStepRetries.\n"
   "  The simulation is terminated instead of retrying a step with a smaller step size.\n"
-  "  The value is a positive Real with default value 1e-12.",
+  "  The value is a positive Real with default value 1e-12*(stopTime-startTime).",
   /* FLAG_MEASURETIMEPLOTFORMAT */
   "  Value specifies the output format of the measure time functionality:\n\n"
   "  * svg\n"
@@ -621,7 +623,7 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_NOEMIT */
   "  Do not emit any results to the result file.",
   /* FLAG_NOEQUIDISTANT_GRID */
-  "  Output the internal steps given by dassl/ida instead of interpolating results\n"
+  "  Output the internal steps given by dassl/ida/cvode/gbode instead of interpolating results\n"
   "  into an equidistant time grid as given by stepSize or numberOfIntervals.",
   /* FLAG_NOEQUIDISTANT_OUT_FREQ*/
   "  Integer value n controls the output frequency in noEquidistantTimeGrid mode\n"
@@ -632,9 +634,9 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_NOEVENTEMIT */
   "  Do not emit event points to the result file.",
   /* FLAG_NO_RESTART */
-  "  Disables the restart of the integration method after an event is performed, used by the methods: dassl, ida",
+  "  Disables the restart of the integration method after an event is performed, used by the methods: dassl, gbode",
   /* FLAG_NO_ROOTFINDING */
-  "  Disables the internal root finding procedure of methods: dassl and ida.",
+  "  Disables the internal root finding procedure of methods: dassl, ida, cvode and gbode.",
   /* FLAG_NO_SCALING */
   "  Disables scaling for the variables and the residuals in the algebraic nonlinear solver KINSOL.",
   /* FLAG_NO_SUPPRESS_ALG */
@@ -1572,10 +1574,4 @@ const char *HOM_BACK_STRAT_DESC[HOM_BACK_STRAT_MAX] = {
 
   /* HOM_BACK_STRAT_FIX */          "go back to the path by fixing one coordinate",
   /* HOM_BACK_STRAT_ORTHOGONAL */   "go back to the path in an orthogonal direction to the tangent vector"
-};
-
-const int FMU_FLAG_MAP[FMU_FLAG_MAX] = {
- /* FMU_FLAG_UNKNOWN */             FLAG_UNKNOWN,
- /* FMU_FLAG_SOLVER */              FLAG_S,
- /* FMU_FLAG_NLS */                 FLAG_NLS
 };

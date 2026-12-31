@@ -144,7 +144,6 @@ algorithm
       //BackendDAE.Variables knvars_1,knvars,extVars;
       //BackendDAE.EquationArray seqns_1,ieqns_1,seqns,ieqns;
      // BackendDAE.BackendDAE reduced_dae,dae;
-     // BackendDAE.ExternalObjectClasses extObjCls;
      // list<String> labels;
       list <Integer> reduceList;
       list<Absyn.Exp> inExpArgList;

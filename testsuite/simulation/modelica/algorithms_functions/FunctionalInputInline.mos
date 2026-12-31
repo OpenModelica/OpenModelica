@@ -1,0 +1,211 @@
+// name:     FunctionalInputInline
+// keywords: function, functional input argument, inline
+// status:   correct
+// teardown_command: rm -rf FunctionalInputInline_* FunctionalInputInline FunctionalInputInline.exe FunctionalInputInline.c FunctionalInputInline.o FunctionalInputInline.libs FunctionalInputInline.log FunctionalInputInline.makefile output.log
+//
+// Inlining of functions that call a functional input.
+//
+
+loadString("
+package FunctionalInputInline
+  record R
+    Real u;
+    Real v;
+  end R;
+
+  partial function F
+    input Real x;
+    output Real y;
+  end F;
+  partial function FShort = F;
+  partial function FN
+    input Real x;
+    input Real n;
+    output Real y;
+  end FN;
+  partial function FArray
+    input Real x[:];
+    output Real y[size(x, 1)];
+  end FArray;
+  partial function FRecord
+    input Real x;
+    output R r;
+  end FRecord;
+
+  function square
+    extends F;
+  algorithm
+    y := x^2;
+  end square;
+  function power
+    extends FN;
+  algorithm
+    y := x^n;
+  end power;
+  function linear
+    input Real x;
+    input Real n;
+    input Real q;
+    output Real y;
+  algorithm
+    y := x*n + q;
+  end linear;
+  function scale
+    input Real x[:];
+    input Real k;
+    output Real y[size(x, 1)];
+  algorithm
+    y := k*x;
+  end scale;
+  function record1
+    extends FRecord;
+  algorithm
+    r := R(x, 2*x);
+  end record1;
+
+  function early
+    input Real x;
+    input F f;
+    output Real y;
+  algorithm
+    y := f(x);
+    annotation(__OpenModelica_EarlyInline = true);
+  end early;
+  function normal
+    input Real x;
+    input F f;
+    output Real y;
+  algorithm
+    y := f(x);
+    annotation(Inline = true);
+  end normal;
+  function late
+    input Real x;
+    input F f;
+    output Real y;
+  algorithm
+    y := f(x);
+    annotation(LateInline = true);
+  end late;
+
+  function earlyTwo
+    input Real x;
+    input FN g;
+    output Real y;
+  algorithm
+    y := g(x, 2) + 100*g(n = 3, x = x);
+    annotation(__OpenModelica_EarlyInline = true);
+  end earlyTwo;
+  function normalTwo
+    input Real x;
+    input FN g;
+    output Real y;
+  algorithm
+    y := g(x, 2) + 100*g(n = 3, x = x);
+    annotation(Inline = true);
+  end normalTwo;
+  function earlyArray
+    input Real x[:];
+    input FArray f;
+    output Real y[size(x, 1)];
+  algorithm
+    y := f(x);
+    annotation(__OpenModelica_EarlyInline = true);
+  end earlyArray;
+  function normalArray
+    input Real x[:];
+    input FArray f;
+    output Real y[size(x, 1)];
+  algorithm
+    y := f(x);
+    annotation(Inline = true);
+  end normalArray;
+  function earlyRecord
+    input Real x;
+    input FRecord f;
+    output R r;
+  algorithm
+    r := f(x);
+    annotation(__OpenModelica_EarlyInline = true);
+  end earlyRecord;
+  function earlyBind
+    input Real x;
+    input FN g;
+    output Real y;
+  algorithm
+    y := early(x, function g(n = 3));
+    annotation(__OpenModelica_EarlyInline = true);
+  end earlyBind;
+
+  // The argument is an input of the function that has the call.
+  function outer1
+    input Real x;
+    input F g;
+    output Real y;
+  algorithm
+    y := early(x, g);
+    annotation(Inline = false);
+  end outer1;
+  function outer2
+    input Real x;
+    input FShort g;
+    output Real y;
+  algorithm
+    y := early(x, g) + 100*normal(x, g);
+    annotation(Inline = false);
+  end outer2;
+  function outer3
+    input Real x;
+    input FN g;
+    output Real y;
+  algorithm
+    y := earlyBind(x, g);
+    annotation(Inline = false);
+  end outer3;
+
+  model M
+    Real x(start = 1, fixed = true);
+    Real a[2] = {early(x, square), early(x, function power(n = 3))};
+    Real b[2] = {normal(x, square), normal(x, function power(n = 3))};
+    Real c[2] = {late(x, square), late(x, function power(n = 3))};
+    Real d[2] = {earlyTwo(x, function linear(q = 5)), normalTwo(x, function linear(q = 5))};
+    Real e[2] = earlyArray({x, 5}, function scale(k = 3));
+    Real f[2] = normalArray({x, 5}, function scale(k = 3));
+    R r = earlyRecord(x, record1);
+    Real g[3] = {outer1(x, square), outer2(x, square), outer3(x, power)};
+    Real h[2] = {early(x, sin), normal(x, sin)};
+    Real z = normal(x, function power(n = 3));
+    Real dz = der(z);
+    parameter Real p = early(2, square);
+  equation
+    der(x) = 1;
+  end M;
+end FunctionalInputInline;
+"); getErrorString();
+simulate(FunctionalInputInline.M, fileNamePrefix = "FunctionalInputInline"); getErrorString();
+{val(a[1], 1), val(a[2], 1), val(b[1], 1), val(b[2], 1), val(c[1], 1), val(c[2], 1)};
+{val(d[1], 1), val(d[2], 1)};
+{val(e[1], 1), val(e[2], 1), val(f[1], 1), val(f[2], 1)};
+{val(r.u, 1), val(r.v, 1)};
+{val(g[1], 1), val(g[2], 1), val(g[3], 1)};
+{val(h[1], 1), val(h[2], 1)};
+{val(dz, 1), val(p, 1)};
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FunctionalInputInline_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FunctionalInputInline', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {4.0, 8.0, 4.0, 8.0, 4.0, 8.0}
+// {1109.0, 1109.0}
+// {6.0, 15.0, 6.0, 15.0}
+// {2.0, 4.0}
+// {4.0, 404.0, 8.0}
+// {0.909297427, 0.909297427}
+// {12.0, 4.0}
+// endResult

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Creates statistic of given .mos-files in shell
 for model in "$@"
 do

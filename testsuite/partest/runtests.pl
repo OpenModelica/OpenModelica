@@ -83,7 +83,7 @@ my $osname = $^O;
 # it belongs to are enabled. 'disabled' is such a tag: a test carrying it is not
 # part of the testsuite at all, see %suite_enabled.
 my @category_suites = qw(default cpp cppmsl tearing);
-my @tag_suites = qw(cSources fmuCSources wasm hdf5 arrow nativeSharedLib realTime smoke gbode encryption disabled);
+my @tag_suites = qw(cSources fmuCSources wasm hdf5 arrow nativeSharedLib parmodauto smoke gbode encryption disabled);
 my %suite_enabled = (
   default      => 1,  # Everything not claimed by another category.
   cpp          => 1,  # */cppruntime/*
@@ -104,12 +104,12 @@ my %suite_enabled = (
                       # and writes the arrow format.
   nativeSharedLib => 1, # Links the model against a native shared library the test
                       # builds; a wasm target only loads prebuilt wasm modules.
-  realTime    => 1,  # Passes -rt, which only a simulation executable accepts, not
-                      # the in-process wasm-jit simulation.
+  parmodauto  => 1,  # Runs tasks on threads (--parmodauto), which a wasm module does
+                      # not have.
   smoke       => 1,  # Also run on their own, where the whole testsuite is too
                       # slow: testsuite/runWindowsTests.sh.
   gbode       => 1,  # Integrates with gbode, which the Rust simulation runtime
-                      # (C+Rust, wasm-jit, wasm) has disabled.
+                      # (C+Rust) has disabled.
   encryption  => 0,  # Loads an encrypted package, which needs a build with
                       # OM_ENABLE_ENCRYPTION (the private OMEncryption repository).
   # Not part of the testsuite: the tests a makefile lists as failing, not

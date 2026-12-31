@@ -18,7 +18,7 @@ equation
   end for;
   /*output of algorithm is considered the whole array (3 equations)
    Spec 3.3 rev1 11.1.2*/
-algorithm 
+algorithm
   b[1] := false;
   for i in 2:3 loop
    b[1] := b[1] or change(b[i]);
@@ -33,7 +33,7 @@ checkModel(Bug2112); getErrorString();
 // Result:
 // true
 // ""
-// "Check of Bug2112 completed successfully.
+// "Check of Bug2112 completed with 1 error(s).
 // The model has 5 equation(s) and 3 variables(s).
 // 0 of these are trivial equation(s).
 // Error: The model has 2 equation(s) too many."

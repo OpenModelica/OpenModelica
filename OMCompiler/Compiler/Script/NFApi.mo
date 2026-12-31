@@ -85,6 +85,7 @@ import JSON;
 import List;
 import Lookup = NFLookup;
 import MetaModelica.Dangerous;
+import MutableWeak;
 import NFCall.Call;
 import Ceval = NFCeval;
 import NFClassTree.ClassTree;
@@ -546,20 +547,74 @@ algorithm
 end mkFullyQual;
 
 public function clearCache
-  "Release every tree the instance API is holding. A session that has dropped
-   its program otherwise keeps its last models instantiated until something
-   instantiates again. Without releaseNodes the nodes stay until
-   MutableWeak.clearRoots, see NFInstanceAPI.dropTopScopeCache."
-  input Boolean releaseNodes = true;
+  "Drops every tree the instance API is holding. The nodes stay until
+   releaseScopes, as the caller may be evaluating in the top scope."
 algorithm
   setGlobalRoot(Global.instNFInstCacheIndex, {});
   setGlobalRoot(Global.instNFLookupCacheIndex, {});
-  if releaseNodes then
-    NFInstanceAPI.clearTopScopeCache();
-  else
-    NFInstanceAPI.dropTopScopeCache();
-  end if;
+  NFInstanceAPI.dropTopScopeCache();
 end clearCache;
+
+public function releaseScopes
+  "Frees the scopes that a finished API function or script statement leaves
+   behind, except the one that mkTop reuses. Does nothing inside of another
+   function or statement, which may be evaluating in one of them."
+  input Option<Boolean> outerApiMode "See NFInstContext.setApiMode.";
+protected
+  // Each instantiation adds its nodes to the scope that mkTop reuses.
+  constant Integer MAX_SCOPE_NODES = 500000;
+  list<tuple<Absyn.Program, tuple<SCode.Program, InstNode>>> scopes;
+  InstNode top;
+  MutableWeak.Roots roots;
+algorithm
+  if isSome(outerApiMode) then
+    return;
+  end if;
+
+  setGlobalRoot(Global.nbCreatedVars, {});
+  scopes := getGlobalRoot(Global.instNFNodeCacheIndex);
+
+  if not listEmpty(scopes) then
+    (_, (_, top)) := listHead(scopes);
+    roots := InstNode.scopeRoots(top);
+
+    if MutableWeak.numRoots(roots) <= MAX_SCOPE_NODES then
+      setGlobalRoot(Global.instNFInstCacheIndex,
+        entriesInScope(getGlobalRoot(Global.instNFInstCacheIndex), roots));
+      setGlobalRoot(Global.instNFLookupCacheIndex,
+        entriesInScope(getGlobalRoot(Global.instNFLookupCacheIndex), roots));
+      setGlobalRoot(Global.nfTopScope, {top});
+      MutableWeak.releaseRoots(roots);
+      return;
+    end if;
+  end if;
+
+  clearCache();
+  MutableWeak.clearRoots();
+end releaseScopes;
+
+protected
+function entriesInScope
+  input list<tuple<tuple<Absyn.Program, Absyn.Path>, tuple<SCode.Program, String, InstNode>>> cache;
+  input MutableWeak.Roots roots;
+  output list<tuple<tuple<Absyn.Program, Absyn.Path>, tuple<SCode.Program, String, InstNode>>> outCache;
+algorithm
+  outCache := list(e for e guard isInScope(Util.tuple33(Util.tuple22(e)), roots) in cache);
+end entriesInScope;
+
+function isInScope
+  "False also for a builtin type, e.g. Real: its node is a constant that has no
+   top scope."
+  input InstNode node;
+  input MutableWeak.Roots roots;
+  output Boolean inScope;
+algorithm
+  inScope := match node
+    case _ guard InstNode.isEmpty(node) then false;
+    case _ guard InstNode.isTopScope(node) then MutableWeak.sameRoots(InstNode.scopeRoots(node), roots);
+    else isInScope(InstNode.parent(node), roots);
+  end match;
+end isInScope;
 
 protected
 function frontEndFront
@@ -1092,6 +1147,28 @@ algorithm
 end updateMovedClassPaths;
 
 public
+function checkNameUnused
+  "Fails with an error if there already is an element with the given path."
+  input Absyn.Path path;
+  input Absyn.Program program;
+protected
+  String name = AbsynUtil.pathLastIdent(path);
+  Absyn.Class cls;
+algorithm
+  if AbsynUtil.pathIsIdent(AbsynUtil.makeNotFullyQualified(path)) then
+    if List.any(program.classes, function AbsynUtil.isClassNamed(inName = name)) then
+      Error.addMessage(Error.DOUBLE_DECLARATION_OF_ELEMENTS, {name});
+      fail();
+    end if;
+  else
+    cls := ProgramUtil.getPathedClassInProgram(AbsynUtil.stripLast(path), program);
+    if List.any(AbsynUtil.getElementItemsInClass(cls), function AbsynUtil.isElementItemNamed(name = name)) then
+      Error.addSourceMessage(Error.DOUBLE_DECLARATION_OF_ELEMENTS, {name}, cls.info);
+      fail();
+    end if;
+  end if;
+end checkNameUnused;
+
 function renameClass
   "Renames a class and updates the references to it in the classes that are
    not read-only. Returns the new path of the class followed by the classes
@@ -1101,7 +1178,7 @@ function renameClass
   input output Absyn.Program program;
         output list<Absyn.Path> changedClasses = {};
 protected
-  Absyn.Path old_path;
+  Absyn.Path old_path, new_path;
   Absyn.Class cls;
   InstNode top, node;
   RenameData data;
@@ -1113,8 +1190,13 @@ algorithm
     return;
   end if;
 
+  new_path := AbsynUtil.pathSetLastIdent(old_path, AbsynUtil.pathFirstIdent(newName));
+
   try
     cls := ProgramUtil.getPathedClassInProgram(old_path, program);
+    if not AbsynUtil.pathEqual(old_path, new_path) then
+      checkNameUnused(new_path, program);
+    end if;
   else
     return;
   end try;
@@ -1130,7 +1212,7 @@ algorithm
   try
     (_, top) := NFInstanceAPI.mkTop(program, scodeFor(program), AbsynUtil.pathString(old_path));
     node := lookupExpandedPath(AbsynUtil.makeFullyQualified(old_path), top);
-    data := RenameData.RENAME_DATA(old_path, AbsynUtil.pathSetLastIdent(old_path, AbsynUtil.pathFirstIdent(newName)),
+    data := RenameData.RENAME_DATA(old_path, new_path,
       AbsynUtil.pathLastIdent(old_path), AbsynUtil.pathFirstIdent(newName), false, InstNode.definition(node), top,
       Pointer.create(0), Pointer.create(false), Pointer.create({}));
     (program, changedClasses) := renameInProgram(program, data);

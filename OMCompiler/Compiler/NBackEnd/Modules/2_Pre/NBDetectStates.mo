@@ -68,10 +68,10 @@ protected
   import BEquation = NBEquation;
   import BVariable = NBVariable;
   import Differentiate = NBDifferentiate;
-  import NBEquation.{Equation, EquationPointers, EqData, EquationAttributes, EquationKind, Iterator, WhenEquationBody, IfEquationBody};
+  import NBEquation.{Equation, EquationPointers, EqData, EquationAttributes, EquationKind, Iterator, WhenEquationBody, WhenStatement, IfEquationBody};
   import FunctionAlias = NBFunctionAlias;
   import BPartition = NBPartition;
-  import NBVariable.{StateOrder, VariablePointers, VarData};
+  import NBVariable.{StateOrder, VariablePointer, VariablePointers, VarData};
 
   // Util
   import StringUtil;
@@ -162,6 +162,11 @@ protected
         (variables, unknowns, knowns, initials, states, derivatives, algebraics, aux_eqns)
           := continuousFunc(varData.variables, varData.unknowns, varData.knowns, varData.initials, varData.states, varData.derivatives, varData.algebraics, eqData.equations);
 
+        // the variables of reinit() have to be states
+        (variables, unknowns, knowns, initials, states, derivatives, algebraics)
+          := promoteReinitStates(listAppend(EquationPointers.toList(eqData.simulation), EquationPointers.toList(eqData.removed)),
+               variables, unknowns, knowns, initials, states, derivatives, algebraics);
+
         // collect discrete states from discrete equations
         (variables, disc_eqns, knowns, initials, discretes, discrete_states, clocked_states, previous)
           := discreteFunc(varData.variables, eqData.discretes, varData.knowns, varData.initials, varData.discretes, varData.discrete_states, varData.clocked_states, varData.previous, "discrete equations");
@@ -188,7 +193,8 @@ protected
         varData.knowns            := knowns;
         varData.initials          := initials;
         varData.derivatives       := derivatives;
-        varData.algebraics        := algebraics;
+        // a clocked Real is algebraic until previous() makes it a clocked state
+        varData.algebraics        := VariablePointers.removeList(VariablePointers.toList(clocked_states), algebraics);
         varData.discretes         := discretes;
         varData.discrete_states   := discrete_states;
         varData.clocked_states    := clocked_states;
@@ -758,43 +764,118 @@ protected
     input output VariablePointers derivatives;
     input output VariablePointers algebraics;
   protected
-    list<Pointer<Variable>> acc_prefer_states = {};
-    list<Pointer<Variable>> acc_prefer_ders = {};
-    ComponentRef der_cref;
-    Pointer<Variable> der_var;
+    list<Pointer<Variable>> prefer_states;
   algorithm
     // only promote if the model is dynamic (has at least one der() call)
     if VariablePointers.size(states) > 0 then
-      for alg_ptr in VariablePointers.toList(algebraics) loop
-        if BVariable.isStateSelect(alg_ptr, StateSelect.PREFER) then
-          // this variable has StateSelect.prefer but is not inside any der() call;
-          // create its derivative and promote it to a state
-          (der_cref, der_var) := BVariable.makeDerVar(BVariable.getVarName(alg_ptr), variables.scalarized);
-          BVariable.setVarKind(alg_ptr, VariableKind.STATE(1, SOME(PointerWeak.downgrade(der_var)), false));
-          acc_prefer_states := alg_ptr :: acc_prefer_states;
-          acc_prefer_ders := der_var :: acc_prefer_ders;
-        end if;
-      end for;
-
-      if not listEmpty(acc_prefer_states) then
-        // update state variable arrays
-        states     := VariablePointers.addList(acc_prefer_states, states);
-        unknowns   := VariablePointers.removeList(acc_prefer_states, unknowns);
-        algebraics := VariablePointers.removeList(acc_prefer_states, algebraics);
-
-        // update derivative variable arrays (newly created — not yet in any array)
-        variables    := VariablePointers.addList(acc_prefer_ders, variables);
-        unknowns     := VariablePointers.addList(acc_prefer_ders, unknowns);
-        initials     := VariablePointers.addList(acc_prefer_ders, initials);
-        derivatives  := VariablePointers.addList(acc_prefer_ders, derivatives);
-
-        if Flags.isSet(Flags.DUMP_STATESELECTION_INFO) then
-          print(StringUtil.headline_4("[stateselection] (" + intString(listLength(acc_prefer_states)) + ") Forced states by StateSelect.PREFER:"));
-          print(List.toString(acc_prefer_states, BVariable.pointerToString, List.Style.NEWLINE_TAB) + "\n\n");
-        end if;
-      end if;
+      prefer_states := list(var for var guard BVariable.isStateSelect(var, StateSelect.PREFER) in VariablePointers.toList(algebraics));
+      (variables, unknowns, knowns, initials, states, derivatives, algebraics) :=
+        promoteStates(prefer_states, "StateSelect.PREFER", variables, unknowns, knowns, initials, states, derivatives, algebraics);
     end if;
   end promotePreferStates;
+
+  function promoteReinitStates
+    "The operator reinit(x, exp) implies StateSelect.always for x (MLS 3.7, section
+    8.3.6). Promotes x to a state if the model has no der(x)."
+    input list<Pointer<Equation>> equations;
+    input output VariablePointers variables;
+    input output VariablePointers unknowns;
+    input output VariablePointers knowns;
+    input output VariablePointers initials;
+    input output VariablePointers states;
+    input output VariablePointers derivatives;
+    input output VariablePointers algebraics;
+  protected
+    UnorderedSet<VariablePointer> reinits = UnorderedSet.new(BVariable.hash, BVariable.equalName);
+    list<Pointer<Variable>> reinit_states;
+  algorithm
+    for eq in equations loop
+      collectReinits(Pointer.access(eq), reinits);
+    end for;
+
+    if not UnorderedSet.isEmpty(reinits) then
+      for var in UnorderedSet.toList(reinits) loop
+        Pointer.update(var, BVariable.setStateSelect(Pointer.access(var), StateSelect.ALWAYS, true));
+      end for;
+      reinit_states := list(var for var guard UnorderedSet.contains(var, reinits) in VariablePointers.toList(algebraics));
+      (variables, unknowns, knowns, initials, states, derivatives, algebraics) :=
+        promoteStates(reinit_states, "reinit", variables, unknowns, knowns, initials, states, derivatives, algebraics);
+    end if;
+  end promoteReinitStates;
+
+  function collectReinits
+    input Equation eq;
+    input UnorderedSet<VariablePointer> reinits;
+  protected
+    Option<WhenEquationBody> when_body;
+    WhenEquationBody body;
+  algorithm
+    () := match eq
+      case Equation.FOR_EQUATION() algorithm
+        for body_eq in eq.body loop collectReinits(body_eq, reinits); end for;
+      then ();
+
+      case Equation.WHEN_EQUATION() algorithm
+        when_body := SOME(eq.body);
+        while isSome(when_body) loop
+          SOME(body) := when_body;
+          for stmt in body.when_stmts loop
+            () := match stmt
+              case WhenStatement.REINIT() algorithm
+                UnorderedSet.add(BVariable.getVarPointer(stmt.stateVar, sourceInfo()), reinits);
+              then ();
+              else ();
+            end match;
+          end for;
+          when_body := body.else_when;
+        end while;
+      then ();
+
+      else ();
+    end match;
+  end collectReinits;
+
+  function promoteStates
+    "Makes algebraic variables states and creates their derivatives."
+    input list<Pointer<Variable>> new_states;
+    input String reason;
+    input output VariablePointers variables;
+    input output VariablePointers unknowns;
+    input output VariablePointers knowns;
+    input output VariablePointers initials;
+    input output VariablePointers states;
+    input output VariablePointers derivatives;
+    input output VariablePointers algebraics;
+  protected
+    list<Pointer<Variable>> new_ders = {};
+    Pointer<Variable> der_var;
+  algorithm
+    if listEmpty(new_states) then
+      return;
+    end if;
+
+    for state in new_states loop
+      (_, der_var) := BVariable.makeDerVar(BVariable.getVarName(state), variables.scalarized);
+      BVariable.setVarKind(state, VariableKind.STATE(1, SOME(PointerWeak.downgrade(der_var)), false));
+      new_ders := der_var :: new_ders;
+    end for;
+
+    // update state variable arrays
+    states     := VariablePointers.addList(new_states, states);
+    unknowns   := VariablePointers.removeList(new_states, unknowns);
+    algebraics := VariablePointers.removeList(new_states, algebraics);
+
+    // update derivative variable arrays (newly created - not yet in any array)
+    variables    := VariablePointers.addList(new_ders, variables);
+    unknowns     := VariablePointers.addList(new_ders, unknowns);
+    initials     := VariablePointers.addList(new_ders, initials);
+    derivatives  := VariablePointers.addList(new_ders, derivatives);
+
+    if Flags.isSet(Flags.DUMP_STATESELECTION_INFO) then
+      print(StringUtil.headline_4("[stateselection] (" + intString(listLength(new_states)) + ") Forced states by " + reason + ":"));
+      print(List.toString(new_states, BVariable.pointerToString, List.Style.NEWLINE_TAB) + "\n\n");
+    end if;
+  end promoteStates;
 
   function stateRelation
     "Returns ($DER.y, x, (k, c)) if lhs = rhs is x = k*der(y) + c with constant or

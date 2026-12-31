@@ -1,0 +1,49 @@
+// name: testClockedJacobian
+// keywords: FMI 2.0 export, synchronous features, interval, directional derivatives
+// status: correct
+// teardown_command: rm -rf testClockedJacobian.fmu testClockedJacobian_* clocks.txt
+// cflags: --fmiSources=true --simCodeTarget=C
+//
+// The Jacobian for the directional derivatives has the equations of all
+// partitions. Each interval() must read the clock of its own partition.
+
+setCommandLineOptions("-d=-disableDirectionalDerivatives"); getErrorString();
+
+loadString("
+model testClockedJacobian
+  input Real u(start = 1);
+  output Real ya, yb, yc;
+  Clock c1 = Clock(3, 10);
+  Clock c2 = Clock(1, 10);
+  Real a = sample(u, c1);
+  Real b = sample(u, c2);
+  Real c = subSample(b, 2);
+  Real sa(start = 0) = previous(sa) + 2*a*interval(a);
+  Real sb(start = 0) = previous(sb) + 3*b*interval(b);
+  Real sc(start = 0) = previous(sc) + 5*c*interval(c);
+equation
+  ya = hold(sa);
+  yb = hold(sb);
+  yc = hold(sc);
+end testClockedJacobian;
+"); getErrorString();
+
+buildModelFMU(testClockedJacobian, version="2.0"); getErrorString();
+system("unzip -p testClockedJacobian.fmu sources/testClockedJacobian_12jac.c | grep -oE 'baseClocks.*previousInterval' > clocks.txt");
+readFile("clocks.txt");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "testClockedJacobian.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// "baseClocks[0].subClocks[0].stats.previousInterval
+// baseClocks[1].subClocks[0].stats.previousInterval
+// baseClocks[1].subClocks[1].stats.previousInterval
+// "
+// endResult

@@ -76,6 +76,11 @@ void omedit_clear_cancel();
 #endif
 }
 
+#if defined(__EMSCRIPTEN__)
+// Copies a file of the omc worker to the page MEMFS; defined in OMCProxy.cpp.
+bool omcWorkerStageFile(const char *path);
+#endif
+
 /*!
  * \class SimulationOutputTree
  * \brief A tree based structure for simulation output messages.
@@ -575,13 +580,7 @@ void SimulationOutputWidget::runWasmJitSimulation(const QString &simulationParam
     mSimulationTime = timeSimulation.captured(1).toDouble();
     updateTimes();
   }
-#if defined(__EMSCRIPTEN__)
-  // The transformational debugger ("Debug more") reads <model>_info.json from the
-  // page MEMFS. omc writes it only under -d=infoXmlOperations, and without it the
-  // messages get no link. Staged before they are written, which is when the links are made.
-  extern bool omcWorkerStageFile(const char *path);
-  mDebugInfoAvailable = omcWorkerStageFile(QString("%1/%2_info.json").arg(mSimulationOptions.getWorkingDirectory(), mSimulationOptions.getOutputFileName()).toUtf8().constData());
-#endif
+  updateDebugInfoAvailable();
   // Enable + switch to the Output tab; on the native path this is done when the
   // simulation process starts, but that code is compiled out on wasm (no QProcess),
   // so the wasm-jit path must do it here or the messages land in a disabled tab.
@@ -598,15 +597,7 @@ void SimulationOutputWidget::runWasmJitSimulation(const QString &simulationParam
     writeSimulationOutput(messages.mid(xmlStart), StringHandler::Unknown, false);
   } else if (!messages.trimmed().isEmpty()) {
     // A run that failed before the runtime took -logFormat=xml logs plain text.
-    // Write each log line as its own message: writeSimulationOutput wraps the text
-    // in a <message text="…"/> element, and XML attribute-value normalization would
-    // otherwise collapse the embedded newlines of a multi-line blob into spaces.
-    const QStringList lines = messages.split('\n');
-    for (const QString &line : lines) {
-      if (!line.trimmed().isEmpty()) {
-        writeSimulationOutput(line, ok ? StringHandler::Unknown : StringHandler::Error, true);
-      }
-    }
+    writeSimulationOutput(messages.trimmed(), ok ? StringHandler::Unknown : StringHandler::Error, true);
   } else if (!ok) {
     writeSimulationOutput(tr("Simulation of %1 failed.").arg(mSimulationOptions.getClassName()), StringHandler::Error, true);
   }
@@ -943,6 +934,7 @@ void SimulationOutputWidget::startSimulationAfterBuild()
  */
 void SimulationOutputWidget::runSimulationExecutable()
 {
+  updateDebugInfoAvailable();
   mpSimulationProcess = new QProcess;
   /* Ticket:4583
    * Use the OMEdit working directory so users can put their input files there.
@@ -1130,7 +1122,11 @@ void SimulationOutputWidget::deleteIntermediateCompilationFiles(bool force)
 void SimulationOutputWidget::writeSimulationOutput(QString output, StringHandler::SimulationMessageType type, bool textFormat)
 {
   if (textFormat) {
-    QString escaped = QString(output).toHtmlEscaped();
+    if (output.endsWith('\n')) {
+      output.chop(1);
+    }
+    // A line break in an attribute is read as a space.
+    QString escaped = output.toHtmlEscaped().replace("\n", "&#10;");
     output = QString("<message stream=\"stdout\" type=\"%1\" text=\"%2\" />")
         .arg(StringHandler::getSimulationMessageTypeString(type))
         .arg(escaped);
@@ -1217,6 +1213,22 @@ void SimulationOutputWidget::simulationProcessFinishedHelper()
   emit simulationFinished();
 }
 #endif // QT_CONFIG(process)
+
+/*!
+ * \brief SimulationOutputWidget::updateDebugInfoAvailable
+ * Checks if omc wrote <model>_info.json. Call it before the messages are written,
+ * which is when their "Debug more" links are made.
+ */
+void SimulationOutputWidget::updateDebugInfoAvailable()
+{
+  const QString fileName = QString("%1/%2_info.json").arg(mSimulationOptions.getWorkingDirectory(), mSimulationOptions.getOutputFileName());
+#if defined(__EMSCRIPTEN__)
+  // The transformational debugger reads the file from the page MEMFS.
+  mDebugInfoAvailable = omcWorkerStageFile(fileName.toUtf8().constData());
+#else
+  mDebugInfoAvailable = QFile::exists(fileName);
+#endif
+}
 
 /*!
  * \brief SimulationOutputWidget::openTransformationalDebugger

@@ -13,7 +13,6 @@ openmodelica_sim_meta.workspace = true
 metamodelica.workspace = true
 # The engine + model modules (sim_driver, sim_runtime, wasi_shim, model).
 openmodelica_util.workspace = true
-openmodelica_lapack.workspace = true
 # The browser's `omc_libm`, which a native run can ask for too.
 libm = "0.2"
 openmodelica_error.workspace = true

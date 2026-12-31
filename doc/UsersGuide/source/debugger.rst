@@ -18,11 +18,11 @@ This section gives a short description how to get started using the equation-bas
 Enable Tracing Symbolic Transformations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-This enables tracing symbolic transformations of equations. It is
-optional but strongly recommended in order to fully use the debugger.
+This enables tracing symbolic transformations of equations. The debugger
+needs it. OMEdit enables it by default.
 The compilation time overhead from having this tracing on is less than
 1%, however, in addition to that, some time is needed for the system to
-write the xml file containing the transformation tracing information.
+write the file containing the transformation tracing information.
 
 Enable -d=infoXmlOperations in Tools->Options->Simulation (see section
 :ref:`omedit-options-simulation`) OR alternatively click on the checkbox *Generate operations in
@@ -30,7 +30,7 @@ the info xml* in Tools->Options->Debugger (see section :ref:`omedit-options-debu
 performs the same thing.
 
 This adds all the transformations performed by OpenModelica on the
-equations and variables stored in the model\_info.xml file. This is
+equations and variables stored in the model\_info.json file. This is
 necessary for the debugger to be able to show the whole path from the
 source equation(s) to the position of the bug.
 
@@ -63,10 +63,9 @@ are defined by the equation, or the equation is dependent on), and
 similar for variables. The equations and variables form a bipartite
 graph that you can walk.
 
-If the -d=infoXmlOperations was used or you clicked the “generate
-operations” button, the operations performed on the equations and
-variables can be viewed. In the example package, there are not a lot of
-operations because the models are small.
+The operations performed on the equations and variables can be viewed. In
+the example package, there are not a lot of operations because the models
+are small.
 
 Try some larger models, e.g. in the MultiBody library or some other
 library, to see more operations with several transformation steps

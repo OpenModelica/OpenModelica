@@ -263,7 +263,12 @@ public
       exp := match exp
         local
           Option<BClock> clock_opt;
+          Option<ComponentRef> signal;
+          Expression arg_exp;
           ComponentRef arg;
+
+        // hold(u) is not clocked
+        case Expression.CALL() guard(Call.isNamed(exp.call, "hold")) then exp;
 
         // check if its a variable that defines a clock
         case Expression.CREF() guard(BVariable.isClockOrClocked(BVariable.getVarPointer(exp.cref, sourceInfo()))) algorithm
@@ -315,11 +320,22 @@ public
         then exp;
 
         // only look for clock dependencies on sample functions
-        case Expression.CALL(call = Call.TYPED_CALL(arguments = Expression.CREF(cref = arg) :: _)) guard(Expression.isClockOrSampleFunction(exp)) algorithm
-          if UnorderedMap.contains(arg, info.subClocks) then
-            UnorderedSet.add(UnorderedMap.getSafe(arg, info.subClocks, sourceInfo()), clock_deps);
-            Pointer.update(infer_ptr, SOME(arg));
+        case Expression.CALL() guard(Expression.isClockOrSampleFunction(exp)) algorithm
+          signal := BClock.getSignal(listHead(Call.arguments(exp.call)));
+          if isSome(signal) then
+            SOME(arg) := signal;
+            if UnorderedMap.contains(arg, info.subClocks) then
+              UnorderedSet.add(UnorderedMap.getSafe(arg, info.subClocks, sourceInfo()), clock_deps);
+              Pointer.update(infer_ptr, SOME(arg));
+            end if;
           end if;
+          () := match Call.arguments(exp.call)
+            // sample(u, c) has the clock c
+            case {_, arg_exp} guard(Type.isClock(Expression.typeOf(arg_exp))) algorithm
+              expClocked(arg_exp, info, clock_ptr, infer_ptr, failed_set, clock_deps, infer_del);
+            then ();
+            else ();
+          end match;
         then exp;
 
         // go deeper on everything else

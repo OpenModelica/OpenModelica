@@ -1,0 +1,41 @@
+// name:     FmuNlsNanInput
+// keywords: FMI 2.0 export co-simulation nonlinear system NaN message
+// status:   correct
+// teardown_command: rm -rf FmuNlsNanInput.fmu FmuNlsNanInput.fmutmp/ FmuNlsNanInput*.log
+//
+// The error message for a NaN in an iteration variable has the name of the
+// variable, or no name: the default --fmiFilter leaves the equations out.
+
+loadString("
+model FmuNlsNanInput
+  input Real u(start = 1);
+  output Real y;
+protected
+  Real a(start = 1), b(start = 1), c(start = 1);
+equation
+  a^3 + b + sin(c) = u;
+  b^3 + c + sin(a) = 2*u;
+  c^3 + a + sin(b) = 3*u;
+  y = a + b + c;
+end FmuNlsNanInput;
+"); getErrorString();
+buildModelFMU(FmuNlsNanInput, version = "2.0", fmuType = "cs"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuNlsNanInput.py FmuNlsNanInput.fmu > FmuNlsNanInput.log 2>&1"); getErrorString();
+system("grep -aq '^error: ' FmuNlsNanInput.log");
+system("grep -aq 'Iteration variable `[abc]*` is' FmuNlsNanInput.log");
+// 1: no other name
+system("grep -a 'Iteration variable `' FmuNlsNanInput.log | grep -avq 'Iteration variable `[abc]*` is'");
+
+// Result:
+// true
+// ""
+// "FmuNlsNanInput.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// 0
+// 0
+// 1
+// endResult

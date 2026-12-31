@@ -1,0 +1,58 @@
+// name:     noDerivative
+// keywords: NewBackend, derivative annotation, noDerivative
+// status:   correct
+//
+// The derivative depends on the inputs with noDerivative, also if the
+// derivatives of all other inputs are zero.
+
+loadString("
+model NoDerivative
+  function f \"r*sin(phi)\"
+    input Real phi;
+    input Real w;
+    input Real r;
+    output Real y;
+  algorithm
+    y := r*sin(phi);
+    annotation(Inline = false, derivative(noDerivative = phi, noDerivative = w) = f_der);
+  end f;
+  function f_der
+    input Real phi;
+    input Real w;
+    input Real r;
+    input Real r_der;
+    output Real y;
+  algorithm
+    y := r_der*sin(phi) + r*w*cos(phi);
+    annotation(Inline = false);
+  end f_der;
+  parameter Real r = 2;
+  Real phi(start = 0, fixed = true), w = 3;
+  Real y = f(phi, w, r);
+  Real v = der(y);
+equation
+  der(phi) = w;
+end NoDerivative;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(NoDerivative); getErrorString();
+{val(v, 0), val(v, 1)};
+{2*3*cos(0), 2*3*cos(3)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "NoDerivative_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'NoDerivative', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {6.0, -5.939954979602675}
+// {6.0, -5.939954979602673}
+// endResult

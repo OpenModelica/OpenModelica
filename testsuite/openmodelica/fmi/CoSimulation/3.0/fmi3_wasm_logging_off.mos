@@ -39,7 +39,7 @@ readFile("WasmLoggingOff_out.txt"); getErrorString();
 // ""
 // "loggingOn = false: 0
 // logStatusError only: 1
-// loggingOn = true: 1
+// loggingOn = true: 2
 // "
 // ""
 // endResult

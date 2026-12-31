@@ -1,0 +1,63 @@
+// name: RecordPartialFunction
+// keywords: record, functional input argument
+// status: correct
+// teardown_command: rm -rf RecordPartialFunction_* RecordPartialFunction RecordPartialFunction.exe RecordPartialFunction.cpp RecordPartialFunction.makefile RecordPartialFunction.libs RecordPartialFunction.log output.log
+//
+// The default value of a record member calls a function with a functional
+// input argument that has bound arguments.
+
+loadString("
+model RecordPartialFunction
+  partial function F
+    input Real u;
+    output Real y;
+  end F;
+  function g
+    extends F;
+    input Real w;
+  algorithm
+    y := u + w;
+  end g;
+  function twice
+    input F f;
+    input Real u;
+    output Real y = f(f(u));
+  end twice;
+  record R
+    Real x = 1;
+    Real y = twice(function g(w = x), 10);
+    Real z = twice(function g(w = y), 100);
+  end R;
+  function total
+    input R r;
+    output Real s = r.x + r.y + r.z;
+  end total;
+  function local_
+    input Real u;
+    output Real s;
+  protected
+    R r(x = u);
+  algorithm
+    s := total(r);
+  end local_;
+  parameter R r;
+  Real a = total(r);
+  Real b = local_(time);
+end RecordPartialFunction;
+"); getErrorString();
+simulate(RecordPartialFunction, stopTime = 2); getErrorString();
+{val(r.y, 0), val(r.z, 0), val(a, 0), val(b, 2)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordPartialFunction_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 2.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordPartialFunction', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {12.0, 124.0, 137.0, 144.0}
+// endResult

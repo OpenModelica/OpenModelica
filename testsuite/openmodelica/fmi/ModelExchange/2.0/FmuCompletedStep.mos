@@ -1,0 +1,37 @@
+// name:     FmuCompletedStep
+// keywords: FMI 2.0 export delay fmi2CompletedIntegratorStep
+// status:   correct
+// teardown_command: rm -rf FmuCompletedStep.fmu FmuCompletedStep.fmutmp/ FmuCompletedStep.log FmuCompletedStep_* FmuCompletedStep.libs
+//
+// fmi2CompletedIntegratorStep stores the values for delay(), also if the
+// importer did not ask for the derivatives at this time point.
+//
+
+loadString("
+model FmuCompletedStep
+  Real x(start = 0, fixed = true);
+  Real u, d;
+equation
+  u = sin(3*time);
+  der(x) = u - x;
+  d = delay(u, 0.25);
+  annotation(experiment(StopTime = 2));
+end FmuCompletedStep;
+"); getErrorString();
+buildModelFMU(FmuCompletedStep, version = "2.0", fmuType = "me", platforms = {"static"}); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuCompletedStep.py FmuCompletedStep.fmu FmuCompletedStep_out.txt > FmuCompletedStep.log 2>&1"); getErrorString();
+readFile("FmuCompletedStep_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// "FmuCompletedStep.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "error of delay(u, 0.25) < 1e-9: True
+// "
+// ""
+// endResult

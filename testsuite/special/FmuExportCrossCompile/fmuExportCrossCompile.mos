@@ -15,7 +15,7 @@ if not (setCommandLineOptions("--simCodeTarget=cranelift") and
   exit(1);
 end if;
 
-platforms := {"x86_64-linux", "x86_64-windows", "x86_64-darwin", "aarch64-darwin"};
+platforms := {"x86_64-linux", "x86_64-windows", "x86_64-darwin", "aarch64-darwin", "x86_64-freebsd"};
 
 fmus := {
   buildModelFMU(FmuExportCrossCompile, version="2.0", fmuType="me_cs", fileNamePrefix="FmuExportCrossCompile", platforms=platforms),

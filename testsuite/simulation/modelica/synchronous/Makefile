@@ -2,25 +2,39 @@ TEST = ../../../rtest -v
 
 TESTFILES = \
 boolSubClocks.mos \
+ClockedStateLoop.mos \
+ClockedStatements.mos \
 Bug3503.mos \
+ClockInDeclaration.mos \
 ClockedNonlinearSystem.mos \
+ConstantMatrix.mos \
 EventClock.mos \
 EventClock_cpp.mos \
 EventClockAndClassic.mos \
 EventSubClock.mos \
+InferredSampleClock.mos \
+IfEquationPrevious.mos \
 MutuallyDependentClocks.mos \
+SampleConstant.mos \
+ClockedDerWithoutSolver.mos \
+SampleAtStateEvent.mos \
 SamplingWithClocks.mos \
+ShiftedSubClocks.mos \
+SolverClockSubSample.mos \
 subSample.mos \
+SubClockExpressions.mos \
 SynchronousFeatures.ControlledMassBasic.mos \
 SynchronousFeatures.SpeedControl.mos \
 SynchronousFeatures.ControlledMass.mos \
 SynchronousFeatures.VaryingClock.mos \
+VariableInterval.mos \
 WhenClocks.mos \
 Modelica_Synchronous.Examples.Elementary.BooleanSignals.TimeBasedStep.mos \
 Modelica_Synchronous.Examples.Elementary.IntegerSignals.TimeBasedStep.mos \
 Modelica_Synchronous.Examples.SimpleControlledDrive.ClockedWithDiscreteTextbookController.mos \
 DID.mos \
 TestClockParameterEvaluation.mos \
+TickAtStateEvent.mos \
 Ticket12245.mos
 
 

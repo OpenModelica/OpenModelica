@@ -1,0 +1,75 @@
+// name: inlinedCatUnknownSize
+// keywords: NewBackend function alias inline cat
+// status: correct
+// cflags: --newBackend
+// teardown_command: rm -f CatUnknownSize*
+//
+// In the body of the inlined function setState, cat() has the unknown size Real[:].
+// The function alias after inlining must not make an auxiliary variable for it.
+
+loadString("
+package CatUnknownSize
+  record State
+    Real p;
+    Real X[2];
+  end State;
+
+  function setState
+    input Real p;
+    input Real Xi[:];
+    output State s;
+  algorithm
+    s := State(p, cat(1, Xi, {1 - sum(Xi)}));
+    annotation(Inline = true);
+  end setState;
+
+  function hX
+    input Real p;
+    input Real X[:];
+    output Real h;
+  algorithm
+    h := p*X[1] + X[2];
+    annotation(Inline = false);
+  end hX;
+
+  function hState
+    input State s;
+    output Real h;
+  algorithm
+    h := hX(s.p, s.X);
+    annotation(Inline = true);
+  end hState;
+
+  function hp
+    input Real p;
+    input Real Xi[:];
+    output Real h;
+  algorithm
+    h := hState(setState(p, Xi));
+    annotation(Inline = true);
+  end hp;
+
+  model M
+    Real Xi[1] = {0.3*time};
+    Real p = 1 + time;
+    Real h = hp(p, Xi);
+  end M;
+end CatUnknownSize;
+"); getErrorString();
+
+simulate(CatUnknownSize.M); getErrorString();
+val(h, 1.0);
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "CatUnknownSize.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'CatUnknownSize.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.2999999999999998
+// endResult

@@ -58,6 +58,8 @@ else()
     string(APPEND OM_LIBRARY_ARCH "-windows-msvc")
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     string(APPEND OM_LIBRARY_ARCH "-linux-gnu")
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+    string(APPEND OM_LIBRARY_ARCH "-freebsd")
   endif()
 endif()
 # --simCodeTarget=C+Rust: the sources under simulation/ and external_solvers/ are
@@ -238,6 +240,8 @@ elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
   set(FMU_TARGET_SYSTEM_NAME "linux")
 elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Darwin")
   set(FMU_TARGET_SYSTEM_NAME "darwin")
+elseif(${CMAKE_SYSTEM_NAME} STREQUAL "FreeBSD")
+  set(FMU_TARGET_SYSTEM_NAME "freebsd")
 else()
   message(FATAL_ERROR "Unknown target system: ${CMAKE_SYSTEM_NAME}")
 endif()
@@ -278,6 +282,9 @@ elseif(FMU_TARGET_ARCH STREQUAL "arm" AND FMU_TARGET_SYSTEM_NAME STREQUAL "linux
 elseif(CMAKE_CROSSCOMPILING AND FMU_TARGET_ARCH STREQUAL "aarch64" AND NOT FMU_TARGET_SYSTEM_NAME STREQUAL "win")
   # As omc names it, so that it does not replace the x86_64 binary.
   set(FMU_TARGET_PLATFORM "aarch64-${FMU_TARGET_SYSTEM_NAME}")
+elseif(FMU_TARGET_SYSTEM_NAME STREQUAL "freebsd")
+  # FMI 2.0 has no name for it.
+  set(FMU_TARGET_PLATFORM "${FMU_TARGET_ARCH}-freebsd")
 elseif(${CMAKE_SIZEOF_VOID_P} EQUAL 8)
   set(FMU_TARGET_PLATFORM "${FMU_TARGET_SYSTEM_NAME}64")
 else()
@@ -369,13 +376,21 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.13")
   # simulation runtime an FMU carries: the archive holds Model Exchange and
   # Co-Simulation both, and an ME FMU, naming no `fmi3DoStep`, drops the
   # Co-Simulation driver and with it every integrator. One archive serves both.
+  #
+  # A shared library of the model calls the ModelicaUtilities functions of the FMU:
+  # they are exported, and -u takes them from the archive of the runtime. The importer
+  # can have functions with the same names, so -Bsymbolic binds the calls of the FMU.
+  set(OM_FMU_EXPORTS "fmi2*" "fmi3*" "Modelica*Message" "Modelica*Warning" "Modelica*Error"
+                     "ModelicaAllocateString*" "ModelicaDuplicateString*")
   if(BUILD_SHARED_LIBS AND UNIX AND NOT APPLE
      AND (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID STREQUAL "Clang"))
     set(OM_FMU_VERSION_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/fmu-exports.map")
-    file(WRITE "${OM_FMU_VERSION_SCRIPT}" "{ global: fmi2*; fmi3*; local: *; };\n")
+    file(WRITE "${OM_FMU_VERSION_SCRIPT}" "{ global: ${OM_FMU_EXPORTS}; local: *; };\n")
     target_link_options(${FMU_NAME_HASH} PRIVATE
                         "LINKER:SHELL:--version-script=\"${OM_FMU_VERSION_SCRIPT}\""
-                        "LINKER:SHELL:--gc-sections")
+                        "LINKER:SHELL:--gc-sections"
+                        "LINKER:-Bsymbolic"
+                        "LINKER:-u,ModelicaError")
     # A prebuilt Rust runtime carries its own DWARF, which a C FMU has none of and
     # no importer reads: 4.5 MB of a 10 MB FMU. `--fmuDebug` (CMAKE_BUILD_TYPE
     # Debug) keeps it. `-s` rather than `--strip-debug`: the static symbol table is
@@ -388,10 +403,13 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.13")
                           C_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
   elseif(APPLE AND BUILD_SHARED_LIBS)
     set(OM_FMU_EXPORT_LIST "${CMAKE_CURRENT_BINARY_DIR}/fmu-exports.txt")
-    file(WRITE "${OM_FMU_EXPORT_LIST}" "_fmi2*\n_fmi3*\n")
+    list(TRANSFORM OM_FMU_EXPORTS PREPEND "_")
+    string(REPLACE ";" "\n" OM_FMU_EXPORTS "${OM_FMU_EXPORTS}\n")
+    file(WRITE "${OM_FMU_EXPORT_LIST}" "${OM_FMU_EXPORTS}")
     target_link_options(${FMU_NAME_HASH} PRIVATE
                         "LINKER:-exported_symbols_list,${OM_FMU_EXPORT_LIST}"
-                        "LINKER:-dead_strip")
+                        "LINKER:-dead_strip"
+                        "LINKER:-u,_ModelicaError")
     if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
       target_link_options(${FMU_NAME_HASH} PRIVATE "LINKER:-S")
     endif()
@@ -529,14 +547,14 @@ if(OMC_RUST_SIMULATION_RUNTIME)
       target_link_libraries(${FMU_NAME_HASH} PRIVATE Threads::Threads)
     endif()
   elseif(WIN32)
-    target_link_libraries(${FMU_NAME_HASH} PRIVATE ws2_32 userenv bcrypt ntdll advapi32)
+    target_link_libraries(${FMU_NAME_HASH} PRIVATE ws2_32 userenv bcrypt ntdll advapi32 synchronization)
   endif()
 endif()
 
 # Directory names Modelica libraries use for platform specific binaries, both the
 # "{os}{bitness}" (win64) and the "{architecture}-{os}" (x86_64-windows) flavour.
 set(OM_LIBRARY_PLATFORM_DIR_REGEX
-    "^((win|linux|darwin)(32|64)|(x86_64|amd64|i386|i686|aarch64|arm)-(windows|linux|darwin))$")
+    "^((win|linux|darwin)(32|64)|(x86_64|amd64|i386|i686|aarch64|arm)-(windows|linux|darwin|freebsd))$")
 
 # The external library directories below were resolved for the platform the FMU
 # sources were generated on. When cross compiling we have to look into the
@@ -554,6 +572,7 @@ macro(om_add_target_library_directories _om_var)
   # platform specific, plus the parent of every platform specific one.
   set(_om_roots "")
   set(_om_keep "")
+  set(_om_compiler_dirs "")
   foreach(_om_dir IN LISTS ${_om_var})
     string(REGEX REPLACE "/+$" "" _om_dir "${_om_dir}")
     if(_om_dir STREQUAL "")
@@ -569,6 +588,12 @@ macro(om_add_target_library_directories _om_var)
       endif()
     else()
       list(APPEND _om_roots "${_om_dir}")
+      # win64/vs2022 has the import libraries for the compiler, win64 can have only DLLs.
+      get_filename_component(_om_parent "${_om_dir}" DIRECTORY)
+      get_filename_component(_om_parent "${_om_parent}" NAME)
+      if("${_om_parent}" IN_LIST _om_target_subdirs)
+        list(APPEND _om_compiler_dirs "${_om_dir}")
+      endif()
     endif()
     list(APPEND _om_keep "${_om_dir}")
   endforeach()
@@ -588,7 +613,7 @@ macro(om_add_target_library_directories _om_var)
   endif()
 
   # Target specific directories take precedence over the generic ones.
-  set(${_om_var} ${_om_target_dirs} ${_om_keep})
+  set(${_om_var} ${_om_compiler_dirs} ${_om_target_dirs} ${_om_keep})
   list(REMOVE_DUPLICATES ${_om_var})
 endmacro()
 
@@ -710,6 +735,11 @@ if(OM_INSTALL_LINKED_DEPENDENCIES)
   # Only shared libraries, static ones are already part of the FMU binary.
   set(OM_LINKED_SHARED_DEPENDENCIES "")
   foreach(_om_dep IN LISTS RUNTIME_DEPENDS)
+    # The DLL of an import library
+    string(REGEX REPLACE "\\.lib$" ".dll" _om_dll "${_om_dep}")
+    if(EXISTS "${_om_dll}")
+      set(_om_dep "${_om_dll}")
+    endif()
     get_filename_component(_om_dep_name "${_om_dep}" NAME)
     if(_om_dep_name MATCHES "\\.(dll|dylib|so)$" OR _om_dep_name MATCHES "\\.so\\.")
       # The FMU binary references the library by its SONAME (libFoo.so.1.2.3), not by

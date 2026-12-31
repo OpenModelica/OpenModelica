@@ -118,16 +118,37 @@ String buildDepsImage(String name) {
   return "docker.openmodelica.org/build-deps:${name}-2.0.1"
 }
 
+// The tags move, so each stage pulls. The registry does not always answer; the
+// image that the node has is good enough then.
+void pullImage(String image) {
+  sh label: "docker pull ${image}", script: """
+    for wait in 10 30 60 120; do
+      docker pull -q ${image} && exit 0
+      sleep \$wait
+    done
+    docker image inspect -f 'Using the image of the node: {{.Id}} {{.Created}}' ${image}
+  """
+}
+
+// insideImage() mounts the workspace here too. The path of the workspace depends
+// on the node and on the executor; what is built at this one has the same paths
+// everywhere, so all builds can share it in sccache.
+String containerWorkspace() { return '/ws/OpenModelica' }
+
+// Not an `agent { docker }`: its pull does not retry.
+void insideImage(String image, String args, Closure body) {
+  pullImage(image)
+  docker.image(image).inside("-v ${env.WORKSPACE}:${containerWorkspace()} ${args}") {
+    body()
+  }
+}
+
 // Not an `agent { docker { args } }`: those args are evaluated before a node is
 // allocated, so the limit could not depend on the node's RAM or CPU count.
 void insideTestImage(String image, String extraArgs, Closure body) {
-  def img = docker.image(image)
-  img.pull()
   // OpenBLAS picks its kernel from the CPU of the node; a singular matrix
   // gives other results with AVX512 (dynamicTearing3, TSP_FourFlows7).
-  img.inside("${memoryLimitArgs()} -e OPENBLAS_CORETYPE=Haswell ${extraArgs}") {
-    body()
-  }
+  insideImage(image, "${memoryLimitArgs()} -e OPENBLAS_CORETYPE=Haswell ${extraArgs}", body)
 }
 
 void partest(partition=1,partitionmodulo=1,cache=true,extraArgs='') {
@@ -352,16 +373,15 @@ def sccacheEnv() {
 def withSccache(List extraEnv = [], Closure body) {
   withCredentials([string(credentialsId: 'sccache-ci-secret-key',
                           variable: 'AWS_SECRET_ACCESS_KEY')]) {
-    // Normalise the per-job workspace prefix out of the cache keys. SCCACHE_BASEDIRS
-    // (sccache's CCACHE_BASEDIR) strips it from the C/C++ preprocessor output before
-    // hashing, but not from the command line, so a compile that spells the workspace
-    // out in its arguments (CMake emits absolute -I and source paths) still only hits
-    // at the identical path. It must be absolute and must be in the environment of
+    // Normalise the per-job workspace prefix out of the cache keys, so that the builds
+    // in the workspace and in containerWorkspace() share the cache. SCCACHE_BASEDIRS
+    // (sccache's CCACHE_BASEDIR) strips it from the C/C++ preprocessor output and the
+    // command line before hashing. It must be absolute and must be in the environment of
     // *every* sccache call, since a client auto-restarts a timed-out server and the
     // restarted server inherits the env. env.WORKSPACE is unreliable in the docker
     // agent (see makeLibsAndCache), so read it from pwd.
     def basedir = sh(script: 'pwd', returnStdout: true).trim()
-    withEnv(extraEnv + sccacheEnv() + ["SCCACHE_BASEDIRS=${basedir}"]) {
+    withEnv(extraEnv + sccacheEnv() + ["SCCACHE_BASEDIRS=${basedir}:${containerWorkspace()}"]) {
       // Preflight: fail fast if the S3 cache backend is not usable. sccache
       // otherwise silently degrades to read-only / no-cache on a backend error
       // (wrong bucket, endpoint, credential, or an unwritable proxy), hiding a
@@ -409,6 +429,12 @@ String xwinKitArgs() {
   return '-v /var/lib/jenkins/build-deps/xwin/14.44.17.14-10.0.26100/xwin:/opt/cargo-xwin/xwin:ro '
 }
 
+// The headers and libraries of FreeBSD, another kit of dep-kits.sh, where
+// freebsd-toolchain.cmake looks for them.
+String freebsdSysrootArgs() {
+  return '-v /var/lib/jenkins/build-deps/freebsd-sysroot/15.1/x86_64:/opt/freebsd-sysroot:ro '
+}
+
 // The wasm blobs of the openmodelica_wasm_jit build script (runtimes, FMI
 // adapters, FMU loaders), kept in the sccache bucket between builds. The
 // nightly builds them from scratch.
@@ -423,8 +449,9 @@ List wasmBlobCache() {
 // image ships a current mold. OM_OPENBLAS_ROOT: the single-threaded OpenBLAS
 // of the nightly, which the image has. OM_LLVM_KIT: the LLVM of the nightly.
 void configureRustOMC(List extraFlags = []) {
+  String ws = containerWorkspace()
   sh """
-    cmake -S . -B build_cmake \
+    cmake -S ${ws} -B ${ws}/build_cmake \
       -DCMAKE_BUILD_TYPE=Release \
       -DRUST_OMC_CI=ON \
       -DOM_ENABLE_GUI_CLIENTS=OFF \
@@ -433,7 +460,7 @@ void configureRustOMC(List extraFlags = []) {
       -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
       -DCMAKE_C_COMPILER=clang \
       -DCMAKE_CXX_COMPILER=clang++ \
-      -DCMAKE_INSTALL_PREFIX=build \
+      -DCMAKE_INSTALL_PREFIX=${ws}/build \
       -DRUST_OMC_THREADS=4 \
       -DRUST_OMC_WORK_DIR=${rustWorkDir()} \
       -DOM_DOWNLOADS_DIR=/cache/thirdparty \
@@ -456,10 +483,10 @@ void buildRustOMC() {
     // install builds the whole tree (incl. rust_omc + the cdylib) and installs in
     // one pass. Don't also pass rust_omc as a goal: recursive sub-makes would re-run
     // the always-run cdylib custom target a second time (a redundant cargo pass).
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
+    sh "cmake --build ${containerWorkspace()}/build_cmake --parallel ${numPhysicalCPU()} --target install"
     sh "build/bin/omc --version"
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target rust_wasm_artifacts"
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target testsuite-depends"
+    sh "cmake --build ${containerWorkspace()}/build_cmake --parallel ${numPhysicalCPU()} --target rust_wasm_artifacts"
+    sh "cmake --build ${containerWorkspace()}/build_cmake --parallel ${numPhysicalCPU()} --target testsuite-depends"
   }
   // libOMCDLL in the install tree, with the MSL of the test libraries.
   sh label: 'libOMCDLL', script: 'HOME="$PWD/libraries" ctest --test-dir build_cmake -R omcCAPI --output-on-failure'
@@ -513,28 +540,17 @@ void buildRustOMCForTests(List extraFlags = []) {
   standardSetup()
   configureRustOMC(extraFlags)
   withSccache(cheapReleaseProfile() + wasmBlobCache()) {
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
+    sh "cmake --build ${containerWorkspace()}/build_cmake --parallel ${numPhysicalCPU()} --target install"
   }
   sh "build/bin/omc --version"
 }
 
 // The Rust omc with the C/C++ simulation runtimes instrumented for coverage,
-// for ctestStashed(). The *.gcno files and the path they were compiled at go
-// to coverageReportStage(). See section 9 of README.cmake.md.
+// for ctestStashed(). The *.gcno files go to coverageReportStage(). See section
+// 9 of README.cmake.md.
 void buildRustCoverageOMC() {
   buildRustOMCForTests(['-DOM_ENABLE_COVERAGE=ON'])
   stash name: 'omc-rust-coverage', includes: 'build/**'
-
-  // Coverage counters (*.gcda), written by the instrumented libraries as the
-  // testsuite runs, land next to the *.gcno files below, at whatever absolute
-  // path this build happened to compile at (baked in by the compiler). The
-  // testsuite shards run on other agents/workspaces that don't have that path,
-  // so they redirect their counters elsewhere with GCOV_PREFIX (see
-  // ctestStashed) instead of writing there directly; this string is what lets
-  // coverageReportStage() find them again afterwards to merge in the *.gcno
-  // tree.
-  writeFile file: 'coverage-build-root.txt', text: env.WORKSPACE
-  stash name: 'omc-rust-coverage-root', includes: 'coverage-build-root.txt'
   stash name: 'omc-rust-gcno', includes: 'build_cmake/OMCompiler/SimulationRuntime/**/*.gcno'
 }
 
@@ -544,7 +560,8 @@ void buildRustCoverageOMC() {
 // naming one it cannot build fails the build rather than quietly shipping an omc
 // that offers fewer platforms:
 //   rustup target add aarch64-unknown-linux-gnu x86_64-pc-windows-msvc \
-//                     aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin
+//                     aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin \
+//                     x86_64-unknown-freebsd
 //   cargo install cargo-xwin cargo-zigbuild && pip install ziglang
 //   ln -s "$(command -v llvm-lib-21)" /usr/local/bin/llvm-lib   # cc-rs looks for this name
 //   a macOS SDK at fmuMacosSdk()                                # the darwin triples
@@ -554,7 +571,8 @@ void buildRustCoverageOMC() {
 // which has no x86-32 backend, so no `.cwasm` can be produced for them.
 String fmuNativeTargets() {
   return 'aarch64-unknown-linux-gnu,x86_64-pc-windows-msvc,' +
-         'aarch64-pc-windows-msvc,x86_64-apple-darwin,aarch64-apple-darwin'
+         'aarch64-pc-windows-msvc,x86_64-apple-darwin,aarch64-apple-darwin,' +
+         'x86_64-unknown-freebsd'
 }
 
 // Where the stages that build loaders bind-mount the agent's macOS SDK (grep the
@@ -826,7 +844,9 @@ Map nightlyTarget(String name) {
     'linux64': [
       triple: '',
       toolchain: '',
-      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-linux-gnu', llvmKit],
+      // The expat and minizip of the build host have other paths on other distributions.
+      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-linux-gnu',
+                  '-DOM_USE_SYSTEM_EXPAT=OFF', '-DOM_USE_SYSTEM_MINIZIP=OFF', llvmKit],
       qt: ["-DCMAKE_PREFIX_PATH=${qtLinuxPrefix()}",
            '-DOM_OMEDIT_ANIMATION_QUICK3D=ON'],
       sccache: true,
@@ -852,6 +872,15 @@ Map nightlyTarget(String name) {
       arch: 'aarch64',
       multiarch: 'aarch64-linux-gnu',
       floor: [GLIBC: '2.35', GLIBCXX: '3.4.30', CXXABI: '1.3.13'],
+    ],
+    // CLI-only. Runs on the FreeBSD release of freebsdSysrootArgs() and newer.
+    'freebsd-x86_64': [
+      triple: 'x86_64-unknown-freebsd',
+      toolchain: "${rs}/freebsd-toolchain.cmake",
+      configure: noFortran + ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-freebsd', '-DOM_ENABLE_OMSIMULATOR=OFF'],
+      qt: [],
+      sccache: true,
+      cdylib: 'libOpenModelicaCompiler.so',
     ],
   ]
   Map t = all[name]
@@ -972,32 +1001,40 @@ void nightlyCheckArtifacts(Map t) {
       *aarch64-unknown-linux-gnu)
         test "\$magic" = 7f454c46
         test "\$(od -An -tx1 -j18 -N2 "\$bin" | tr -d ' \\n')" = b700 ;;
+      # EI_OSABI
+      *freebsd)
+        test "\$magic" = 7f454c46
+        test "\$(od -An -tx1 -j7 -N1 "\$bin" | tr -d ' \\n')" = 09 ;;
     esac
   """
   if (t.multiarch) {
-    nightlyCheckFloor(nightlyInstallDir(t.name), t.floor)
+    nightlyCheckFloor(t, t.floor)
   }
 }
 
-// Every versioned glibc and libstdc++ reference in a tree, against a floor of
-// nightlyTarget. A stage that silently moved to a newer image would otherwise
+// Every versioned glibc and libstdc++ reference in the tree of t, against a floor
+// of nightlyTarget. A stage that silently moved to a newer image would otherwise
 // ship a distribution that dies with "version `GLIBC_2.39' not found" on the
 // machines it is built for.
 // Only over real ELF: bin/OMSimulator is a Python wrapper and the wasi sysroot's
 // .so are linker scripts, and a reader exiting non-zero on one of those takes
 // the pipeline down under `pipefail`. readelf also reads a foreign architecture.
-void nightlyCheckFloor(String tree, Map floor) {
+// The FMU libraries of the other targets (addNightlyFmuLibs) have their own floor.
+void nightlyCheckFloor(Map t, Map floor) {
+  String tree = nightlyInstallDir(t.name)
+  String machine = [x86_64: '3e00', aarch64: 'b700'][t.arch]
   String checks = floor.collect { k, v -> "check ${k} ${v}" }.join('\n')
   sh """#!/bin/bash
     set -euo pipefail
     elfs=()
     while read -r f; do
-      if [ "\$(od -An -tx1 -N4 "\$f" | tr -d ' \\n')" = 7f454c46 ]; then
+      head=\$(od -An -tx1 -N20 "\$f" | tr -d ' \\n')
+      if [ "\${head:0:8}\${head:36:4}" = 7f454c46${machine} ]; then
         elfs+=("\$f")
       fi
     done < <(find ${tree}/bin ${tree}/lib -type f \\( -name '*.so' -o -name '*.so.*' -o -perm -u+x \\))
     if [ \${#elfs[@]} = 0 ]; then
-      echo "ERROR: no ELF files under ${tree}" >&2
+      echo "ERROR: no ${t.arch} ELF files under ${tree}" >&2
       exit 1
     fi
     versions=\$(readelf -V "\${elfs[@]}" | grep -o -E '(GLIBC|GLIBCXX|CXXABI)_[0-9][0-9.]*' | sort -u)
@@ -1090,7 +1127,7 @@ void addNightlyFmuLibs(String tree) {
 
 List unstashNightlyFmuLibs() {
   List dirs = []
-  for (name in ['win64', 'mac-x86_64', 'mac-aarch64', 'linux64', 'linux-aarch64']) {
+  for (name in ['win64', 'mac-x86_64', 'mac-aarch64', 'linux64', 'linux-aarch64', 'freebsd-x86_64']) {
     try {
       unstash "nightly-fmu-libs-${name}"
       dirs << "nightly-fmu-libs/${name}"
@@ -1343,7 +1380,7 @@ void zipRustNightlyWindows(String name, String prefix) {
 
 // openmodelicaup (https://github.com/OpenModelica/openmodelicaup) keeps an
 // install in sync with the zips of the nightly, and writes their manifests.
-String openmodelicaupVersion() { return '0.3.0' }
+String openmodelicaupVersion() { return '0.5.0' }
 
 String openmodelicaup() {
   String exe = ".openmodelicaup/${openmodelicaupVersion()}/openmodelicaup"
@@ -1359,6 +1396,11 @@ String openmodelicaup() {
 
 String nightlyDescribe() {
   return env.OM_DESCRIBE ?: sh(script: 'git describe --match "v*.*" --always', returnStdout: true).trim()
+}
+
+// X.Y of the version in development: 2.0 for v2.0.0-dev-576-gdc3e0d5478.
+String nightlyMajorMinor() {
+  return nightlyDescribe().replaceFirst(/^v([0-9]+\.[0-9]+)\..*/, '$1')
 }
 
 // The files of a zip of the nightly, e.g. of prefix OpenModelica-CLI and
@@ -1535,7 +1577,18 @@ void deployRustNightlyLinux(Map t, String qtPrefix, Map floor) {
   // agent and nowhere on a user's machine, and several of the libraries omc
   // links are not standard on a target either.
   sh "TRIPLE=${t.multiarch} .CI/scripts/linux-deploy.sh ${tree} ${qtPrefix}"
-  nightlyCheckFloor(tree, floor)
+  nightlyCheckFloor(t, floor)
+}
+
+// Stage 5, FreeBSD: the CLI distribution as a zip. The tree needs only the
+// libraries of the base system.
+void packageRustNightlyFreeBSD(String name) {
+  standardSetup()
+  unstash "nightly-omc-${name}"
+  String tree = nightlyInstallDir(name)
+  applyNightlySignatures([tree], 'shared')
+  addNightlyFmuLibs(tree)
+  stashRustNightlyZip(name, nightlyZipsDir('freebsd'), zipRustNightly(tree, 'OpenModelica-CLI', 'x86_64-freebsd'))
 }
 
 // Stage 6: the CLI zip and the .deb packages on a bare distribution newer
@@ -1585,8 +1638,10 @@ List unstashNightlyLinuxPackages(String name, boolean gui) {
 // tree (.CI/scripts/mac-universal.sh). That tree ships as the CLI zip; with
 // the GUI stages unstashed on top it is lipo'd again, folded into an .app per
 // GUI client and shipped as a .dmg (the unix tree inside the bundle only runs
-// from there). The zip for openmodelicaup has OMEdit.app only: the other
-// clients are hard links of it, which a zip cannot store.
+// from there). A zip cannot store the hard links between the bundles, so in the
+// one for openmodelicaup they are symbolic links, which .hardlinks lists
+// (.CI/scripts/mac-app-links.py). It has no OMPlot.app: OMPlot does not start
+// without a file, and openmodelicaup makes a launcher for the one in OMEdit.app.
 void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   standardSetup()
   for (s in omcStashes) {
@@ -1613,8 +1668,8 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   String dmg = "OpenModelica-${nightlyTag()}-macos-universal.dmg"
   sh ".CI/scripts/mac-dmg.sh install/mac-apps ${dmg} OpenModelica"
   uploadRustNightlyInstallers('mac/binaries', [dmg])
-  sh "rm -rf install/mac-app && mkdir install/mac-app && mv install/mac-apps/OMEdit.app install/mac-app/"
-  stashRustNightlyZip('mac-universal-gui', 'mac/binaries', zipRustNightly('install/mac-app', 'OpenModelica', 'macos-universal'))
+  sh "rm -rf install/mac-apps/OMPlot.app && .CI/scripts/mac-app-links.py install/mac-apps"
+  stashRustNightlyZip('mac-universal-gui', 'mac/binaries', zipRustNightly('install/mac-apps', 'OpenModelica', 'macos-universal'))
 }
 
 void macUniversalTree(String out) {
@@ -1663,7 +1718,7 @@ void buildRustNightlyUsersGuide() {
   // maintenance branches publish theirs from the main pipeline.
   if (env.BRANCH_NAME == 'master') {
     sh "cp build_usersguide/build/epub/OpenModelicaUsersGuide.epub OpenModelicaUsersGuide-${nightlyTag()}.epub"
-    publishUsersGuide(nightlyTag())
+    publishUsersGuide(nightlyTag(), nightlyMajorMinor())
   } else if (isPR()) {
     uploadRustNightly(html)
     uploadRustNightly(pdf)
@@ -1807,13 +1862,13 @@ void partestRust(String simCodeTarget, partition, partitionmodulo) {
   // wasm: off everywhere else - these tests select the wasm-jit/wasm target
   // themselves, which only this build has.
   // hdf5: the CMake build this stage uses links the system HDF5, so MAT v7.3
-  // works. gbode: disabled in the Rust simulation runtime.
-  String suites = '-cpp,+wasm,+hdf5,-gbode'
+  // works.
+  String suites = '-cpp,+wasm,+hdf5'
   // cSources/fmuCSources inspect generated C, which a wasm target does not write.
   // nativeSharedLib links a native shared library, which a wasm target cannot load.
-  // realTime passes -rt, which only a simulation executable accepts.
+  // parmodauto needs threads, which a wasm module does not have.
   if (isWasmTarget) {
-    suites += ',-cSources,-fmuCSources,-nativeSharedLib,-realTime'
+    suites += ',-cSources,-fmuCSources,-nativeSharedLib,-parmodauto'
   }
   // wasmtime reserves ~4 GiB of address space per wasm memory, and shrinking that
   // reservation to fit an RLIMIT_AS costs the bounds-check-free fast path.
@@ -1892,6 +1947,8 @@ void ctestRust() {
     // junit only reads inside the workspace.
     sh "cp ${work}/target/nextest/ci/junit.xml nextest-junit.xml || true"
     junit testResults: 'nextest-junit.xml', allowEmptyResults: true
+    // `docker stop` writes all files to the disk first, and Jenkins gives it 180 s.
+    sh "rm -rf ${tree}"
   }
 }
 
@@ -2201,11 +2258,9 @@ void ctestStashed(stashName, partition, partitionmodulo, String simCodeTarget, S
   }
   junit 'build-testsuite-ctest/ctest-result.xml'
 
-  // GCOV_PREFIX is prepended verbatim to the original build's absolute
-  // compile path, so the counters land at gcda-out/<coverage-build-root>/...
-  // (coverageReportStage() re-derives that same coverage-build-root string
-  // from the stash buildRustCoverageOMC() left, to find them again). Stash only
-  // the counters themselves (not the rest of gcda-out) to keep it small.
+  // GCOV_PREFIX is prepended verbatim to the absolute path of the build, so the
+  // counters land at gcda-out/<containerWorkspace()>/... Stash only the counters
+  // themselves (not the rest of gcda-out) to keep it small.
   sh "find gcda-out -name '*.gcda' | wc -l"
   stash name: "gcda-${partition}", includes: 'gcda-out/**/*.gcda', allowEmpty: true
 }
@@ -2220,17 +2275,8 @@ void ctestStashed(stashName, partition, partitionmodulo, String simCodeTarget, S
 // (matching -DOM_ENABLE_COVERAGE=ON) is enough to get that target back
 // without a configured build tree having to be stashed/unstashed. See
 // section 9 of README.cmake.md.
-//
-// Known gap: the *.gcno files embed the build's absolute source paths. Every
-// agent checks out to ws/OpenModelica, but that is relative to each node's own
-// root, so when this stage runs on a different node than the build the paths
-// may not match and gcovr's HTML report may fail to annotate some source files
-// with their text. The line/function/branch numbers - and the Cobertura XML -
-// are unaffected; they come from the *.gcno structure and the counters alone.
 void coverageReportStage(int shardCount) {
   standardSetup()
-  unstash 'omc-rust-coverage-root'
-  def coverageBuildRoot = readFile('coverage-build-root.txt').trim()
   unstash 'omc-rust-gcno'
 
   def shardDirs = []
@@ -2238,31 +2284,18 @@ void coverageReportStage(int shardCount) {
     dir("shard-${i}") {
       unstash "gcda-${i}"
     }
-    shardDirs << "${coverageBuildRoot}/shard-${i}/gcda-out${coverageBuildRoot}/build_cmake"
+    shardDirs << "${containerWorkspace()}/shard-${i}/gcda-out${containerWorkspace()}/build_cmake"
   }
-
-  // The compiler bakes the absolute path of the build into the *.gcno files,
-  // and that is the only path under which the data is recognised afterwards:
-  // gcov looks for the sources there and gcovr's --filter (absolute, built
-  // from CMAKE_SOURCE_DIR) has to match it. 'ws/OpenModelica' resolves
-  // against each agent's own root, so landing on another agent than the build
-  // did - the normal case - leaves gcovr filtering everything out and
-  // reporting 0%. Bind-mount the workspace a second time at the path the
-  // build used and work through that; it is the same directory, so what is
-  // written there is in the workspace as usual, for archiveArtifacts and
-  // recordCoverage below.
-  def extraMounts = coverageBuildRoot == env.WORKSPACE ? ''
-                                                       : "-v ${env.WORKSPACE}:${coverageBuildRoot}"
 
   // llvm-cov has to be the one of the clang the data was produced with, which
   // is this image's; the testsuite caches are of no use here because this
   // stage runs no tests.
-  insideTestImage(buildDepsImage('ubuntu-26.04-rust'), extraMounts) {
+  insideTestImage(buildDepsImage('ubuntu-26.04-rust'), '') {
+    // The compiler bakes the absolute path of the build into the *.gcno files:
+    // gcov looks for the sources there and gcovr's --filter (absolute, built
+    // from CMAKE_SOURCE_DIR) has to match it.
     sh """#!/bin/bash -xe
-    # Fails the stage right here if the mount above did not take effect,
-    # rather than further down with an empty report.
-    test -e "${coverageBuildRoot}/OMCompiler/Compiler/CMakeLists.txt"
-    cd "${coverageBuildRoot}"
+    cd "${containerWorkspace()}"
     for d in ${shardDirs.join(' ')}; do
       mkdir -p "\$d"
       (cd build_cmake && find . -name '*.gcno' -print0 | tar --null -T - -cf -) | tar -C "\$d" -xf -
@@ -2273,7 +2306,7 @@ void coverageReportStage(int shardCount) {
     // target, and the flags otherwise just have to be enough to reach it
     // with the compiler buildRustCoverageOMC() instrumented with.
     sh """#!/bin/bash -xe
-    cd "${coverageBuildRoot}"
+    cd "${containerWorkspace()}"
     cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_USE_CCACHE=OFF \\
           -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \\
           -DOM_OMC_ENABLE_COMPILER=OFF -DOM_ENABLE_GUI_CLIENTS=OFF -DOM_ENABLE_OMSIMULATOR=OFF \\
@@ -2348,8 +2381,8 @@ void crossBuildFMU() {
   unstash 'omc-rust'
   withSccache {
     // One after the other: SuiteSparse writes SuiteSparse_config.h into the source tree.
-    for (name in ['win64', 'mac-x86_64', 'mac-aarch64']) {
-      addFmuLibs(nightlyTarget(name), 'build')
+    for (name in ['win64', 'mac-x86_64', 'mac-aarch64', 'freebsd-x86_64']) {
+      sh ".CI/scripts/fmu-libs.py add build ${buildFmuLibs(nightlyTarget(name))}"
     }
   }
   installTestLibraries()
@@ -2359,9 +2392,9 @@ void crossBuildFMU() {
   archiveArtifacts "testsuite/special/FmuExportCrossCompile/*.fmu"
 }
 
-// Cross-compiles only what an FMU links on one target, and adds it to the
-// installation in tree.
-void addFmuLibs(Map t, String tree) {
+// Cross-compiles only what an FMU links on one target. Returns the directory
+// with it, for .CI/scripts/fmu-libs.py add.
+String buildFmuLibs(Map t) {
   String b = "build_cmake_${t.name}"
   List flags = nightlyCommonFlags(t) +
                ['-DOM_OMC_ENABLE_COMPILER=OFF', '-DOM_ENABLE_GUI_CLIENTS=OFF',
@@ -2369,10 +2402,8 @@ void addFmuLibs(Map t, String tree) {
                 '-DOM_OMC_ENABLE_PARMODELICA=OFF', '-DOM_LLVM_KIT=OFF']
   sh "cmake -S . -B ${b} ${flags.join(' ')}"
   sh "cmake --build ${b} --parallel ${numPhysicalCPU()} --target fmu_libs"
-  sh """
-    .CI/scripts/fmu-libs.py collect ${b}/fmu-libs ${b}/collected ${t.triple}
-    .CI/scripts/fmu-libs.py add ${tree} ${b}/collected
-  """
+  sh ".CI/scripts/fmu-libs.py collect ${b}/fmu-libs ${b}/collected ${t.triple}"
+  return "${b}/collected"
 }
 
 void buildUsersGuide() {
@@ -2469,10 +2500,15 @@ void uploadDoc() {
 }
 
 // OpenModelicaUsersGuide-<name>.{html.tar.xz,pdf,epub} in the workspace, and the
-// HTML unpacked into <name>/.
-void publishUsersGuide(String name) {
+// HTML unpacked into <name>/. The guide that OMEdit X.Y opens is a link to latest
+// until maintenance/vX.Y publishes it.
+void publishUsersGuide(String name, String link = '') {
+  String root = '/var/www/openmodelica.org-documentation/OpenModelicaUsersGuide'
   sh "rm -rf ${name} OpenModelicaUsersGuide && tar xJf OpenModelicaUsersGuide-${name}.html.tar.xz && mv OpenModelicaUsersGuide ${name}"
-  sshPublisher(publishers: [sshPublisherDesc(configName: 'OpenModelicaUsersGuide', transfers: [sshTransfer(sourceFiles: "OpenModelicaUsersGuide-${name}*,${name}/**")])])
+  sshPublisher(publishers: [sshPublisherDesc(configName: 'OpenModelicaUsersGuide', transfers: [
+    sshTransfer(execCommand: "test ! -L ${root}/${name} || rm ${root}/${name}"),
+    sshTransfer(sourceFiles: "OpenModelicaUsersGuide-${name}*,${name}/**",
+                execCommand: link ? "test -e ${root}/${link} || ln -s ${name} ${root}/${link}" : '')])])
 }
 
 return this

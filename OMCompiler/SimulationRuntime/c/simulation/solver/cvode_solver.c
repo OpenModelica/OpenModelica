@@ -44,10 +44,12 @@
 #include "omc_math.h"
 
 #include "../../util/omc_error.h"
+#include "../../util/omc_numbers.h"
 #include "../../gc/omc_gc.h"
 
 #include "dassl.h"
 #include "epsilon.h"
+#include "events.h"
 #include "../jacobian_util.h"
 #include "sundials_util.h"
 
@@ -92,6 +94,7 @@ void cvodeGetConfig(CVODE_CONFIG *config, threadData_t *threadData);
  */
 int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, void *userData)
 {
+  const modelica_boolean solverTimer = stopSolverTimer();
   /* Variables */
   CVODE_SOLVER *cvodeData;
   DATA *data;
@@ -136,22 +139,14 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
     messageClose(OMC_LOG_SOLVER_V);
   }
 
-  /* Read input vars (exclude from timer) */
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  /* Read input vars */
 #ifndef OMC_FMI_RUNTIME
   externalInputUpdate(data);
   data->callback->input_function(data, threadData);
 #endif
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
 
-  /* eval function ODE (exclude from timer) */
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  /* eval function ODE */
   data->callback->functionODE(data, threadData);
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
 
   /* Update ydot */
   for (i = 0; i < cvodeData->N; i++)
@@ -220,8 +215,8 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
     unsetContext(data);
   }
   messageClose(OMC_LOG_SOLVER_V);
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  if (solverTimer)
+    startSolverTimer();
 
   return retVal;
 }
@@ -250,45 +245,52 @@ static int jacColoredNumericalSparse(double t, N_Vector y, N_Vector fy, SUNMatri
   double rtol = data->simulationInfo->tolerance;
   double h, hf;
   long int i, ii;
-  unsigned int nth;
+  unsigned int k, nth;
   int retVal = 0;
+
+  if (!cvodeData->colorColumns)
+  {
+    cvodeData->colorColumns = allocColorColumns(sp);
+    cvodeData->odeColors = allocOdeColors(data, cvodeData->simData->threadData, sp->maxColors, cvodeData->colorColumns);
+  }
+  const COLOR_COLUMNS *columns = cvodeData->colorColumns;
 
   CVodeGetCurrentStep(cvodeData->cvode_mem, &h);
   setContext(data, t, CONTEXT_JACOBIAN);
 
+  const ODE_COLORS *odeColors = startOdeColors(data, cvodeData->odeColors, t, states);
+
   for (i = 0; i < sp->maxColors && retVal == 0; i++)
   {
-    for (ii = 0; ii < cvodeData->N; ii++)
+    selectOdeColor(data, odeColors, i);
+    for (k = columns->start[i]; k < columns->start[i+1]; k++)
     {
-      if (sp->colorCols[ii] - 1 == i)
-      {
-        hf = h * f[ii];
-        /* abstol is nominal*rtol */
-        delta_hh[ii] = numericalJacobianStep(states[ii], hf, rtol * fabs(states[ii]) + abstol[ii],
-                                             cvodeData->jacNominalFactor * abstol[ii] / rtol);
-        delta_hh[ii] = (hf >= 0 ? delta_hh[ii] : -delta_hh[ii]);
-        delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];
-        ysave[ii] = states[ii];
-        states[ii] += delta_hh[ii];
-        delta_hh[ii] = 1. / delta_hh[ii];
-      }
+      ii = columns->columns[k];
+      hf = h * f[ii];
+      /* abstol is nominal*rtol */
+      delta_hh[ii] = numericalJacobianStep(states[ii], hf, rtol * fabs(states[ii]) + abstol[ii],
+                                           cvodeData->jacNominalFactor * abstol[ii] / rtol);
+      delta_hh[ii] = (hf >= 0 ? delta_hh[ii] : -delta_hh[ii]);
+      delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];
+      ysave[ii] = states[ii];
+      states[ii] += delta_hh[ii];
+      delta_hh[ii] = 1. / delta_hh[ii];
     }
 
     retVal = cvodeRightHandSideODEFunction(t, y, cvodeData->fProbe, cvodeData);
     increaseJacContext(data);
 
-    for (ii = 0; ii < cvodeData->N; ii++)
+    for (k = columns->start[i]; k < columns->start[i+1]; k++)
     {
-      if (sp->colorCols[ii] - 1 == i)
+      ii = columns->columns[k];
+      for (nth = sp->leadindex[ii]; retVal == 0 && nth < sp->leadindex[ii + 1]; nth++)
       {
-        for (nth = sp->leadindex[ii]; retVal == 0 && nth < sp->leadindex[ii + 1]; nth++)
-        {
-          setJacElementSundialsSparse(sp->index[nth], ii, nth, (fProbe[sp->index[nth]] - f[sp->index[nth]]) * delta_hh[ii], Jac, cvodeData->N);
-        }
-        states[ii] = ysave[ii];
+        setJacElementSundialsSparse(sp->index[nth], ii, nth, (fProbe[sp->index[nth]] - f[sp->index[nth]]) * delta_hh[ii], Jac, cvodeData->N);
       }
+      states[ii] = ysave[ii];
     }
   }
+  endOdeColors(data, odeColors);
   setSundialsSparseColPtrs(sp, Jac);
 
   unsetContext(data);
@@ -347,8 +349,7 @@ static int callSparseJacobian(double t, N_Vector y, N_Vector fy,
   JACOBIAN_METHOD method = cvodeData->config.jacobianMethod;
   int retVal;
 
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  const modelica_boolean solverTimer = stopSolverTimer();
   rt_tick(SIM_TIMER_JACOBIAN);
 
   if (method == COLOREDSYMJAC || method == COLOREDSYMJACADJ || method == BICOLOREDSYMJAC)
@@ -366,8 +367,8 @@ static int callSparseJacobian(double t, N_Vector y, N_Vector fy,
   }
 
   rt_accumulate(SIM_TIMER_JACOBIAN);
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
+  if (solverTimer)
+    startSolverTimer();
 
   return retVal;
 }
@@ -383,6 +384,7 @@ static int callSparseJacobian(double t, N_Vector y, N_Vector fy,
  */
 int rootsFunctionCVODE(double time, N_Vector y, double *gout, void *userData)
 {
+  const modelica_boolean solverTimer = stopSolverTimer();
   CVODE_SOLVER *cvodeData = (CVODE_SOLVER *)userData;
   DATA *data = (DATA *)(((CVODE_USERDATA *)cvodeData->simData)->data);
   threadData_t *threadData = (threadData_t *)(((CVODE_USERDATA *)((CVODE_SOLVER *)userData)->simData)->threadData);
@@ -402,18 +404,14 @@ int rootsFunctionCVODE(double time, N_Vector y, double *gout, void *userData)
   data->localData[0]->timeValue = time;
   memcpy(data->localData[0]->realVars, N_VGetArrayPointer(y), cvodeData->N * sizeof(double));
 
-  /* Read input vars (exclude from timer) */
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  /* Read input vars */
 #ifndef OMC_FMI_RUNTIME
   externalInputUpdate(data);
   data->callback->input_function(data, threadData);
 #endif
-  /* eval needed equations (exclude from timer) */
+  /* eval needed equations */
   data->callback->function_ZeroCrossingsEquations(data, threadData);
   data->callback->function_ZeroCrossings(data, threadData, gout);
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
 
   threadData->currentErrorStage = saveJumpState;
 
@@ -422,8 +420,8 @@ int rootsFunctionCVODE(double time, N_Vector y, double *gout, void *userData)
     unsetContext(data);
   }
   messageClose(OMC_LOG_SOLVER_V);
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
+  if (solverTimer)
+    startSolverTimer();
 
   return OMC_ERROR_RAISED() ? -1 : 0;
 }
@@ -530,25 +528,33 @@ void cvodeGetConfig(CVODE_CONFIG *config, threadData_t *threadData)
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE linear multistep method %s", CVODE_LMM_NAME[config->lmm]);
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE maximum integration order %s", CVODE_ITER_NAME[config->iter]);
 
-  /* if FLAG_NOEQUIDISTANT_GRID is set, choose ida step method */
-  if (omc_flag[FLAG_NOEQUIDISTANT_GRID])
-  {
-    warningStreamPrint(OMC_LOG_SOLVER, 0, "Ignoring user supplied flag \"%s\", using equidistant time grid.", omc_flagValue[FLAG_NOEQUIDISTANT_GRID]);
-  }
-  config->internalSteps = FALSE;    // TODO: Setting not used yet
+#ifdef OMC_FMI_RUNTIME
+  config->internalSteps = FALSE;
+#else
+  config->internalSteps = omc_flag[FLAG_NOEQUIDISTANT_GRID];
+#endif
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE use equidistant time grid %s", config->internalSteps ? "NO" : "YES");
 
   /* Set jacobian method, see cvode_solver_initial */
   config->jacobianMethod = INTERNALNUMJAC;
 
   /* Maximum absolute step size */
-  /* TODO: Check flags FLAG_NOEQUIDISTANT_OUT_FREQ, FLAG_NOEQUIDISTANT_OUT_TIME */
   config->maxStepSize = 0.0; /* default value a.k.a. no maximum step size */
+  if (config->internalSteps && omc_flag[FLAG_NOEQUIDISTANT_OUT_TIME])
+  {
+    config->maxStepSize = atof(omc_flagValue[FLAG_NOEQUIDISTANT_OUT_TIME]);
+  }
+  if (omc_flag[FLAG_MAX_STEP_SIZE])
+  {
+    const double maxStepSize = atof(omc_flagValue[FLAG_MAX_STEP_SIZE]);
+    assertStreamReturn(threadData, maxStepSize >= DASSL_STEP_EPS, , "Selected maximum step size %e is too small.", maxStepSize);
+    config->maxStepSize = config->maxStepSize > 0.0 ? fmin(config->maxStepSize, maxStepSize) : maxStepSize;
+  }
 
   /* Initial step size */
   if (omc_flag[FLAG_INITIAL_STEP_SIZE])
   {
-    config->initStepSize = atof(omc_flagValue[FLAG_INITIAL_STEP_SIZE]);
+    config->initStepSize = om_strtod(omc_flagValue[FLAG_INITIAL_STEP_SIZE], NULL);
     assertStreamReturn(threadData, config->initStepSize >= DASSL_STEP_EPS, , "Selected initial step size %e is too small.", config->initStepSize);
   }
   else
@@ -629,6 +635,23 @@ int cvode_solver_setNominals(DATA *data, threadData_t *threadData, CVODE_SOLVER 
   return 0;
 }
 
+/* CVODE increases the step size only if the error estimate is below (2/3)^(q+1)/6,
+ * 0.0146 at order q = 5. With its default 0.1 the error of the Newton iteration
+ * can keep the estimate above this limit, and a very small step size stays. */
+#define CVODE_NEWTON_COEF 0.01
+/* For equations that are not accurate enough for CVODE_NEWTON_COEF. */
+#define CVODE_NEWTON_COEF_RELAXED 0.1
+#define CVODE_NEWTON_RELAXED_STEPS 100
+
+static int cvodeRelaxNewton(CVODE_SOLVER *cvodeData, modelica_boolean relax)
+{
+  int flag = CVodeSetNonlinConvCoef(cvodeData->cvode_mem, relax ? CVODE_NEWTON_COEF_RELAXED : CVODE_NEWTON_COEF);
+
+  cvodeData->relaxedNewton = relax;
+  CVodeGetNumSteps(cvodeData->cvode_mem, &cvodeData->relaxedNewtonStep);
+  return checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetNonlinConvCoef");
+}
+
 /**
  * @brief Allocate memory, initialize and set configurations for CVODE solver
  *
@@ -682,11 +705,6 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
   /* Allocate CVODE memory block */
   cvodeData->cvode_mem = CVodeCreate(cvodeData->config.lmm, cvodeData->sunctx);
   assertStreamReturn(threadData, NULL != cvodeData->cvode_mem, -1, "CVODE_ERROR: CVodeCreate failed - returned NULL pointer.");
-
-  if (measure_time_flag)
-  {
-    rt_tick(SIM_TIMER_SOLVER); /* Maybe use SIM_TIMER_OVERHEAD instead? */
-  }
 
   /* Provide problem and solution specifications, allocate internal memory and initializes CVODE */
   flag = CVodeInit(cvodeData->cvode_mem,
@@ -750,7 +768,7 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
   {
     /* Room for the diagonal CVODE's I - gamma*J adds */
     cvodeData->J = SUNSparseMatrix(cvodeData->N, cvodeData->N, cscPattern->nnz + cvodeData->N, SUN_CSC_MAT, cvodeData->sunctx);
-    cvodeData->linSol = SUNLinSol_KLU(cvodeData->y_linSol, cvodeData->J, cvodeData->sunctx);
+    cvodeData->linSol = _omc_SUNLinSol_KLU(cvodeData->y_linSol, cvodeData->J, cvodeData->sunctx);
     assertStreamReturn(threadData, NULL != cvodeData->linSol, -1, "##CVODE## SUNLinSol_KLU failed.");
     flag = CVodeSetLinearSolver(cvodeData->cvode_mem, cvodeData->linSol, cvodeData->J);
     if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CVLS_FLAG, "CVodeSetLinearSolver")) {
@@ -765,7 +783,7 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
     cvodeData->delta_hh = (double *)malloc(cvodeData->N * sizeof(double));
     assertStreamReturn(threadData, cvodeData->ysave != NULL && cvodeData->delta_hh != NULL, -1, "Out of memory.");
     cvodeData->jacNominalFactor = omc_flag[FLAG_JACOBIAN_NOMINAL_FACTOR]
-        ? atof(omc_flagValue[FLAG_JACOBIAN_NOMINAL_FACTOR]) : 1.0;
+        ? om_strtod(omc_flagValue[FLAG_JACOBIAN_NOMINAL_FACTOR], NULL) : 1.0;
     infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE Using sparse linear solver SUNLinSol_KLU.");
     infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE Use sparse Jacobian method %s", JACOBIAN_METHOD_NAME[cvodeData->config.jacobianMethod]);
   }
@@ -854,6 +872,9 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
   if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxNonlinIters")) {
     return -1;
   }
+  if (cvodeRelaxNewton(cvodeData, FALSE)) {
+    return -1;
+  }
   flag = CVodeSetMaxErrTestFails(cvodeData->cvode_mem, 100); /* Maximum number of error test failures */
   if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxErrTestFails")) {
     return -1;
@@ -865,11 +886,6 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
 
   /* Log cvode_initial */
   infoStreamPrint(OMC_LOG_SOLVER_V, 0, "### Finished initialize of CVODE solver successfully ###");
-
-  if (measure_time_flag)
-  {
-    rt_clear(SIM_TIMER_SOLVER); /* Initialization should not add to this timer... */
-  }
 
   return 0;
 }
@@ -896,6 +912,9 @@ int cvode_solver_reinit(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
                      solverInfo->currentTime,
                      cvodeData->y);
   if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeReInit")) {
+    return -1;
+  }
+  if (cvodeData->relaxedNewton && cvodeRelaxNewton(cvodeData, FALSE)) {
     return -1;
   }
 
@@ -927,6 +946,8 @@ int cvode_solver_deinitial(CVODE_SOLVER *cvodeData)
   }
   free(cvodeData->ysave);
   free(cvodeData->delta_hh);
+  freeColorColumns(cvodeData->colorColumns);
+  freeOdeColors(cvodeData->odeColors);
   free(cvodeData->yStart);
   free(cvodeData->fStart);
   freeSymbolicOdeJacobian(cvodeData->simData->data);
@@ -1000,7 +1021,7 @@ void cvode_save_statistics(void *cvode_mem, SOLVERSTATS *solverStats, threadData
   solverStats->nConvergenceTestFailures = tmp1;
 
   /* Get even more statistics */
-  if (omc_useStream[OMC_LOG_SOLVER_V])
+  if (OMC_ACTIVE_STREAM(OMC_LOG_SOLVER_V))
   {
     infoStreamPrint(OMC_LOG_SOLVER_V, 1, "### CVODEStats ###");
     /* Nonlinear stats */
@@ -1053,6 +1074,37 @@ static double cvodeRestartStep(DATA *data, CVODE_SOLVER *cvodeData, double tdist
 }
 
 /**
+ * @brief Check if an internal step is an output point.
+ *
+ * @param time              End of the step.
+ * @return modelica_boolean Without -noEquidistantOutputFrequency and
+ *                          -noEquidistantOutputTime always TRUE.
+ */
+static modelica_boolean isOutputStep(double time)
+{
+  static unsigned int stepsOutputCounter = 1;
+
+  if (omc_flag[FLAG_NOEQUIDISTANT_OUT_FREQ])
+  {
+    if (stepsOutputCounter < atoi(omc_flagValue[FLAG_NOEQUIDISTANT_OUT_FREQ]))
+    {
+      stepsOutputCounter++;
+      return FALSE;
+    }
+    stepsOutputCounter = 1;
+  }
+  else if (omc_flag[FLAG_NOEQUIDISTANT_OUT_TIME])
+  {
+    if (time <= stepsOutputCounter * atof(omc_flagValue[FLAG_NOEQUIDISTANT_OUT_TIME]))
+    {
+      return FALSE;
+    }
+    stepsOutputCounter++;
+  }
+  return TRUE;
+}
+
+/**
  * @brief Main CVODE function to make a step.
  *
  * Integrates on current time interval.
@@ -1071,17 +1123,18 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
   int finished = FALSE;
   int rootFailed = FALSE;
   int workRetries = 0;
+  double quotaTime = solverInfo->currentTime;
   const modelica_boolean storeSolverSteps = spatialDistributionStoresSolverSteps(data, solverInfo->solverRootFinding);
+  int stepsMode;
   double tout = 0;
-  long int i;
+  long int i, numSteps = 0;
 
   CVODE_SOLVER *cvodeData;
   SIMULATION_DATA *simulationData;
   SIMULATION_INFO *simulationInfo;
 
   /* Measure time */
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
+  startSolverTimer();
 
   /* Access data */
   cvodeData = (CVODE_SOLVER *)solverInfo->solverData;
@@ -1115,8 +1168,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
       simulationData->realVars[i] += simulationData->realVars[cvodeData->N + i] * solverInfo->currentStepSize;
     }
     simulationData->timeValue = solverInfo->currentTime + solverInfo->currentStepSize;
-    if (measure_time_flag)
-      rt_accumulate(SIM_TIMER_SOLVER);
+    stopSolverTimer();
     data->callback->functionODE(data, threadData);
     solverInfo->currentTime = simulationData->timeValue;
 
@@ -1126,14 +1178,17 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
 
+  stepsMode = cvodeData->config.internalSteps || data->modelData->nSpatialDistributions > 0 ? CV_ONE_STEP : CV_NORMAL;
+
   /* CVODE may step past tout and interpolates back to it, but never past the
    * next time event */
-  tout = solverInfo->currentTime + solverInfo->currentStepSize;
+  tout = cvodeData->config.internalSteps ? fmin(simulationInfo->nextSampleEvent, simulationInfo->stopTime)
+                                         : solverInfo->currentTime + solverInfo->currentStepSize;
 #ifdef OMC_FMI_RUNTIME
   /* The inputs of an FMU can change at the communication point */
   CVodeSetStopTime(cvodeData->cvode_mem, tout);
 #else
-  if (data->modelData->nSpatialDistributions > 0)
+  if (stepsMode == CV_ONE_STEP)
   {
     CVodeSetStopTime(cvodeData->cvode_mem, tout);
   }
@@ -1158,21 +1213,19 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
     infoStreamPrint(OMC_LOG_SOLVER, 1, "##CVODE## new step from %.15g to %.15g", solverInfo->currentTime, tout);
 
     /* Read input vars (exclude from timer) */
-    if (measure_time_flag)
-      rt_accumulate(SIM_TIMER_SOLVER);
+    stopSolverTimer();
 #ifndef OMC_FMI_RUNTIME
     externalInputUpdate(data);
     data->callback->input_function(data, threadData);
 #endif
-    if (measure_time_flag)
-      rt_tick(SIM_TIMER_SOLVER);
+    startSolverTimer();
 
     /* Call CVODE integrator */
     flag = CVode(cvodeData->cvode_mem,
                  tout,
                  cvodeData->y,
                  &(solverInfo->currentTime),
-                 data->modelData->nSpatialDistributions > 0 ? CV_ONE_STEP : CV_NORMAL);
+                 stepsMode);
     memcpy(simulationData->realVars, N_VGetArrayPointer(cvodeData->y), cvodeData->N * sizeof(double));
 
     /* Error handling */
@@ -1192,15 +1245,37 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
       rootFailed = TRUE;
       finished = TRUE;
     }
-    else if (flag == CV_TOO_MUCH_WORK && workRetries++ < SOLVER_WORK_RETRIES)
+    else if (flag == CV_TOO_MUCH_WORK && continueAfterWorkQuota(solverInfo->currentTime, &quotaTime, &workRetries))
     {
       warningStreamPrint(OMC_LOG_SOLVER, 0, "##CVODE## has done too much work with small steps at time = %.15g. Continuing to solve anyway.", solverInfo->currentTime);
     }
+    else if (flag == CV_CONV_FAILURE && !cvodeData->relaxedNewton && !cvodeRelaxNewton(cvodeData, TRUE))
+    {
+      infoStreamPrint(OMC_LOG_SOLVER, 0, "##CVODE## the Newton iteration failed at time = %.15g. Continuing with a less strict convergence test.", solverInfo->currentTime);
+    }
     else
     {
+      long int steps = 0;
+      CVodeGetNumSteps(cvodeData->cvode_mem, &steps);
+      /* The callback has printed the warning if the flag is CV_RHSFUNC_FAIL. */
+      if (flag != CV_RHSFUNC_FAIL && isfinite(cvodeData->rhsFailTime) && steps == cvodeData->rhsFailSteps)
+      {
+        warningStreamPrint(OMC_LOG_STDOUT, 0, "A Modelica assert prevents the integrator to continue. For more information use -lv LOG_SOLVER");
+      }
       infoStreamPrint(OMC_LOG_STDOUT, 0, "##CVODE## %d error occurred at time = %.15g", flag, solverInfo->currentTime);
       finished = TRUE;
       retVal = flag;
+    }
+
+    CVodeGetNumSteps(cvodeData->cvode_mem, &numSteps);
+    if (cvodeData->relaxedNewton && numSteps - cvodeData->relaxedNewtonStep >= CVODE_NEWTON_RELAXED_STEPS)
+    {
+      cvodeRelaxNewton(cvodeData, FALSE);
+    }
+    if (!retVal && solverTooSlow(data, solverInfo, numSteps))
+    {
+      finished = TRUE;
+      retVal = CV_TOO_MUCH_WORK;
     }
 
     /* Closing new step message */
@@ -1212,6 +1287,10 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
     const modelica_boolean intermediateStep = flag == CV_SUCCESS && solverInfo->currentTime < tout;
     if (spatialDistributionAfterSolverCall(data, threadData, storeSolverSteps, intermediateStep) != SPATIAL_DISTRIBUTION_STEP_OK) {
       retVal = CV_RHSFUNC_FAIL;
+      break;
+    }
+
+    if (cvodeData->config.internalSteps && isOutputStep(solverInfo->currentTime)) {
       break;
     }
   } while (!finished && !OMC_ERROR_RAISED());
@@ -1230,8 +1309,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
 
   infoStreamPrint(OMC_LOG_SOLVER, 0, "##CVODE## Finished Integrator step.");
   /* Measure time */
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  stopSolverTimer();
 
   return retVal;
 }

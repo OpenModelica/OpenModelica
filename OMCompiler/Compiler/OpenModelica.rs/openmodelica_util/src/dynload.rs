@@ -30,7 +30,9 @@ pub(crate) mod dl {
 
     #[cfg(target_os = "linux")]
     const DEEP: c_int = libc::RTLD_DEEPBIND;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "freebsd")]
+    const DEEP: c_int = 0x4000; // RTLD_DEEPBIND in <dlfcn.h>, not in libc
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     const DEEP: c_int = 0;
 
     const LOCAL: c_int = libc::RTLD_LOCAL | DEEP;

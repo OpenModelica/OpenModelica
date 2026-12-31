@@ -53,8 +53,10 @@ protected
   import ComponentRef = NFComponentRef;
   import Dimension = NFDimension;
   import Expression = NFExpression;
+  import FrontendInline = NFInline;
   import Operator = NFOperator;
   import NFFunction.Function;
+  import NFInstNode.InstNode;
   import Statement = NFStatement;
   import SimplifyExp = NFSimplifyExp;
   import Subscript = NFSubscript;
@@ -68,6 +70,7 @@ protected
   import NBEquation.{Equation, EquationPointers, EqData, EquationAttributes, EquationKind, Iterator};
   import Partition = NBPartition;
   import Partitioning = NBPartitioning;
+  import Replacements = NBReplacements;
   import NBPartitioning.BClock;
   import Slice = NBSlice;
   import BVariable = NBVariable;
@@ -333,7 +336,7 @@ protected
           resolveAux(map, eqData.uniqueIndex, true, new_vars_disc, new_vars_cont, new_vars_init, new_vars_recd, new_eqns_disc, new_eqns_cont, new_eqns_init);
 
         // create clock alias equations
-        (new_eqns_clck, new_eqns_infr, new_vars_clck, new_vars_infr, clock_map, infer_map) := addClockedAlias(eqData.simulation, eqData.uniqueIndex);
+        (new_eqns_clck, new_eqns_infr, new_vars_clck, new_vars_infr, clock_map, infer_map) := addClockedAlias(eqData.simulation, eqData.clocked, eqData.uniqueIndex);
       then ();
       else ();
     end match;
@@ -529,9 +532,10 @@ protected
     output Boolean b;
   algorithm
     b := match (lhs, rhs)
-      case (Expression.CREF(), Expression.RECORD_ELEMENT(recordExp = Expression.CALL()))
+      // also nested fields, e.g. $FUN_1.a.b = ((f(x)).a).b
+      case (Expression.CREF(), Expression.RECORD_ELEMENT())
         then ComponentRef.firstName(lhs.cref) == rhs.fieldName and ComponentRef.isCref(ComponentRef.rest(lhs.cref))
-          and isFunctionAliasExp(Expression.fromCref(ComponentRef.rest(lhs.cref)));
+          and isFunctionAliasPair(Expression.fromCref(ComponentRef.rest(lhs.cref)), rhs.recordExp);
       case (_, Expression.CALL()) then isFunctionAliasExp(lhs);
       else false;
     end match;
@@ -568,14 +572,25 @@ protected
       case Equation.ARRAY_EQUATION()  then (eqn.lhs, eqn.rhs, iter);
       case Equation.RECORD_EQUATION() then (eqn.lhs, eqn.rhs, iter);
     end match;
-    (lhs, call) := match (lhs, call)
-      local
-        Expression record_call;
-      case (Expression.CREF(), Expression.RECORD_ELEMENT(recordExp = record_call))
-        then (BackendDAE.lowerComponentReferenceExp(Expression.fromCref(ComponentRef.rest(lhs.cref)), variables), record_call);
+    (lhs, call) := match call
+      case Expression.RECORD_ELEMENT() algorithm
+        (lhs, call) := fieldAlias(lhs, call);
+      then (BackendDAE.lowerComponentReferenceExp(lhs, variables, false), call);
       else (lhs, call);
     end match;
   end functionAliasEquation;
+
+  function fieldAlias
+    "returns the record and the call of a field alias, e.g. $FUN_1 and f(x) for $FUN_1.a.b = ((f(x)).a).b"
+    input output Expression lhs;
+    input output Expression call;
+  algorithm
+    (lhs, call) := match (lhs, call)
+      case (Expression.CREF(), Expression.RECORD_ELEMENT())
+        then fieldAlias(Expression.fromCref(ComponentRef.rest(lhs.cref)), call.recordExp);
+      else (lhs, call);
+    end match;
+  end fieldAlias;
 
   function mapFunctionAliasArguments
     input output Equation eqn;
@@ -639,12 +654,12 @@ protected
           list<Expression> elements;
 
         case (call_exp as Expression.CALL(call = Call.TYPED_CALL()), replacer as Expression.CREF(cref = ComponentRef.CREF()))
-          guard(isStartUsefulFunction(Call.typedFunction(call_exp.call))) algorithm
+          guard(isStartUsefulCall(Call.typedFunction(call_exp.call), call_exp)) algorithm
             setAuxStartValue(BVariable.getVarPointer(replacer.cref, sourceInfo()), iterateStart(id.call, id.iter));
         then ();
 
         case (call_exp as Expression.CALL(call = Call.TYPED_CALL()), Expression.TUPLE(elements = elements))
-          guard(isStartUsefulFunction(Call.typedFunction(call_exp.call))) algorithm
+          guard(isStartUsefulCall(Call.typedFunction(call_exp.call), call_exp)) algorithm
             for elem in elements loop
               i := i + 1;
               () := match elem
@@ -747,7 +762,7 @@ protected
   end rangeValues;
 
   function setAuxStartValue
-    "sets the start value of a real variable (or all real children of a record) to the expression"
+    "sets the start value of a real variable (or all real children of a record, also of nested records) to the expression"
     input Pointer<Variable> var_ptr;
     input Expression exp;
   protected
@@ -764,22 +779,42 @@ protected
          and isNone(BVariable.getStartAttribute(var_ptr)) then
         Pointer.update(var_ptr, BVariable.setStartAttribute(var, exp));
       end if;
-    else
+    elseif not Expression.isEmpty(exp) then
       for child in children loop
         var := Pointer.access(child);
-        if Type.isReal(Variable.typeOf(var)) and not BVariable.isArray(child) and not BVariable.isRecord(child)
-           and isNone(BVariable.getStartAttribute(child)) then
-          Pointer.update(child, BVariable.setStartAttribute(var, Expression.recordElement(ComponentRef.firstName(var.name), exp)));
+        if BVariable.isRecord(child) or Type.isReal(Type.arrayElementType(Variable.typeOf(var))) then
+          setAuxStartValue(child, Expression.recordElement(ComponentRef.firstName(var.name), exp));
         end if;
       end for;
     end if;
   end setAuxStartValue;
 
-  function isStartUsefulFunction
-    "builtin functions (sin, abs, ...) are cheap to iterate on and not worth a start equation"
+  function isStartUsefulCall
+    "of the builtin functions only those defined for all arguments, e.g. not sqrt or log, and only
+    if an argument has a start value"
     input Function fn;
-    output Boolean b = not Function.isBuiltin(fn) and isStartSafeFunction(fn, 0);
-  end isStartUsefulFunction;
+    input Expression call_exp;
+    output Boolean b;
+  algorithm
+    if Function.isBuiltin(fn) then
+      b := listMember(AbsynUtil.pathString(Function.nameConsiderBuiltin(fn)),
+        {"sin", "cos", "tan", "atan", "atan2", "sinh", "cosh", "tanh", "exp", "abs", "sign", "min", "max"})
+        and Expression.contains(call_exp, hasStartAttribute);
+    else
+      b := isStartSafeFunction(fn, 0);
+    end if;
+  end isStartUsefulCall;
+
+  function hasStartAttribute
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case Expression.CREF(cref = ComponentRef.CREF()) guard InstNode.isVar(ComponentRef.node(exp.cref))
+        then isSome(BVariable.getStartAttribute(BVariable.getVarPointer(exp.cref, sourceInfo())));
+      else false;
+    end match;
+  end hasStartAttribute;
 
   function isStartSafeFunction
     "A function can be evaluated at the start values of its arguments if it can not fail: no asserts or terminates,
@@ -1071,11 +1106,74 @@ protected
     input Boolean init;
   algorithm
     exp := match exp
-      case Expression.CREF() guard(UnorderedSet.contains(ComponentRef.stripSubscriptsAll(exp.cref), set))
-      then introduceAlias(exp, map, aux_index,  NBVariable.STATE_ALIAS_STR, iter, init);
+      local
+        Expression alias;
+      case Expression.CREF() guard(UnorderedSet.contains(ComponentRef.stripSubscriptsAll(exp.cref), set)) algorithm
+        alias := introduceAlias(exp, map, aux_index,  NBVariable.STATE_ALIAS_STR, iter, init);
+        setSliceStart(alias, exp.cref, iter);
+      then alias;
       else exp;
     end match;
   end introduceAliasCrefConditional;
+
+  function setSliceStart
+    "Gives the alias variable of a part of a variable the start value of this part."
+    input Expression alias;
+    input ComponentRef source;
+    input Iterator iter;
+  protected
+    Pointer<Variable> alias_ptr, source_ptr = BVariable.getVarPointer(source, sourceInfo());
+    Option<Expression> start = BVariable.getStartAttribute(source_ptr);
+    Expression exp;
+    InstNode node;
+    ComponentRef name;
+    Expression range, node_exp;
+    list<tuple<InstNode, Expression>> iters = {};
+    UnorderedMap<ComponentRef, Expression> repl = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+    list<Dimension> dims;
+    list<ComponentRef> names;
+    list<Expression> ranges;
+    list<Option<Iterator>> maps;
+  algorithm
+    alias_ptr := match alias
+      case Expression.CREF() then BVariable.getVarPointer(alias.cref, sourceInfo());
+      else source_ptr;
+    end match;
+    if isNone(start) or isSome(BVariable.getStartAttribute(alias_ptr)) then
+      return;
+    end if;
+
+    exp := BVariable.startElement(ComponentRef.subscriptsAllFlat(source), Util.getOption(start), Variable.typeOf(Pointer.access(source_ptr)));
+    if Expression.isEmpty(exp) then
+      return;
+    end if;
+
+    // the dimensions of the alias are those of the part and then those of the iterators
+    dims := Type.arrayDims(Expression.typeOf(exp));
+    for dim in dims loop
+      node  := InstNode.newUniqueIterator(sourceInfo());
+      iters := (node, Expression.RANGE(Type.ARRAY(Type.INTEGER(), {dim}), Expression.INTEGER(1), NONE(), Dimension.sizeExp(dim))) :: iters;
+      exp   := Expression.applySubscript(Subscript.INDEX(Expression.CREF(Type.INTEGER(), ComponentRef.makeIterator(node, Type.INTEGER()))), exp);
+    end for;
+    if not Iterator.isEmpty(iter) then
+      (names, ranges, maps) := Iterator.getFrames(iter);
+      for frame in filterFrames(Expression.fromCref(source), names, ranges, maps) loop
+        (name, range, _) := frame;
+        node      := InstNode.newUniqueIterator(sourceInfo());
+        node_exp  := Expression.CREF(Type.INTEGER(), ComponentRef.makeIterator(node, Type.INTEGER()));
+        UnorderedMap.add(name, node_exp, repl);
+        iters     := (node, range) :: iters;
+        dims      := listAppend(dims, Type.arrayDims(Expression.typeOf(range)));
+      end for;
+      exp := Expression.map(exp, function Replacements.applySimpleExp(replacements = repl));
+    end if;
+
+    if not listEmpty(iters) then
+      exp := Expression.CALL(Call.TYPED_ARRAY_CONSTRUCTOR(Type.liftArrayLeftList(Expression.typeOf(exp), dims),
+        NFPrefixes.Variability.PARAMETER, NFPrefixes.Purity.PURE, exp, iters));
+    end if;
+    Pointer.update(alias_ptr, BVariable.setStartAttribute(Pointer.access(alias_ptr), SimplifyExp.simplify(exp), true));
+  end setSliceStart;
 
   function introduceAlias
     "introduces alias variables for any expression.
@@ -1172,9 +1270,12 @@ protected
     output Boolean b;
   protected
     Function fn = Call.typedFunction(call);
+    Type ty = Call.typeOf(call);
   algorithm
-    // an empty array result has no elements to solve for, the call stays where it is used
-    b := not Type.isEmptyArray(Call.typeOf(call)) and (forceReplacement(fn) or not (Function.isSpecialBuiltin(fn) or replaceException(fn)));
+    // an empty array result has no elements to solve for, the call stays where it is used.
+    // an inlined function body can have calls of unknown size, e.g. Real[:], they get no alias variable
+    b := not Type.isEmptyArray(ty) and List.all(Type.arrayDims(ty), function Dimension.isKnown(allowExp = true))
+      and (forceReplacement(fn) or not (Function.isSpecialBuiltin(fn) or replaceException(fn)));
   end checkCallReplacement;
 
   function forceReplacement
@@ -1196,9 +1297,9 @@ protected
   protected
     Absyn.Path path;
   algorithm
-    // do not replace record constructors
+    // do not replace record constructors that are inlined
     if Function.isDefaultRecordConstructor(fn)
-    or Function.isNonDefaultRecordConstructor(fn)
+    or (Function.isNonDefaultRecordConstructor(fn) and isSome(FrontendInline.getConstructorRecord(fn)))
     // do not replace impure functions
     or Function.isImpure(fn)
     // do not replace functions with no output
@@ -1347,6 +1448,7 @@ protected
     "add clocked alias equations and variables
     Note: inferred clocks are handled as unknowns for partitioning"
     input EquationPointers equations;
+    input EquationPointers clocked;
     input Pointer<Integer> eqn_idx;
     output list<Pointer<Equation>> clock_eqns = {};
     output list<Pointer<Equation>> infer_eqns = {};
@@ -1362,6 +1464,8 @@ protected
     ComponentRef clock_name;
   algorithm
     EquationPointers.map(equations, function Partitioning.extractClocksEqn(
+      clck_coll = clck_coll, infr_coll = infr_coll, new_clocks = new_clocks, new_infers = new_infers, idx = idx));
+    EquationPointers.map(clocked, function Partitioning.extractClocksConversionEqn(
       clck_coll = clck_coll, infr_coll = infr_coll, new_clocks = new_clocks, new_infers = new_infers, idx = idx));
 
     // create clocks

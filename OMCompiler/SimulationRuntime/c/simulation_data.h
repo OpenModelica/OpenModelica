@@ -90,8 +90,6 @@ typedef struct EQUATION_INFO
   int parent;
   int numVar;                           // number of vars
   OMC_W(const char **vars);                    // vars defined in this equation
-  int numVarUsed;                       // number of varsUsed
-  OMC_W(const char **varsUsed);                // vars used in this equation
 } EQUATION_INFO;
 
 typedef struct FUNCTION_INFO
@@ -276,6 +274,14 @@ typedef struct JACOBIAN
                                            corresponding CSC (column oriented) nz positions of J. Size nnz. */
 } JACOBIAN;
 
+/* How a file drives an input. */
+typedef enum EXTERNAL_INPUT_KIND
+{
+  EXTERNAL_INPUT_NONE = 0,  /* no column in the file: the input keeps its start value */
+  EXTERNAL_INPUT_REAL,      /* interpolated between the rows */
+  EXTERNAL_INPUT_DISCRETE   /* Integer, Boolean or enumeration: changed by events */
+} EXTERNAL_INPUT_KIND;
+
 /* EXTERNAL_INPUT
  *
  * extern input for dassl and optimization
@@ -289,6 +295,10 @@ typedef struct EXTERNAL_INPUT
   modelica_integer N;
   modelica_integer n;
   modelica_integer i;
+  OMC_W(int* kind);                   /* the EXTERNAL_INPUT_KIND of each input */
+  OMC_W(modelica_real* eventTimes);   /* times at which a discrete input changes */
+  modelica_integer nEvents;
+  modelica_real nextEventTime;
 } EXTERNAL_INPUT;
 
 /**
@@ -706,11 +716,12 @@ typedef struct DAEMODE_DATA
   OMC_W(void *solverData);                    /* the DAE solver, for its event update */
 } DAEMODE_DATA;
 
+struct omc_init_bin;
+
 typedef struct MODEL_DATA_XML
 {
-  OMC_W(const char *fileName);
-  OMC_W(const char *infoXMLData);
-  OMC_W(size_t modelInfoXmlLength);
+  OMC_W(const char *fileName);                /* the init file */
+  OMC_W(struct omc_init_bin *initFile);       /* what functionNames and equationInfo point into */
   OMC_W(long nFunctions);
   OMC_W(long nEquations);
   OMC_W(long nProfileBlocks);
@@ -924,6 +935,20 @@ typedef struct SOLVE_FLAGS
 /* Fails to compile if SOLVE_FLAGS is not exactly one cache line (C and C++, no static_assert needed). */
 typedef char omc_solve_flags_is_one_cache_line[sizeof(SOLVE_FLAGS) == OMC_CACHE_LINE_SIZE ? 1 : -1];
 
+typedef struct DELAY_EVENT
+{
+  double time;                         /* of the first event in the buffer that is not due yet, DBL_MAX for none */
+  double delayTime;                    /* DBL_MAX if it changes, negative before the first value */
+} DELAY_EVENT;
+
+/* What storeDelayedExpression does with a delayed event that is due */
+typedef enum DELAY_PHASE
+{
+  DELAY_CONTINUOUS = 0,                /* keep it until the same value is stored again */
+  DELAY_BEFORE_EVENT,                  /* keep it, the solver stopped at the event */
+  DELAY_AFTER_EVENT                    /* remove it */
+} DELAY_PHASE;
+
 typedef struct SIMULATION_INFO
 {
   modelica_real startTime;             /* Start time of the simulation */
@@ -1095,6 +1120,9 @@ typedef struct SIMULATION_INFO
   CALL_STATISTICS callStatistics;      /* used to store the number of function evaluations */
 
   OMC_W(SOLVE_FLAGS *workerSolveFlags);       /* one per worker thread of a parallel evaluation, else NULL */
+
+  OMC_W(DELAY_EVENT *delayEvents);            /* one per delay expression */
+  DELAY_PHASE delayPhase;
 } SIMULATION_INFO;
 
 /* collects all dynamic model data like the variable-values */

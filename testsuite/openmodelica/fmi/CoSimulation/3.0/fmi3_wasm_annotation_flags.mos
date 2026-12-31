@@ -4,11 +4,9 @@
 // suite: wasm
 // teardown_command: rm -rf M_annflags* om-wasm-include-*
 //
-// A wasm FMU folds the class's __OpenModelica_simulationFlags into its
-// `_flags.json`, which is what its Co-Simulation face integrates with. A flag
-// that takes no value is an entry with an empty value; it used to be rejected,
-// and the rejection dropped the whole set for the `s:euler` default -- putting
-// the FMU on explicit Euler where the model asked for dassl.
+// A wasm FMU takes the solver of the class's __OpenModelica_simulationFlags into
+// its `_flags.json`, which its Co-Simulation integrates with. The other flags,
+// which the FMU does not read, are left out.
 
 setCommandLineOptions("--simCodeTarget=wasm-jit --fmuDirectory=true"); getErrorString();
 loadString("model AnnFlags
@@ -16,7 +14,7 @@ loadString("model AnnFlags
 equation
   der(x) = -x;
   annotation(experiment(StopTime = 1),
-    __OpenModelica_simulationFlags(s = \"dassl\", nls = \"kinsol\", noRestart = \"()\"));
+    __OpenModelica_simulationFlags(s = \"ida\", nls = \"kinsol\", noRestart = \"()\"));
 end AnnFlags;"); getErrorString();
 
 buildModelFMU(AnnFlags, fileNamePrefix="M_annflags", fmuType="cs", version="3.0", platforms={"wasm"}); getErrorString();
@@ -27,15 +25,13 @@ readFile("M_annflags.fmu/resources/M_annflags_flags.json"); getErrorString();
 // true
 // ""
 // "M_annflags.fmu"
-// "Warning: Adding unknown FMU simulation flag \"nls\" .
-// Warning: Adding unknown FMU simulation flag \"noRestart\" .
+// "Notification: Leaving the __OpenModelica_simulationFlags entry nls=\"kinsol\" out of the FMU: it cannot honour it.
+// Notification: Leaving the __OpenModelica_simulationFlags entry noRestart=\"\" out of the FMU: it cannot honour it.
 // Notification: Building FMU for platform 'wasm' (1/1).
 // Notification: Finished FMU for platform 'wasm' (1/1).
 // "
 // "{
-//   \"s\" : \"dassl\",
-//   \"nls\" : \"kinsol\",
-//   \"noRestart\" : \"\"
+//   \"s\" : \"ida\"
 // }"
 // ""
 // endResult

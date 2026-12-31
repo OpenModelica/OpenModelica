@@ -17,10 +17,11 @@ model AlgebraicStepRetry
     r := d/(1 + d^2) + 0.1*tanh(d);
     annotation(Inline = false);
   end residual;
-  Real s \"Moving solution, makes a sharp but smooth transition at time = 0.5\";
+  parameter Real T = 1 \"Time scale\";
+  Real s \"Moving solution, makes a sharp but smooth transition at time = 0.5*T\";
   Real x(start = -100) \"Unknown of the implicit equation, exact solution is x = s\";
 equation
-  s = 100*tanh(100*(time - 0.5));
+  s = 100*tanh(100*(time/T - 0.5));
   // Newton only converges from a guess with |x - s| < 1, further away the
   // residual is flat and points away from the root.
   residual(x - s) = 0;
@@ -33,6 +34,11 @@ echo(false); res := simulate(AlgebraicStepRetry, simflags="-nls=hybrid"); result
 resultFile <> "";
 abs(val(x, 0.4) + 100) < 1e-5; abs(val(x, 0.6) - 100) < 1e-5; getErrorString();
 
+// The smallest step size of a retry is relative to the simulation interval.
+echo(false); res := simulate(AlgebraicStepRetry, stopTime=1e-10, simflags="-nls=hybrid -override=T=1e-10"); resultFile := res.resultFile; echo(true); getErrorString();
+resultFile <> "";
+abs(val(x, 0.4e-10) + 100) < 1e-5; abs(val(x, 0.6e-10) - 100) < 1e-5; getErrorString();
+
 // A few retries are enough.
 echo(false); res := simulate(AlgebraicStepRetry, simflags="-nls=hybrid -maxStepRetries=3"); resultFile := res.resultFile; echo(true); getErrorString();
 resultFile <> "";
@@ -43,6 +49,12 @@ echo(false); res := simulate(AlgebraicStepRetry, simflags="-nls=hybrid -maxStepR
 resultFile <> "";
 
 // Result:
+// true
+// ""
+// true
+// ""
+// true
+// true
 // true
 // ""
 // true

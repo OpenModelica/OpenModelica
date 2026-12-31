@@ -59,6 +59,7 @@ public
   // backend imports
   import NBPartitioning.BClock;
   import NBEquation.{EquationKind, EquationAttributes, WhenStatement};
+  import Evaluation = NBEvaluation;
 
   // import old simcode and frontend
   import DAE;
@@ -130,6 +131,7 @@ public
             purity      = NFPrefixes.Purity.PURE));
           stmt    := WhenStatement.NORETCALL(fire, source);
           attr    := EquationAttributes.default(EquationKind.EMPTY, false);
+          attr.evalStages := Evaluation.EVENT_STAGES;
           blck    := Block.WHEN(simCodeIndices.equationIndex, false, {cond}, {stmt}, NONE(), source, attr);
 
           eventClocks := blck :: eventClocks;
@@ -153,6 +155,19 @@ public
       then fail();
     end match;
   end getClock;
+
+  function getBlocks
+    "The equations of each sub-partition."
+    input list<SimPartition> parts;
+    output list<list<Block>> blcks = {};
+  algorithm
+    for part in listReverse(parts) loop
+      blcks := match part
+        case BASE_PARTITION() then listAppend(getBlocks(part.subPartitions), blcks);
+        case SUB_PARTITION()  then part.equations :: part.removedEquations :: blcks;
+      end match;
+    end for;
+  end getBlocks;
 
   function mapShallow
     input output SimPartition part;

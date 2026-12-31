@@ -1,0 +1,68 @@
+// name:     FinalTimeObjective
+// keywords: optimization, Optimica, finalTime
+// status:   correct
+// teardown_command: rm -rf FinalTimeObjective_* FinalTimeObjective.exe FinalTimeObjective.log output.log
+//
+// cost(finalTime) is the value of cost at the final time. At the start, the
+// optimal control of the linear quadratic problem is -(sqrt(11) - 1)*x.
+
+setCommandLineOptions("-g=Optimica"); getErrorString();
+loadString("
+optimization FinalTimeObjective(objective = 2*cost(finalTime))
+  input Real u(start = 0, min = -5, max = 5);
+  Real x(start = 1, fixed = true);
+  Real cost(start = 0, fixed = true);
+equation
+  der(x) = -x + u;
+  der(cost) = x^2 + 0.1*u^2;
+end FinalTimeObjective;
+"); getErrorString();
+r := optimize(FinalTimeObjective, stopTime = 2, numberOfIntervals = 20, tolerance = 1e-8); getErrorString();
+abs(val(u, 0.0) + sqrt(11) - 1) < 1e-3;
+
+// a function of the final time is not supported
+loadString("
+optimization FunctionOfFinalTime(objective = sqrt(finalTime))
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+end FunctionOfFinalTime;
+"); getErrorString();
+instantiateModel(FunctionOfFinalTime); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FinalTimeObjective_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 2.0, numberOfIntervals = 20, tolerance = 1e-8, method = 'optimization', fileNamePrefix = 'FinalTimeObjective', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+//
+// Optimizer Variables
+// ========================================================
+// State[0]:cost(start = 0, nominal = 1, min = -Inf, max = +Inf, init = 0)
+// State[1]:x(start = 1, nominal = 2, min = -Inf, max = +Inf, init = 1)
+// Input[2]:u(start = 0, nominal = 5, min = -5, max = 5)
+// --------------------------------------------------------
+// number of nonlinear constraints: 0
+// ========================================================
+//
+// ******************************************************************************
+// This program contains Ipopt, a library for large-scale nonlinear optimization.
+//  Ipopt is released as open source code under the Eclipse Public License (EPL).
+//          For more information visit https://github.com/coin-or/Ipopt
+// ******************************************************************************
+//
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// true
+// ""
+// ""
+// "[<interactive>:2:1-6:24:writable] Error: Variable finalTime not found in scope FunctionOfFinalTime.
+// "
+// endResult

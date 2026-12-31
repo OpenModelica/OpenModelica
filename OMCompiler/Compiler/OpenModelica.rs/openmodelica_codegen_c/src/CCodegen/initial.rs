@@ -72,7 +72,7 @@ pub(crate) fn function_update_bound_variable_attributes(
 ) -> Result<()> {
     w.try_lines(start_value_equations.iter(), |w, eq| {
         if let Eq::SES_SIMPLE_ASSIGN { .. } = &**eq {
-            equation_impl2(w, -1, -1, eq, &SimCodeFunction::contextOther(), prefix, true, false)?;
+            equation_impl2(w, None, eq, &SimCodeFunction::contextOther(), prefix, true, false)?;
         }
         Ok(())
     })?;
@@ -305,8 +305,21 @@ pub(crate) fn function_update_bound_variable_attributes_functions_simple_assign(
             } else {
                 attribute.to_string().into()
             };
-            let attr = cat!(cref_attributes(cr)?, ".", &field);
-            let len: Str = if Expression::isArrayType(&Expression::r#typeof(exp.clone())?) {
+            let is_array = Expression::isArrayType(&Expression::r#typeof(exp.clone())?);
+            // In scalarized code an array value is for the elements of an array, which have
+            // consecutive entries from the one of `cr`, the first element.
+            let elements = is_array && U::getSimCode()?.scalarized;
+            let (attrs, info, dimension): (Str, Str, Str) = if elements {
+                ("v->attribute".into(), "v->info".into(), "v->dimension".into())
+            } else {
+                (
+                    cref_attributes(cr)?,
+                    cref_var_info(cr)?.into(),
+                    cref_var_dimension(cr)?.into(),
+                )
+            };
+            let attr = cat!(&attrs, ".", &field);
+            let len: Str = if is_array && !elements {
                 cat!("base_array_nr_of_elements(", &exp_part, ")").into()
             } else {
                 "1".into()
@@ -320,7 +333,9 @@ pub(crate) fn function_update_bound_variable_attributes_functions_simple_assign(
                     },
                     "}\n"
                 );
-                if Expression::isArrayType(&Expression::r#typeof(exp.clone())?) {
+                if elements {
+                    wr!(w; "put_", &ty, "_element(", &ty, "_get(values, k), 0, &", &attr, ");");
+                } else if is_array {
                     wr!(w;
                         "copy_", &ty, "_array_data_mem(", &exp_part, ", (modelica_", &ty, "*) ", &attr, ".data);"
                     );
@@ -330,7 +345,7 @@ pub(crate) fn function_update_bound_variable_attributes_functions_simple_assign(
                 wr!(w;
                     SNL,
                     when (attribute == "nominal") {
-                        "normalizeNominal(&", cref_attributes(cr)?, ", ", cref_var_info(cr)?, ".name);"
+                        "normalizeNominal(&", &attrs, ", ", &info, ".name);"
                     }
                 );
                 Ok(())
@@ -343,11 +358,11 @@ pub(crate) fn function_update_bound_variable_attributes_functions_simple_assign(
                         "if (omc_useStream[OMC_LOG_INIT_V]) {\n",
                         in 2 {
                             "char ", attribute, "_buffer[2048];\n",
-                            &ty, "_vector_to_string(&", &attr, ", ", cref_var_dimension(cr)?,
+                            &ty, "_vector_to_string(&", &attr, ", ", &dimension,
                             ".numberOfDimensions == 0, ", attribute, "_buffer, 2048);\n"
                             "infoStreamPrint(OMC_LOG_INIT_V, 0, \"%s(", attribute, "=%s)\",\n",
                             in 2 {
-                                cref_var_info(cr)?, ".name,\n",
+                                &info, ".name,\n",
                                 attribute, "_buffer);\n"
                             }
                         },
@@ -359,6 +374,22 @@ pub(crate) fn function_update_bound_variable_attributes_functions_simple_assign(
                     attribute,
                     " not handled by functionUpdateBoundVariableAttributesFunctionsSimpleAssign!"
                 ))?),
+            };
+            let update_eqs = if elements {
+                let simvar = U::cref2simvar(cr.clone(), &U::getSimCode()?)?;
+                txt!(
+                    "base_array_t values = ", &exp_part, ";\n"
+                    "for (size_t k = 0; k < base_array_nr_of_elements(values); k++) {\n",
+                    in 2 {
+                        "STATIC_", ty.to_uppercase(), "_DATA *v = &data->modelData->", var_array_name(&simvar)?,
+                        "Data[", simvar.index, "] /* ",
+                        cref_c_comment(&simvar, &U::crefStrNoUnderscore(simvar.name.clone())?)?, " */ + k;\n",
+                        &update_eqs
+                    },
+                    "\n}"
+                )
+            } else {
+                update_eqs
             };
             wr!(w;
                 @modelica_line(&U::eqInfo(eq)?), SNL,
@@ -549,7 +580,7 @@ pub(crate) fn function_initial_equations_lambda0(
         System::tmpTickReset(0);
         let eqfuncs = text(|w| {
             w.try_lines(inital_equations_lambda0.iter(), |w, eq| {
-                equation_impl(w, -1, -1, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
+                equation_impl(w, None, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
             })
         })?;
         let mut chunks = W::buffer();
@@ -625,7 +656,7 @@ pub(crate) fn function_removed_initial_equations_body(
             w.lit("case 8");
         }
         _ => {
-            equation_impl(eqs, -1, -1, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)?;
+            equation_impl(eqs, None, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)?;
             wr!(w; equation_call(eq, prefix, &SimCodeFunction::contextSimulationDiscrete())?);
         }
     }

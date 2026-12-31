@@ -5,9 +5,9 @@
 //! `eval_all/`, and this module is `optimizer_main.c` plus the shared data.
 //!
 //! Ipopt itself is native only, because its only open linear solver (MUMPS) is
-//! Fortran and has no wasm build. The runtime a native omc runs in wasm gets it
-//! from omc ([`host`]); any other in-wasm runtime reports what a C runtime built
-//! without `OMC_HAVE_IPOPT` reports.
+//! Fortran and has no wasm build. The C runtime that a native omc runs in wasm
+//! gets it from omc ([`host`]); an in-wasm build of this one reports what a C
+//! runtime built without `OMC_HAVE_IPOPT` reports.
 //!
 //! **Precision.** The C code carries the time grid, the scaling factors and the
 //! Hessian accumulation in `long double` (x87 80-bit). wasm has no such type and
@@ -32,11 +32,18 @@ pub const UNAVAILABLE: &str = "Ipopt is needed but not available.";
 
 /// Whether this build can run `method="optimization"`.
 pub fn available() -> bool {
-    #[cfg(all(ipopt, feature = "std"))]
-    return ipopt::linked();
-    #[cfg(not(all(ipopt, feature = "std")))]
-    false
+    cfg!(all(ipopt, feature = "std"))
 }
+
+/// Ipopt's own banner (`IpoptAlgorithm::print_copyright_message`), verbatim. Ipopt
+/// prints it once per process. A run in the process of omc suppresses it (`sb`) and
+/// writes this one before each solve, as an executable has it.
+pub const IPOPT_BANNER: &str = "\n\
+    ******************************************************************************\n\
+    This program contains Ipopt, a library for large-scale nonlinear optimization.\n\
+    \u{20}Ipopt is released as open source code under the Eclipse Public License (EPL).\n\
+    \u{20}        For more information visit https://github.com/coin-or/Ipopt\n\
+    ******************************************************************************\n\n";
 
 /// What C's generated goal functions throw for a model translated without Optimica.
 pub const NOT_COMPILED: &str = "The model was not compiled with -g=Optimica and the corresponding goal \
@@ -308,14 +315,6 @@ mod run {
     /// What `performSimulation` reports when the step returns nonzero.
     pub const OPTIMIZATION_FAILED: &str = "model terminate | optimization failed.";
 
-    /// Ipopt's own banner (`IpoptApplication::PrintCopyrightMessage`), verbatim.
-    const IPOPT_BANNER: &str = "\n\
-        ******************************************************************************\n\
-        This program contains Ipopt, a library for large-scale nonlinear optimization.\n\
-        \u{20}Ipopt is released as open source code under the Eclipse Public License (EPL).\n\
-        \u{20}        For more information visit https://github.com/coin-or/Ipopt\n\
-        ******************************************************************************\n\n";
-
     /// C's `optimizationWithIpopt`: the options it sets, then `IpoptSolve`.
     fn solve(data: &mut OptData) -> i32 {
         let d = &data.dim;
@@ -360,11 +359,7 @@ mod run {
 
         nlp.num_option("tol", tol);
         nlp.str_option("evaluate_orig_obj_at_resto_trial", "yes");
-        // Ipopt prints its banner from a `static` guard, i.e. once per process. The C
-        // target forks a fresh executable per run, so every run shows it; here the
-        // runs share omc's process, so it is suppressed and written by hand where
-        // Ipopt would have printed it -- inside the solve, which `-ipopt_max_iter`
-        // below a zero skips entirely.
+        // Written below: see `IPOPT_BANNER`.
         nlp.str_option("sb", "yes");
 
         let print_level = if omclog::active(omclog::IPOPT_FULL) {
@@ -373,8 +368,10 @@ mod run {
             5
         } else if omclog::active(omclog::STATS) {
             3
-        } else {
+        } else if omclog::active(omclog::STDOUT) {
             2
+        } else {
+            0
         };
         nlp.int_option("print_level", print_level);
         nlp.int_option("file_print_level", 0);
@@ -485,7 +482,9 @@ mod run {
         if max_iter >= 0 {
             data.iter_ = 0;
             data.index = 1;
-            driver::log_line(omclog::STDOUT, omclog::INFO, IPOPT_BANNER);
+            if omclog::active(omclog::STDOUT) {
+                driver::log_line(omclog::STDOUT, omclog::INFO, super::IPOPT_BANNER);
+            }
             data.out = super::ipopt_out::Capture::begin();
             let mut vopt = core::mem::take(&mut data.ipop.vopt);
             let mut mult_g = core::mem::take(&mut data.ipop.mult_g);

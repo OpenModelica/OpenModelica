@@ -1,0 +1,52 @@
+// name: EscapeTime
+// keywords: optimization, Ipopt, initial guess, #8154
+// status: correct
+// teardown_command: rm -rf Escape_* Escape.* Escape output.log optimizeInput.csv
+//
+// With the start value 0 of the input, x goes to infinity at pi/2. The simulation
+// for the initial guess fails there, and the message tells what to do.
+
+setCommandLineOptions("+g=Optimica"); getErrorString();
+loadString("
+optimization Escape(objective = cost)
+  Real cost = x^2;
+  Real x(start = 0, fixed = true);
+  input Real u(min = -5, max = 5, nominal = 1.0, start = 0.0);
+equation
+  der(x) = 1 + x^2 + u;
+end Escape;
+"); getErrorString();
+echo(false);
+res := optimize(Escape, stopTime=2, numberOfIntervals=20, tolerance=1e-8);
+msg := res.messages;
+echo(true);
+regexBool(msg, "initial guess of the optimization failed at time 1.57");
+regexBool(msg, "use -ipopt_init=const");
+regexBool(msg, "Segmentation fault");
+regexBool(msg, "The simulation finished successfully");
+getErrorString();
+
+echo(false);
+res := optimize(Escape, stopTime=2, numberOfIntervals=20, tolerance=1e-8, simflags="-ipopt_init=const");
+msg := res.messages;
+echo(true);
+regexBool(msg, "The simulation finished successfully");
+abs(val(x, 2.0)) < 1e-3;
+getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// true
+// true
+// false
+// false
+// ""
+// true
+// true
+// true
+// ""
+// endResult

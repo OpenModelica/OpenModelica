@@ -57,6 +57,7 @@ protected
   import Call = NFCall;
   import ComponentRef = NFComponentRef;
   import Expression = NFExpression;
+  import FrontendInline = NFInline;
   import NFInstNode.InstNode;
   import InstContext = NFInstContext;
   import NFFunction.Function;
@@ -78,6 +79,8 @@ protected
 
   // Util
   import StringUtil;
+  import UnorderedMap;
+  import UnorderedSet;
 
 public
 // =========================================================================
@@ -370,11 +373,13 @@ public
       local
         Call call;
         Function fn;
-        UnorderedMap<ComponentRef, Expression> local_replacements;
+        UnorderedMap<ComponentRef, Expression> local_replacements, field_replacements;
         list<ComponentRef> input_crefs;
         ComponentRef local_cref;
         Option<Expression> binding_exp_opt;
         Expression binding_exp, body_exp, res_exp;
+        list<InstNode> event_nodes;
+        Pointer<Boolean> events_lost;
 
       case Expression.CALL(call = call as Call.TYPED_CALL(fn = fn)) guard(UnorderedMap.contains(fn.path, replacements)) algorithm
         // check if the function was previously replaced
@@ -392,25 +397,47 @@ public
               addInputArgTpl(tpl, local_replacements, false);
             end for;
 
+            // the inputs and local variables that keep the events of the arguments
+            event_nodes := if fn.attributes.generateEvents then {} else list(Util.tuple21(tpl) for tpl guard(hasEvents(Util.tuple22(tpl))) in List.zip(fn.inputs, call.arguments));
+            events_lost := Pointer.create(false);
+
             // add replacement rules for local (protected) variables
             for local_node in fn.locals loop
               local_cref      := ComponentRef.fromNode(local_node, InstNode.getType(local_node));
               binding_exp_opt := InstNode.getBindingExpOpt(local_node);
               if isSome(binding_exp_opt) then
+                if not listEmpty(event_nodes) then
+                  binding_exp := Util.getOption(binding_exp_opt);
+                  if Expression.contains(binding_exp, function isCrefOf(nodes = event_nodes)) then
+                    event_nodes := local_node :: event_nodes;
+                  end if;
+                  binding_exp_opt := SOME(wrapBodyEvents(binding_exp, event_nodes, events_lost));
+                end if;
                 // replace binding expression with already gathered input replacements
                 binding_exp := Expression.map(Util.getOption(binding_exp_opt), function applySimpleExp(replacements = local_replacements));
               else
                 // add a "wild" binding. This will result in unused outputs being ignored.
                 binding_exp := Expression.CREF(Type.UNKNOWN(), ComponentRef.WILD());
               end if;
-              addInputArgTpl((local_cref, binding_exp), local_replacements, false);
+              if Type.isRecord(ComponentRef.getComponentType(local_cref)) then
+                field_replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+                addInputArgTpl((local_cref, binding_exp), field_replacements, false);
+                resolveReplacements(field_replacements);
+                local_replacements := UnorderedMap.merge(local_replacements, field_replacements, sourceInfo());
+              else
+                addInputArgTpl((local_cref, binding_exp), local_replacements, false);
+              end if;
             end for;
 
             // get the expression from function body (fails if its not a single replacable assignment)
             body_exp := Function.getSingleBodyExp(fn);
             body_exp := Expression.expandLets(body_exp);
+            if not listEmpty(event_nodes) then
+              body_exp := wrapBodyEvents(body_exp, event_nodes, events_lost);
+            end if;
             // replace input withs arguments in expression
             body_exp := Expression.map(body_exp, function applySimpleExp(replacements = local_replacements));
+            body_exp := FrontendInline.replaceFunctionalInputs(body_exp, fn, call.arguments);
             // if any of the inputs had an undetermined size, retype the new body
             if not List.all(input_crefs, ComponentRef.sizeKnown) then
               body_exp := Typing.typeExp(body_exp, NFInstContext.RHS, sourceInfo(), true);
@@ -424,7 +451,10 @@ public
             res_exp := Expression.map(body_exp, function applyFuncExp(replacements = replacements, prev_replacements = prev_replacements, variables = variables));
 
             // wrap all event triggering expressions in noEvent() if the function is not supposed to trigger events
-            if not fn.attributes.generateEvents then
+            if Pointer.access(events_lost) then
+              // the events of the arguments can only be kept in a call
+              res_exp := exp;
+            elseif not fn.attributes.generateEvents and listEmpty(event_nodes) then
               res_exp := Expression.fakeMap(res_exp, wrapEvents);
             end if;
 
@@ -442,6 +472,44 @@ public
       else exp;
     end match;
   end applyFuncExp;
+
+  function resolveReplacements
+    "applies the replacements to each other, e.g. for the default values of
+    record fields that depend on other fields."
+    input UnorderedMap<ComponentRef, Expression> replacements;
+  protected
+    UnorderedSet<ComponentRef> visited = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+  algorithm
+    for cref in UnorderedMap.keyList(replacements) loop
+      resolveReplacement(cref, replacements, visited);
+    end for;
+  end resolveReplacements;
+
+  function resolveReplacement
+    input ComponentRef cref;
+    input UnorderedMap<ComponentRef, Expression> replacements;
+    input UnorderedSet<ComponentRef> visited;
+  algorithm
+    if UnorderedMap.contains(cref, replacements) and not UnorderedSet.contains(cref, visited) then
+      UnorderedSet.add(cref, visited);
+      UnorderedMap.add(cref, Expression.map(UnorderedMap.getOrFail(cref, replacements),
+        function resolveReplacementExp(replacements = replacements, visited = visited)), replacements);
+    end if;
+  end resolveReplacement;
+
+  function resolveReplacementExp
+    input output Expression exp;
+    input UnorderedMap<ComponentRef, Expression> replacements;
+    input UnorderedSet<ComponentRef> visited;
+  algorithm
+    exp := match exp
+      case Expression.CREF() algorithm
+        resolveReplacement(exp.cref, replacements, visited);
+        resolveReplacement(ComponentRef.stripSubscriptsAll(exp.cref), replacements, visited);
+      then applySimpleExp(exp, replacements);
+      else exp;
+    end match;
+  end resolveReplacementExp;
 
   function addInputArgTpl
     "adds an input to argument replacement and also adds
@@ -465,6 +533,10 @@ public
     if not listEmpty(children) then
       children_args := match arg
 
+        // another local variable of the function
+        case Expression.CREF(cref = ComponentRef.CREF()) guard(InstNode.isComponent(ComponentRef.node(arg.cref)))
+        then list(Expression.fromCref(child) for child in ComponentRef.getRecordChildren(arg.cref));
+
         // if the argument is a cref, get its children
         case Expression.CREF() algorithm
           tmp := BVariable.getRecordChildrenCref(arg.cref);
@@ -478,13 +550,11 @@ public
         case Expression.CALL(call = call as Call.TYPED_CALL(fn = fn)) algorithm
           if Function.isDefaultRecordConstructor(fn) then
             children_args := call.arguments;
-          elseif Function.isNonDefaultRecordConstructor(fn) then
-            // ToDo: this has to be mapped correctly with the body.
-            //   for non default record constructors its not always the
-            //   case that inputs map 1:1 to attributes
-            children_args := call.arguments;
           else
-            children_args := Expression.getRecordElements(arg);
+            children_args := match getConstructorElements(fn)
+              case SOME(children_args) then list(FrontendInline.replaceInputs(elem, fn, call.arguments) for elem in children_args);
+              else Expression.getRecordElements(arg);
+            end match;
           end if;
         then children_args;
 
@@ -499,6 +569,23 @@ public
       end if;
     end if;
   end addInputArgTpl;
+
+  function getConstructorElements
+    "returns the record elements that a non default record constructor creates, in terms of its
+    inputs. NONE() if it is no such constructor or if it can not be inlined."
+    input Function fn;
+    output Option<list<Expression>> elements = NONE();
+  algorithm
+    if Function.isNonDefaultRecordConstructor(fn) then
+      elements := match FrontendInline.getConstructorRecord(fn)
+        local
+          list<Expression> fields;
+        case SOME(Expression.RECORD(elements = fields))
+        then SOME(if fn.attributes.generateEvents then fields else list(wrapEvents(field) for field in fields));
+        else NONE();
+      end match;
+    end if;
+  end getConstructorElements;
 
   function recordChildArg
     "constant record children are replaced by their literal binding, since constants
@@ -522,51 +609,114 @@ public
     end if;
   end recordChildArg;
 
+  function hasEvents
+    "returns true if the expression can trigger events"
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case Expression.CREF()      then false;
+      case Expression.CALL()      guard(Expression.isCallNamed(exp, "noEvent")) then false;
+      case Expression.CALL()      guard(Expression.isCallNamed(exp, "sample"))  then true;
+      case Expression.RELATION()  guard(not Type.isDiscrete(Expression.typeOf(exp.exp1)))
+      then Expression.variability(exp) >= NFPrefixes.Variability.DISCRETE;
+      else Expression.containsShallow(exp, hasEvents);
+    end match;
+  end hasEvents;
+
+  function isCrefOf
+    input Expression exp;
+    input list<InstNode> nodes;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case Expression.CREF(cref = ComponentRef.CREF())
+      then List.any(nodes, function InstNode.refEqual(node2 = ComponentRef.node(ComponentRef.firstNonScope(exp.cref))));
+      else false;
+    end match;
+  end isCrefOf;
+
+  function wrapBodyEvents
+    "wraps the events of a function body in noEvent(), but not the variables that keep the events of the arguments"
+    input output Expression exp;
+    input list<InstNode> event_nodes;
+    input Pointer<Boolean> events_lost "true if a variable with events is part of a noEvent()";
+  algorithm
+    exp := match exp
+      case Expression.CREF() then exp;
+
+      case Expression.IF() algorithm
+        exp.condition   := wrapConditionEvents(exp.condition, event_nodes, events_lost);
+        exp.trueBranch  := wrapBodyEvents(exp.trueBranch, event_nodes, events_lost);
+        exp.falseBranch := wrapBodyEvents(exp.falseBranch, event_nodes, events_lost);
+      then exp;
+
+      case Expression.RELATION()  then wrapConditionEvents(exp, event_nodes, events_lost);
+      case Expression.LBINARY()   then wrapConditionEvents(exp, event_nodes, events_lost);
+      case Expression.LUNARY()    then wrapConditionEvents(exp, event_nodes, events_lost);
+
+      else Expression.mapShallow(exp, function wrapBodyEvents(event_nodes = event_nodes, events_lost = events_lost));
+    end match;
+  end wrapBodyEvents;
+
+  function wrapConditionEvents
+    input output Expression exp;
+    input list<InstNode> event_nodes;
+    input Pointer<Boolean> events_lost;
+  algorithm
+    exp := match exp
+      case Expression.CREF() then exp;
+
+      case _ guard(not Expression.contains(exp, function isCrefOf(nodes = event_nodes)))
+      then if Expression.isLiteral(exp) then exp else wrapEvent(exp);
+
+      // a discrete relation only changes at the events of its operands
+      case Expression.RELATION() guard(not Type.isDiscrete(Expression.typeOf(exp.exp1))) algorithm
+        Pointer.update(events_lost, true);
+      then exp;
+
+      case Expression.CALL() guard(Expression.isCallNamed(exp, "noEvent")) algorithm
+        Pointer.update(events_lost, true);
+      then exp;
+
+      else Expression.mapShallow(exp, function wrapConditionEvents(event_nodes = event_nodes, events_lost = events_lost));
+    end match;
+  end wrapConditionEvents;
+
   function wrapEvents
     input output Expression exp;
   algorithm
     exp := match exp
       case Expression.IF() algorithm
         // wrap the condition in noEvent() if it does not have a noEvent() yet
-        exp.condition := match exp.condition
-          case Expression.CALL() guard(Expression.isCallNamed(exp.condition, "noEvent")) then exp.condition;
-          else Expression.CALL(Call.makeTypedCall(
-            fn          = NFBuiltinFuncs.NO_EVENT,
-            args        = {exp.condition},
-            variability = Expression.variability(exp.condition),
-            purity      = NFPrefixes.Purity.PURE));
-        end match;
+        exp.condition   := if Expression.isCallNamed(exp.condition, "noEvent") then exp.condition else wrapEvent(exp.condition);
         exp.trueBranch  := Expression.mapShallow(exp.trueBranch, wrapEvents);
         exp.falseBranch := Expression.mapShallow(exp.falseBranch, wrapEvents);
       then exp;
 
       // wrap all relations in noEvent()
-      case Expression.RELATION() algorithm
-      then Expression.CALL(Call.makeTypedCall(
-        fn          = NFBuiltinFuncs.NO_EVENT,
-        args        = {exp},
-        variability = Expression.variability(exp),
-        purity      = NFPrefixes.Purity.PURE));
+      case Expression.RELATION() then wrapEvent(exp);
 
       // wrap all logical binaries in noEvent()
-      case Expression.LBINARY() algorithm
-      then Expression.CALL(Call.makeTypedCall(
-        fn          = NFBuiltinFuncs.NO_EVENT,
-        args        = {exp},
-        variability = Expression.variability(exp),
-        purity      = NFPrefixes.Purity.PURE));
+      case Expression.LBINARY() then wrapEvent(exp);
 
       // wrap all logical unaries in noEvent()
-      case Expression.LUNARY() algorithm
-      then Expression.CALL(Call.makeTypedCall(
-        fn          = NFBuiltinFuncs.NO_EVENT,
-        args        = {exp},
-        variability = Expression.variability(exp),
-        purity      = NFPrefixes.Purity.PURE));
+      case Expression.LUNARY() then wrapEvent(exp);
 
       else Expression.mapShallow(exp, wrapEvents);
     end match;
   end wrapEvents;
+
+  function wrapEvent
+    input output Expression exp;
+  algorithm
+    exp := Expression.CALL(Call.makeTypedCall(
+      fn          = NFBuiltinFuncs.NO_EVENT,
+      args        = {exp},
+      variability = Expression.variability(exp),
+      purity      = NFPrefixes.Purity.PURE,
+      returnType  = Expression.typeOf(exp)));
+  end wrapEvent;
 
   annotation(__OpenModelica_Interface="nbackend");
 end NBReplacements;

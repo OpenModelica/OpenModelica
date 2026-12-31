@@ -392,7 +392,7 @@ fn read_dimension(v: &XmlVar, dim: &mut DIMENSION_INFO) {
 fn should_filter(v: &XmlVar) -> c_int {
     let ep = unsafe { crate::support::omc_flag[FLAG_EMIT_PROTECTED] } != 0;
     let ihr = unsafe { crate::support::omc_flag[FLAG_IGNORE_HIDERESULT] } != 0;
-    let protected = v.get("isProtected") == "true";
+    let protected = v.get("isProtected") == "true" && v.get("hideResult") != "false";
     let hide = v.get("hideResult") == "true";
     let encrypted = v.get("isEncrypted") == "true";
     let mut filter = protected || hide;
@@ -523,11 +523,80 @@ pub fn mk_scon_persist(s: &str) -> *mut c_void {
     unsafe { omc_string_new_persist(c.as_ptr()) }
 }
 
+use openmodelica_sim_meta::omclog;
+
+fn check_changeable(v: &XmlVar) -> bool {
+    let changeable = v.get("isValueChangeable") == "true";
+    if !changeable {
+        omclog::warning!(
+            omclog::STDOUT,
+            false,
+            "It is not possible to override the following quantity: {}\nIt seems to be structural, final, protected or evaluated or has a non-constant binding.",
+            v.var.name
+        );
+    }
+    changeable
+}
+
+/// Move the overrides of alias variables to the variables they refer to: an
+/// alias variable has no start value of its own.
+fn move_alias_overrides(
+    xml: &InitXml,
+    map: &mut Vec<(String, String)>,
+    index: &mut HashMap<String, usize>,
+    used: &mut Vec<bool>,
+) -> Result<(), String> {
+    for v in ["rAli", "iAli", "bAli", "sAli"]
+        .iter()
+        .flat_map(|g| xml.group(g))
+        .flatten()
+    {
+        let name = &v.var.name;
+        let Some(&k) = index.get(&**name) else { continue };
+        used[k] = true;
+        if !check_changeable(v) {
+            continue;
+        }
+        let given = map[k].1.clone();
+        omclog::info!(omclog::SOLVER, false, "override {name} = {given}");
+        let mut value = override_number(v, &xml.enumerations, given.clone())?;
+        if v.get("alias") == "negatedAlias" {
+            value =
+                negated_start(v, &value).ok_or_else(|| format!("Invalid value in override flag: {name}={given}"))?;
+        }
+        let target = v.get("aliasVariable").into_owned();
+        match index.get(&target) {
+            Some(&t) => {
+                let old = &map[t].1;
+                omclog::warning!(
+                    omclog::STDOUT,
+                    false,
+                    "You are overriding variable: {target}={old} again with {name}={given}.",
+                );
+                map[t].1 = value;
+            }
+            None => {
+                index.insert(target.clone(), map.len());
+                map.push((target, value));
+                used.push(false);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The start value of the target of a negated alias.
+fn negated_start(v: &XmlVar, value: &str) -> Option<String> {
+    if v.var.base_type == init::BOOLEAN {
+        return Some(if matches!(value, "true" | "1") { "false" } else { "true" }.to_string());
+    }
+    value.parse::<f64>().ok().map(|x| (-x).to_string())
+}
+
 /// C's `doOverride`: `-override` / `-overrideFile` rewrite the `start` attribute
 /// of every quantity the XML marks `isValueChangeable`, before anything reads it.
 /// The walk is in C's order, so the log lines and warnings come out in it too.
-pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::SimFlags) {
-    use openmodelica_sim_meta::omclog;
+pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::SimFlags) -> Result<(), String> {
     let raw = flags.override_raw.as_deref();
     let file = flags.override_file.as_ref();
     if let (Some(raw), Some((path, _))) = (raw, file) {
@@ -538,7 +607,7 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
     }
     if raw.is_none() && file.is_none() {
         omclog::info(omclog::SOLVER, false, "NO override given on the command line.");
-        return;
+        return Ok(());
     }
     fn given(v: Option<&str>) -> &str {
         v.unwrap_or("[not given]")
@@ -573,6 +642,7 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
         }
     }
     let mut used: Vec<bool> = vec![false; map.len()];
+    move_alias_overrides(xml, &mut map, &mut index, &mut used)?;
 
     // C walks `rSta`/`rDer` together by index, then the rest group by group; only
     // the two real-parameter groups warn about a value near zero.
@@ -605,26 +675,6 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
             false,
         ),
         ("sPar", read_long(xml.md("numberOfStringParameters"), 0) as usize, false),
-        (
-            "rAli",
-            read_long(xml.md("numberOfRealAlgebraicAliasVariables"), 0) as usize,
-            false,
-        ),
-        (
-            "iAli",
-            read_long(xml.md("numberOfIntegerAliasVariables"), 0) as usize,
-            false,
-        ),
-        (
-            "bAli",
-            read_long(xml.md("numberOfBooleanAliasVariables"), 0) as usize,
-            false,
-        ),
-        (
-            "sAli",
-            read_long(xml.md("numberOfStringAliasVariables"), 0) as usize,
-            false,
-        ),
     ];
     // C interleaves the two state groups; the rest follow in order.
     let order: Vec<(&str, usize, bool)> = {
@@ -649,16 +699,12 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
         let name = v.get("name").to_string();
         let Some(&k) = index.get(&name) else { continue };
         used[k] = true;
-        let value = map[k].1.clone();
-        if v.get("isValueChangeable") != "true" {
-            omclog::warning!(
-                omclog::STDOUT,
-                false,
-                "It is not possible to override the following quantity: {name}\nIt seems to be structural, final, protected or evaluated or has a non-constant binding.",
-            );
+        let mut value = map[k].1.clone();
+        if !check_changeable(v) {
             continue;
         }
         omclog::info!(omclog::SOLVER, false, "override {name} = {value}");
+        value = override_number(v, &xml.enumerations, value)?;
         if warn_small && value.parse::<f64>().map(|x| x.abs() < 1e-6).unwrap_or(false) {
             omclog::warning!(
                 omclog::STDOUT,
@@ -678,6 +724,30 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
         }
     }
     omclog::info(omclog::SOLVER, false, "override done!");
+    Ok(())
+}
+
+/// The number of an `-override` value: the value itself, or the position of an
+/// enumeration literal, with or without the name of its type.
+fn override_number(v: &XmlVar, enumerations: &HashMap<String, Vec<String>>, value: String) -> Result<String, String> {
+    let base = v.var.base_type;
+    if v.var.has(init::ARRAY) || !matches!(base, init::REAL | init::INTEGER | init::ENUMERATION) {
+        return Ok(value);
+    }
+    if base == init::ENUMERATION
+        && let Some(literals) = enumerations.get(&v.var.declared_type)
+        && let Some(k) = literals.iter().position(|l| {
+            value
+                .strip_suffix(l.as_str())
+                .is_some_and(|q| q.is_empty() || q.ends_with('.'))
+        })
+    {
+        return Ok((k + 1).to_string());
+    }
+    if value.parse::<f64>().is_ok() || value == "true" || value == "false" {
+        return Ok(value);
+    }
+    Err(format!("Invalid value in override flag: {}={value}", v.var.name))
 }
 
 /// `readModelSizes`: the numbers of variables, events, systems, ... of the
@@ -953,13 +1023,11 @@ fn read_alias(out: *mut DATA_ALIAS, vars: &[Option<XmlVar>], count: usize, maps:
     }
 }
 
-/// C's `initializeOutputFilter` (`simulation_runtime.cpp`): `variableFilter` as a
+/// C's `initializeOutputFilter` (`simulation_runtime.c`): `variableFilter` as a
 /// POSIX extended regex over every result name, on top of the protected/hidden
-/// verdicts `read_variables` left. An alias that matches keeps the variable it
-/// names; a parameter alias only where the format writes parameters cheaply
-/// (`mat`).
+/// verdicts `read_variables` left. An alias of time is never dropped.
 #[cfg(feature = "standalone")]
-pub fn initialize_output_filter(md: &mut MODEL_DATA, filter: &str, cheap_aliases_and_params: bool) {
+pub fn initialize_output_filter(md: &mut MODEL_DATA, filter: &str) {
     let pattern = format!("^({filter})$");
     if pattern == "^(.*)$" {
         return;
@@ -979,7 +1047,7 @@ pub fn initialize_output_filter(md: &mut MODEL_DATA, filter: &str, cheap_aliases
         !name.to_str().is_ok_and(|n| re.is_match(n)) as modelica_boolean
     };
     macro_rules! filter_group {
-        ($n:expr, $vars:expr, $n_alias:expr, $aliases:expr, $params:expr) => {{
+        ($n:expr, $vars:expr, $n_alias:expr, $aliases:expr) => {{
             for i in 0..$n as usize {
                 let v = unsafe { &mut *$vars.add(i) };
                 if v.filterOutput == 0 {
@@ -988,23 +1056,8 @@ pub fn initialize_output_filter(md: &mut MODEL_DATA, filter: &str, cheap_aliases
             }
             for i in 0..$n_alias as usize {
                 let al = unsafe { &mut *$aliases.add(i) };
-                if al.filterOutput != 0 {
-                    continue;
-                }
-                match al.aliasType {
-                    0 => {
-                        al.filterOutput = dropped(al.info.name);
-                        if al.filterOutput == 0 {
-                            unsafe { (*$vars.add(al.nameID as usize)).filterOutput = 0 };
-                        }
-                    }
-                    1 => {
-                        al.filterOutput = dropped(al.info.name);
-                        if al.filterOutput == 0 && cheap_aliases_and_params {
-                            unsafe { (*$params.add(al.nameID as usize)).filterOutput = 0 };
-                        }
-                    }
-                    _ => {}
+                if al.filterOutput == 0 && al.aliasType != 2 {
+                    al.filterOutput = dropped(al.info.name);
                 }
             }
         }};
@@ -1013,28 +1066,24 @@ pub fn initialize_output_filter(md: &mut MODEL_DATA, filter: &str, cheap_aliases
         md.nVariablesRealArray,
         md.realVarsData,
         md.nAliasRealArray,
-        md.realAlias,
-        md.realParameterData
+        md.realAlias
     );
     filter_group!(
         md.nVariablesIntegerArray,
         md.integerVarsData,
         md.nAliasIntegerArray,
-        md.integerAlias,
-        md.integerParameterData
+        md.integerAlias
     );
     filter_group!(
         md.nVariablesBooleanArray,
         md.booleanVarsData,
         md.nAliasBooleanArray,
-        md.booleanAlias,
-        md.booleanParameterData
+        md.booleanAlias
     );
     filter_group!(
         md.nVariablesStringArray,
         md.stringVarsData,
         md.nAliasStringArray,
-        md.stringAlias,
-        md.stringParameterData
+        md.stringAlias
     );
 }

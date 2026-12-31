@@ -2,6 +2,7 @@ TEST = ../../../../rtest -v
 
 TESTFILES = \
 algorithmLocalBuffer.mos \
+algorithmLoopInBranch.mos \
 subscriptDependency.mos \
 ifNoEventCondition.mos \
 compositeEvent.mos \
@@ -21,13 +22,21 @@ algorithmWhenForLoop.mos\
 mathEvents.mos\
 mathEventsFor.mos\
 relationSlotsFor.mos\
+reinitStates.mos\
 sampleFor.mos\
+nestedIterators.mos\
 compositeRelationEvents.mos\
+inlineArgumentEvents.mos \
 noEventReduction.mos\
 infoJsonEquationOrder.mos\
 discreteSampleCondition.mos\
 algorithmWhenConditionOrder.mos\
+algorithmWhenConditionLoop.mos \
 whenForLoopEdge.mos\
+whenBranchSplit.mos \
+whenTupleGroups.mos \
+whenArrayElements.mos\
+forLoopSample.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

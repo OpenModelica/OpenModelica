@@ -715,9 +715,22 @@ pub(crate) fn dae_exp_binary(exp: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut D
                 };
                 rc_spill_array(ty, &cat!("pow_alloc_", ty, "_scalar(", &e1, ", ", &e2, ")"), pre, d)
             }
-            Op::POW_SCALAR_ARRAY { .. } => error("daeExpBinary:ERR for POW_SCALAR_ARRAY not implemented"),
+            Op::POW_SCALAR_ARRAY { .. } => rc_spill_array(
+                "real_array",
+                &cat!("pow_alloc_scalar_real_array(", &e1, ", ", &e2, ")"),
+                pre,
+                d,
+            ),
             Op::POW_ARR { .. } => error("daeExpBinary:ERR for POW_ARR not implemented"),
-            Op::POW_ARR2 { .. } => error("daeExpBinary:ERR for POW_ARR2 not implemented"),
+            Op::POW_ARR2 { .. } => {
+                array_size_check(pre, exp, &e1, &e2, ctx)?;
+                rc_spill_array(
+                    "real_array",
+                    &cat!("pow_alloc_real_array(", &e1, ", ", &e2, ")"),
+                    pre,
+                    d,
+                )
+            }
             _ => error("daeExpBinary:ERR"),
         }
     } else {
@@ -1123,7 +1136,7 @@ pub(crate) fn dae_exp_record(rec: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut D
                 rc_assign_retain(
                     w,
                     &exp_type_from_exp_array_if(exp)?,
-                    &cat!(&name, "._", System::unquoteIdentifier(compn.clone())),
+                    &record_member(&name, compn),
                     &dae_exp(exp, ctx, pre, d)?,
                 )?;
             }

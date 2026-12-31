@@ -88,7 +88,13 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
     use DAE::Exp as E;
     match e {
         E::SHARED_LITERAL { exp, .. } => return compile_flat(ctx, exp, fields),
-        E::RECORD { exps, comp, .. } => {
+        E::UNBOX { exp, .. } if c_records::boxed_record_literal(exp) => return compile_flat(ctx, exp, fields),
+        E::RECORD { exps, comp, .. }
+        | E::METARECORDCALL {
+            args: exps,
+            fieldNames: comp,
+            ..
+        } => {
             let expv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**exps).into_iter().collect();
             let compv: Vec<&ArcStr> = (&**comp).into_iter().collect();
             if expv.len() == fields.len() && compv.len() == fields.len() {
@@ -110,7 +116,10 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
             let mut out = Vec::with_capacity(fields.len());
             for ((_, t), f) in fields.iter().zip(&decl) {
                 let field_cref = cref_append_field(componentRef, &f.name, f.ty.clone());
-                let w = compile_sim_cref_read(ctx, &field_cref)?.ok_or("Codegen: record not lowered")?;
+                let w = match constant_member(ctx, &field_cref, &leaf_ty, &f.name) {
+                    Some(value) => compile_exp(ctx, &value)?,
+                    None => compile_sim_cref_read(ctx, &field_cref)?.ok_or("Codegen: record not lowered")?,
+                };
                 coerce(ctx, w, t.wty());
                 let v = ctx.alloc_temp(t.vty());
                 ctx.emit(we::Instruction::LocalSet(v));
@@ -159,6 +168,7 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
                 }
             }
         }
+        E::CALL { .. } if let Some(arg) = identity_builtin_arg(e) => return compile_flat(ctx, &arg, fields),
         E::CALL { path, expLst, attr } if !attr.isFunctionPointerCall => {
             let mangled = mangle(path)?;
             if let Some(functions) = ctx.c_function(&mangled) {

@@ -57,6 +57,12 @@ pub fn eval(command: ArcStr) -> Result<(bool, ArcStr)> {
     Main::handleCommand(command)
 }
 
+/// For a host that caught a panic of an API function: the panic skipped
+/// `NFInstContext.restoreApiMode`.
+pub fn reset_api_mode() {
+    openmodelica_util::Globals::nfApiMode.set(None);
+}
+
 /// Request cancellation of any running in-process op — simulation, or a long
 /// frontend/loader/backend call (cross-thread; the op then returns a "cancelled"
 /// error, leaving omc consistent). Routes to the shared `metamodelica::cancel`
@@ -81,6 +87,11 @@ pub fn set_pump_callback(f: Option<extern "C" fn()>) {
 /// an in-process host to fill a progress bar from its pump callback.
 pub fn progress_permille() -> i32 {
     metamodelica::cancel::progress_permille()
+}
+
+/// See [`metamodelica::cancel::progress_message`].
+pub fn progress_message() -> String {
+    metamodelica::cancel::progress_message()
 }
 
 /// Last reported progress phase (a `metamodelica::cancel::PHASE_*` value).
@@ -113,6 +124,8 @@ pub fn instantiate_flat(class_name: &str) -> Result<(metamodelica::reflect::Node
     use openmodelica_nf_frontend::NFFlatten::FunctionTreeImpl;
     let path = openmodelica_frontend_dump::AbsynUtil::stringPath(ArcStr::from(class_name))?;
     let (flat, functions, _) = crate::CevalScriptBackend::runFrontEndWorkNF(path, false, false)?;
+    // The caller keeps the model while it evaluates other commands.
+    openmodelica_util_datatypes_basic::MutableWeak::disown_roots();
     let functions = FunctionTreeImpl::listValues(&functions, metamodelica::nil());
     Ok((
         flat,

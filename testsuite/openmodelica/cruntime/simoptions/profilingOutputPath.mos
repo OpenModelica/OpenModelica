@@ -1,0 +1,37 @@
+// name:     profilingOutputPath
+// keywords: simulation flags outputPath profiling
+// status:   correct
+// teardown_command: rm -rf ProfilingOutputPath*
+//
+// The files of the profile are in the directory of -outputPath.
+
+loadString("
+model ProfilingOutputPath
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+end ProfilingOutputPath;
+"); getErrorString();
+setCommandLineOptions("--profiling=blocks"); getErrorString();
+mkdir("ProfilingOutputPath.out");
+echo(false);
+r := simulate(ProfilingOutputPath, simflags = "-outputPath=ProfilingOutputPath.out");
+echo(true);
+r.messages;
+regularFileExists({"ProfilingOutputPath.out/ProfilingOutputPath_prof.json", "ProfilingOutputPath.out/ProfilingOutputPath_prof.xml"});
+regularFileExists({"ProfilingOutputPath_prof.json", "ProfilingOutputPath_prof.xml"});
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// true
+// "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// LOG_STDOUT        | info    | Time measurements are stored in ProfilingOutputPath.out/ProfilingOutputPath_prof.json
+// "
+// {true, true}
+// {false, false}
+// endResult

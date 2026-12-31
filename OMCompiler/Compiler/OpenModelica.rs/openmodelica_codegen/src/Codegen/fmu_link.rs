@@ -2,7 +2,7 @@
 //! platform with the lld of the installation: the objects of the model, the FMI
 //! interface and the runtime libraries of that platform in `lib/<libdir>/omc`.
 //! It needs no SDK, and a C compiler only for the code of `Include`
-//! annotations, see [`compile_c`]. Linux and macOS resolve the C library
+//! annotations, see [`compile_c`]. Linux, FreeBSD and macOS resolve the C library
 //! when the FMU is loaded; Windows imports it from the DLLs that
 //! `share/omc/runtime/c/windows/*.def` describe. The shared libraries of
 //! external functions go into the FMU, see [`copy_dependencies`].
@@ -33,6 +33,15 @@ const RUNTIME: &[&str] = &[
     "btf",
     "suitesparseconfig",
     "lis",
+];
+
+/// ModelicaUtilities, which shared libraries of the model call.
+const UTILITIES: &[&str] = &[
+    "Modelica*Message",
+    "Modelica*Warning",
+    "Modelica*Error",
+    "ModelicaAllocateString*",
+    "ModelicaDuplicateString*",
 ];
 
 /// The libraries of the Modelica Standard Library that the nightly builds for
@@ -142,15 +151,18 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
     let objects: Vec<String> = fmu.objects.iter().map(|o| absolute(o)).collect();
     let file_name = format!("{}{}", fmu.model_id, fmu.platform.ext);
     match fmu.machine.os {
-        Os::Linux => {
+        os @ (Os::Linux | Os::FreeBsd) => {
             let script = tmp.join(format!("{}.ver", fmu.model_id));
-            let globals: String = fmu.apis.iter().map(|a| format!("{a}*; ")).collect();
+            let apis = fmu.apis.iter().map(|a| format!("{a}*; "));
+            let globals: String = apis.chain(UTILITIES.iter().map(|u| format!("{u}; "))).collect();
             write(&script, format!("{{ global: {globals}local: *; }};\n").as_bytes())?;
             args.extend(
                 [
                     "-flavor",
                     "gnu",
                     "-shared",
+                    // The importer can have functions with the same names.
+                    "-Bsymbolic",
                     "--eh-frame-hdr",
                     "-z",
                     "relro",
@@ -163,6 +175,9 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                 ]
                 .map(str::to_string),
             );
+            if os == Os::FreeBsd {
+                args.extend(["-m", "elf_x86_64_fbsd", "-z", "origin"].map(str::to_string));
+            }
             args.extend(["-soname".into(), file_name.clone(), "-o".into(), out.clone()]);
             args.push(format!("--version-script={}", script.display()));
             // DT_RPATH: unlike DT_RUNPATH, it also finds what an external library needs.
@@ -173,6 +188,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
             for api in fmu.apis {
                 args.extend(["-u".into(), entry(api).to_string()]);
             }
+            args.extend(["-u".into(), "ModelicaError".into()]);
             args.extend(objects.iter().cloned());
             // As a C compiler driver: the directories of the model, then those of the system.
             #[cfg(not(target_arch = "wasm32"))]
@@ -180,7 +196,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                 args.extend(
                     dirs.iter()
                         .cloned()
-                        .chain(super::link::linux_library_dirs())
+                        .chain(super::link::elf_library_dirs())
                         .map(|d| format!("-L{d}")),
                 );
             }
@@ -198,7 +214,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
             // The functions of a 128-bit long double, for SUNDIALS on aarch64.
             args.extend(find_library(&runtime_dirs, "gcc_fmu"));
             args.push("--end-group".into());
-            args.extend(c_library_stubs(&lld, fmu.machine.arch)?);
+            args.extend(c_library_stubs(&lld, fmu.machine)?);
         }
         Os::MacOs => {
             let tbd = tmp.join("libSystem.tbd");
@@ -238,6 +254,10 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                 args.extend(["-exported_symbol".into(), format!("_{api}*")]);
                 args.extend(["-u".into(), format!("_{}", entry(api))]);
             }
+            for utility in UTILITIES {
+                args.extend(["-exported_symbol".into(), format!("_{utility}")]);
+            }
+            args.extend(["-u".into(), "_ModelicaError".into()]);
             args.extend(objects.iter().cloned());
             args.extend(libs);
             for dylib in &shared {
@@ -364,7 +384,7 @@ fn platform_dirs(dirs: &[String], platform: &Platform, home: &str) -> Vec<String
 /// contains, before a shared one.
 fn find_external(dirs: &[String], machine: Machine, name: &str) -> Option<String> {
     let files = match machine.os {
-        Os::Linux => vec![format!("lib{name}.a"), format!("lib{name}.so")],
+        Os::Linux | Os::FreeBsd => vec![format!("lib{name}.a"), format!("lib{name}.so")],
         Os::MacOs => vec![format!("lib{name}.a"), format!("lib{name}.dylib")],
         Os::Windows => vec![
             format!("{name}.lib"),
@@ -381,7 +401,7 @@ fn find_external(dirs: &[String], machine: Machine, name: &str) -> Option<String
 /// The LAPACK for a model that has none in its library directories.
 fn find_lapack(dirs: &[String], os: Os, tmp: &Path) -> Result<Option<String>, String> {
     let file = match os {
-        Os::Linux => "libopenblas.so.0",
+        Os::Linux | Os::FreeBsd => "libopenblas.so.0",
         Os::Windows => "libopenblas.dll",
         Os::MacOs => {
             let tbd = tmp.join("Accelerate.tbd");
@@ -480,7 +500,7 @@ fn is_shared(file: &str) -> bool {
 /// with `system`.
 fn copy_dependencies(binary: &str, dirs: &[String], system: bool) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
-    let system_dirs = super::link::linux_library_dirs();
+    let system_dirs = super::link::elf_library_dirs();
     #[cfg(target_arch = "wasm32")]
     let system_dirs: Vec<String> = Vec::new();
     let dirs: Vec<&String> = match system {
@@ -615,14 +635,20 @@ fn run_lld(lld: &str, args: &[String]) -> Result<Run, String> {
         .args(args)
         .output()
         .map_err(|e| format!("{lld}: {e}"))?;
-    Ok(Run {
-        ok: run.status.success(),
-        output: format!(
-            "{}{}",
-            String::from_utf8_lossy(&run.stdout),
-            String::from_utf8_lossy(&run.stderr)
-        ),
-    })
+    let ok = run.status.success();
+    let mut output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    // The lld of FreeBSD's base system links only ELF and says nothing else.
+    if !ok && output.trim().is_empty() {
+        output = format!(
+            "{lld} cannot link for this platform: {}",
+            args[..args.len().min(2)].join(" ")
+        );
+    }
+    Ok(Run { ok, output })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -902,37 +928,83 @@ fn tbd_file(install_name: &str, symbols: &[String]) -> String {
     )
 }
 
-/// Shared objects with no symbols named as the C library of glibc, so that the
-/// FMU depends on them; its references are resolved when it is loaded.
-fn c_library_stubs(lld: &str, arch: Arch) -> Result<Vec<String>, String> {
-    use object::write::Object;
-    let dir = scratch_dir()?.join(format!("{arch:?}"));
+/// The functions of FreeBSD's libc.so.7 that have an older version too, as a
+/// version script with the default versions. The loader binds a reference
+/// without a version to the oldest one, e.g. to the `stat` that fills the
+/// `struct stat` of FreeBSD 11.
+const FREEBSD_LIBC: &str = "
+FBSD_1.1 { __semctl; acl_add_perm; acl_delete_perm; acl_get_perm_np; msgctl; semctl; shmctl; };
+FBSD_1.2 { openat; sem_close; sem_destroy; sem_getvalue; sem_init; sem_open; sem_post; sem_timedwait;
+  sem_trywait; sem_unlink; sem_wait; setcontext; swapcontext; };
+FBSD_1.5 { alphasort; basename; devname; devname_r; dirname; fhstat; fhstatfs; fstat; fstatat; fstatfs;
+  fts_children; fts_close; fts_get_clientptr; fts_get_stream; fts_open; fts_read; fts_set;
+  fts_set_clientptr; ftw; getdents; getdirentries; getfsstat; getmntinfo; glob; globfree; kevent; lstat;
+  mknod; mknodat; nftw; readdir; readdir_r; scandir; stat; statfs; };
+FBSD_1.6 { getlogin_r; rand; regcomp; srand; };
+FBSD_1.7 { qsort_r; swapoff; };
+FBSD_1.8 { getgroups; initgroups; setgroups; timezone; };
+";
+
+/// Shared objects named as the C library of the platform, so that the FMU
+/// depends on them; its references are resolved when it is loaded. They have
+/// only the functions whose version the FMU must name.
+fn c_library_stubs(lld: &str, machine: Machine) -> Result<Vec<String>, String> {
+    let dir = scratch_dir()?.join(format!("{:?}-{:?}", machine.os, machine.arch));
     fs::create_dir_all(&dir.to_string_lossy()).map_err(|e| e.to_string())?;
-    let empty = dir.join("empty.o");
-    let bytes = Object::new(object::BinaryFormat::Elf, object_arch(arch), object::Endianness::Little)
-        .write()
-        .map_err(|e| e.to_string())?;
-    write(&empty, &bytes)?;
-    let mut stubs = Vec::new();
-    for soname in ["libm.so.6", "libpthread.so.0", "libdl.so.2", "libc.so.6"] {
-        let stub = dir.join(soname);
-        if !fs::is_file(&stub.to_string_lossy()) {
-            let args = ["-flavor", "gnu", "-shared", "-soname", soname, "-o"]
-                .map(str::to_string)
-                .into_iter()
-                .chain([
-                    stub.to_string_lossy().into_owned(),
-                    empty.to_string_lossy().into_owned(),
-                ])
-                .collect::<Vec<_>>();
-            let run = run_lld(lld, &args)?;
-            if !run.ok {
-                return Err(run.output);
-            }
-        }
-        stubs.push(stub.to_string_lossy().to_string());
+    let libraries: &[(&str, &str)] = match machine.os {
+        Os::FreeBsd => &[("libm.so.5", ""), ("libthr.so.3", ""), ("libc.so.7", FREEBSD_LIBC)],
+        _ => &[
+            ("libm.so.6", ""),
+            ("libpthread.so.0", ""),
+            ("libdl.so.2", ""),
+            ("libc.so.6", ""),
+        ],
+    };
+    libraries
+        .iter()
+        .map(|(soname, versions)| stub(lld, machine.arch, &dir, soname, versions))
+        .collect()
+}
+
+/// A shared object `soname` with the functions of the version script `versions`.
+fn stub(lld: &str, arch: Arch, dir: &Path, soname: &str, versions: &str) -> Result<String, String> {
+    use object::write::{Object, StandardSection, Symbol, SymbolSection};
+    let path = |ext: &str| dir.join(format!("{soname}{ext}"));
+    let out = path("").to_string_lossy().into_owned();
+    if fs::is_file(&out) {
+        return Ok(out);
     }
-    Ok(stubs)
+    let mut code = Object::new(object::BinaryFormat::Elf, object_arch(arch), object::Endianness::Little);
+    let text = code.section_id(StandardSection::Text);
+    let nodes = versions.split('}').filter_map(|node| node.split_once('{'));
+    for name in nodes.flat_map(|(_, names)| names.split_terminator(';')).map(str::trim) {
+        if name.is_empty() {
+            continue;
+        }
+        code.add_symbol(Symbol {
+            name: name.as_bytes().to_vec(),
+            value: 0,
+            size: 0,
+            kind: object::SymbolKind::Text,
+            scope: object::SymbolScope::Dynamic,
+            weak: false,
+            section: SymbolSection::Section(text),
+            flags: object::SymbolFlags::None,
+        });
+    }
+    let object = path(".o");
+    write(&object, &code.write().map_err(|e| e.to_string())?)?;
+    let mut args = ["-flavor", "gnu", "-shared", "-soname", soname, "-o"]
+        .map(str::to_string)
+        .to_vec();
+    args.extend([out.clone(), object.to_string_lossy().into_owned()]);
+    if !versions.is_empty() {
+        let script = path(".ver");
+        write(&script, versions.as_bytes())?;
+        args.push(format!("--version-script={}", script.display()));
+    }
+    let run = run_lld(lld, &args)?;
+    if run.ok { Ok(out) } else { Err(run.output) }
 }
 
 /// The import libraries of the C runtime DLLs, which lld makes from their

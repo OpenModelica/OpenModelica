@@ -1,0 +1,92 @@
+// name: testDAEModeColorStages
+// keywords: daeMode, coloring, numerical Jacobian
+// status: correct
+// teardown_command: rm -rf ColorStages* output.log
+//
+// The numerical Jacobian evaluates for each color only the equations that the
+// residuals of this color need. Here most residuals get the unknowns through a
+// record, an array and a discrete variable. Without these equations the Jacobian
+// is singular, and IDA fails.
+
+loadString("
+model ColorStages
+  record R
+    Real a, b;
+  end R;
+
+  function f
+    input Real u;
+    output R r;
+  algorithm
+    r.a := u^3 + u;
+    r.b := 2*u;
+    annotation(Inline = false, LateInline = false);
+  end f;
+
+  function sumOf
+    input Real u[:];
+    output Real y;
+  algorithm
+    y := 0;
+    for i in 1:size(u, 1) loop
+      y := y + u[i];
+    end for;
+    annotation(Inline = false, LateInline = false);
+  end sumOf;
+
+  model Part
+    parameter Real k = 1;
+    Real x(start = k, fixed = true), y(start = 1), z(start = 1), w(start = 1);
+    Real h[3], v;
+    discrete Real d(start = 1, fixed = true);
+    R r = f(y);
+  equation
+    der(x) = d*w - k*x;
+    y*exp(y) = 2 + x;
+    z*r.a + exp(z) = 4 + r.b;
+    h = {w^3, w, 2*w};
+    v = sumOf(h);
+    d*v + 0.1*v^3 = 3 + z;
+    when x < 0.9*k then
+      d = pre(d)/2;
+    end when;
+  end Part;
+
+  Part p[3](k = {1, 2, 5});
+end ColorStages;
+"); getErrorString();
+setCommandLineOptions("--daeMode"); getErrorString();
+simulate(ColorStages, stopTime = 1, tolerance = 1e-8); getErrorString();
+val(p[1].x, 1.0); val(p[1].z, 1.0); val(p[1].w, 1.0); val(p[1].d, 1.0);
+val(p[2].x, 1.0); val(p[2].z, 1.0); val(p[2].w, 1.0); val(p[2].d, 1.0);
+val(p[3].x, 1.0); val(p[3].z, 1.0); val(p[3].w, 1.0); val(p[3].d, 1.0);
+getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ColorStages_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-8, method = 'ida', fileNamePrefix = 'ColorStages', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.6935256922326232
+// 1.2542497351677246
+// 0.8210966002784494
+// 0.5
+// 0.4509844367861583
+// 1.2786810082138604
+// 0.8225980672179088
+// 0.5
+// 0.1155650665535452
+// 1.312168921100694
+// 0.8246423241661947
+// 0.5
+// ""
+// endResult

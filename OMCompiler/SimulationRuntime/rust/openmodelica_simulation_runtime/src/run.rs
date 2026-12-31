@@ -62,6 +62,9 @@ fn print_line(s: &str) {
 
 /// A `LOG_SUCCESS` line, past any capture `omclog` has open.
 fn success(msg: &str) {
+    if !omclog::active(omclog::SUCCESS) {
+        return;
+    }
     if omclog::is_xml() {
         let element = omclog::xml_element(omclog::INFO, omclog::SUCCESS, false, msg, &[]);
         log_sink(omclog::SUCCESS, omclog::INFO, &element);
@@ -253,7 +256,10 @@ pub extern "C" fn _main_initRuntimeAndSimulation(
         }
     };
     // Before any of the reads below look at a `start`.
-    simflags::with_flags(|f| model_data::do_override(&mut xml, f));
+    if let Err(e) = simflags::with_flags(|f| model_data::do_override(&mut xml, f)) {
+        omclog::error(omclog::STDOUT, false, &e);
+        return 1;
+    }
 
     model_data::read_sizes(&xml, md);
     model_data::read_experiment(&xml, si);
@@ -271,16 +277,16 @@ pub extern "C" fn _main_initRuntimeAndSimulation(
     // C's `initializeOutputFilter`: `-variableFilter` else the model's own.
     let filter = flag_value(FLAG_VARIABLE_FILTER).unwrap_or_else(|| cstr(si.variableFilter));
     let output_format = flag_value(FLAG_OUTPUT_FORMAT).unwrap_or_else(|| cstr(si.outputFormat));
-    model_data::initialize_output_filter(md, &filter, output_format == "mat");
+    model_data::initialize_output_filter(md, &filter);
 
-    crate::nls::install_hooks(data, thread_data, &prefix);
+    crate::nls::install_hooks(data, &prefix);
     // The per-system clocks cost two clock reads per solve, so they are only armed
     // where `LOG_STATS_V` will print them (C's `measure_time_flag` equivalent).
     // `-nlsInfo` reports the same per-system totals.
     openmodelica_solvers::sysstat::enable(omclog::active(omclog::STATS_V) || simflags::with_flags(|f| f.nls_info));
     crate::nls::warn_once_unsupported_nls();
     // C's `modelInfoInit` under `+profiling`: the generated code indexes its block
-    // clocks past `nProfileBlocks`, which only the `_info.json` knows.
+    // clocks past `nProfileBlocks`, which only the equation table knows.
     crate::equation_info::init_profiling(md);
     let Some(rt) = crate::data::initialize(data, thread_data) else {
         return 1;
@@ -363,6 +369,8 @@ fn prepare(data: *mut DATA) -> Result<Box<Prepared>, c_int> {
     let layout = rt.layout;
     let mut meta = crate::meta::build(data, rt.thread_data, &xml, &layout, &prefix);
     simflags::with_flags(|f| meta.apply_flags(f));
+    let si = unsafe { &mut *(*data).simulationInfo };
+    (si.startTime, si.stopTime) = (meta.start_time, meta.stop_time);
     if let Some(clock) = simflags::with_flags(|f| f.clock.clone()) {
         select_clock(&clock);
     }
@@ -384,6 +392,12 @@ fn prepare(data: *mut DATA) -> Result<Box<Prepared>, c_int> {
     }
 
     p.path = result_path(&p.meta, data);
+    let format = openmodelica_sim_meta::result::format_of(&p.path, &p.meta.output_format);
+    if format != "ia" && !openmodelica_sim_meta::result::known(format) {
+        omclog::error!(omclog::STDOUT, false, "Unknown output format: {format}");
+        unsafe { (*(*data).simulationInfo).simulationSuccess = 1 };
+        return Err(-1);
+    }
     let precision = simflags::with_flags(|f| {
         if f.single_precision {
             Precision::Single
@@ -489,205 +503,6 @@ fn free_systems() {
         omclog::info(stream, true, what);
         omclog::close(stream);
     }
-}
-
-#[cfg(target_os = "wasi")]
-unsafe extern "C" {
-    fn mmc_init_nogc();
-    static mmc_thread_data_key: libc::pthread_key_t;
-    static mut omc_assert: *const core::ffi::c_void;
-    static mut omc_assert_warning: *const core::ffi::c_void;
-    static mut omc_terminate: *const core::ffi::c_void;
-    fn omc_assert_simulation();
-    fn omc_assert_warning_simulation();
-    fn omc_terminate_simulation();
-}
-
-/// C's `omc_model_main` (simulation/omc_model_main.c) up to the model's setup:
-/// `DATA`, the thread data and the runtime's hooks.
-#[cfg(target_os = "wasi")]
-unsafe fn model_main_init(dae_mode: c_int, measure_time: c_int) -> (*mut DATA, *mut threadData_t) {
-    unsafe {
-        mmc_init_nogc();
-        omc_alloc_interface.init.expect("omc_alloc_interface")();
-        let data = libc::calloc(1, size_of::<DATA>()) as *mut DATA;
-        (*data).modelData = libc::calloc(1, size_of::<MODEL_DATA>()) as *mut MODEL_DATA;
-        (*data).simulationInfo = libc::calloc(1, size_of::<SIMULATION_INFO>()) as *mut SIMULATION_INFO;
-        let thread_data = libc::calloc(1, size_of::<threadData_t>()) as *mut threadData_t;
-        libc::pthread_setspecific(mmc_thread_data_key, thread_data as *const core::ffi::c_void);
-        omc_assert = omc_assert_simulation as *const core::ffi::c_void;
-        omc_assert_warning = omc_assert_warning_simulation as *const core::ffi::c_void;
-        omc_terminate = omc_terminate_simulation as *const core::ffi::c_void;
-        crate::support::measure_time_flag = measure_time;
-        crate::support::compiledInDAEMode = dae_mode;
-        (data, thread_data)
-    }
-}
-
-/// A run that returns to its host between chunks of integration: the model's
-/// `omc_session_main` (the arguments of `omc_model_main`) starts it, and
-/// [`omc_model_session_advance`] continues it. Both return 0 while it runs, else
-/// 1 done, 2 terminated, 3 cancelled or -1 failed.
-#[cfg(target_os = "wasi")]
-struct Session {
-    run: Box<Prepared>,
-    drive: driver::Drive,
-    data: *mut DATA,
-    thread_data: *mut threadData_t,
-    parmod_done: Option<unsafe extern "C" fn()>,
-}
-
-#[cfg(target_os = "wasi")]
-static SESSION: SessionCell = SessionCell(core::cell::UnsafeCell::new(None));
-#[cfg(target_os = "wasi")]
-struct SessionCell(core::cell::UnsafeCell<Option<Session>>);
-#[cfg(target_os = "wasi")]
-unsafe impl Sync for SessionCell {}
-
-/// A run that ended with `rc`: as `_main_SimulationRuntime` leaves it.
-#[cfg(target_os = "wasi")]
-fn ended(rc: c_int, data: *mut DATA, status: c_int) -> c_int {
-    crate::port::close();
-    if rc != 0 {
-        unsafe { (*(*data).simulationInfo).simulationSuccess = 1 };
-        return -1;
-    }
-    status
-}
-
-/// The host's clock, which reads no guest memory: `LOG_STATS` reads the clock
-/// around every callback.
-#[cfg(omc_host)]
-fn use_host_clock() {
-    #[link(wasm_import_module = "omc_clock")]
-    unsafe extern "C" {
-        fn now_ms() -> f64;
-    }
-    driver::set_clock(|| unsafe { now_ms() });
-}
-
-#[cfg(target_os = "wasi")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn omc_model_session_start(
-    argc: c_int,
-    argv: *mut *mut c_char,
-    setup_data_struc: unsafe extern "C" fn(*mut DATA, *mut threadData_t),
-    dae_mode: c_int,
-    measure_time: c_int,
-    parmod_init: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t, usize)>,
-    parmod_done: Option<unsafe extern "C" fn()>,
-) -> c_int {
-    #[cfg(omc_host)]
-    {
-        use_host_clock();
-        // omc runs gnuplot and xsltproc over the profiling files.
-        openmodelica_sim_meta::profiling::set_plots_on_host(true);
-    }
-    let (data, thread_data) = unsafe { model_main_init(dae_mode, measure_time) };
-    let mut status = -1;
-    let ok = crate::support::checked(thread_data, || {
-        unsafe { setup_data_struc(data, thread_data) };
-        if _main_initRuntimeAndSimulation(argc, argv, data, thread_data) != 0 {
-            return;
-        }
-        if unsafe { crate::support::omc_flag[FLAG_MOO_OPTIMIZATION] } != 0 {
-            let rc = _main_OptimizationRuntime(argc, argv, data, thread_data);
-            status = if rc == 0 { 1 } else { -1 };
-            return;
-        }
-        if let Some(parmod_init) = parmod_init {
-            let threads = flag_value(crate::abi::FLAG_PARMODNUMTHREADS).and_then(|v| v.trim().parse().ok());
-            unsafe { parmod_init(data, thread_data, threads.unwrap_or(0)) };
-        }
-        let mut run = match prepare(data) {
-            Ok(p) => p,
-            Err(rc) => {
-                status = ended(rc, data, 1);
-                return;
-            }
-        };
-        let method = run.meta.method.clone();
-        match driver::Drive::start(&mut run.engine, &run.meta, 0, &method, false) {
-            Ok(drive) => {
-                unsafe {
-                    *SESSION.0.get() = Some(Session {
-                        run,
-                        drive,
-                        data,
-                        thread_data,
-                        parmod_done,
-                    })
-                };
-                status = 0;
-            }
-            Err(e) => status = ended(complete(&run, Err(e), data), data, 1),
-        }
-    });
-    if !ok {
-        return ended(-1, data, -1);
-    }
-    if status != 0 {
-        parmod_finish(parmod_done);
-    }
-    status
-}
-
-/// C's `omc_model_main` calls `parmodDone` once the run is over.
-#[cfg(target_os = "wasi")]
-fn parmod_finish(parmod_done: Option<unsafe extern "C" fn()>) {
-    if let Some(done) = parmod_done {
-        unsafe { done() };
-    }
-}
-
-#[cfg(target_os = "wasi")]
-#[unsafe(no_mangle)]
-pub extern "C" fn omc_model_session_advance(budget_ms: f64) -> c_int {
-    let Some(s) = (unsafe { &mut *SESSION.0.get() }) else {
-        return -1;
-    };
-    let (data, thread_data) = (s.data, s.thread_data);
-    let mut over = false;
-    let ok = crate::support::checked(thread_data, || {
-        over = s.drive.advance(&mut s.run.engine, &s.run.meta, budget_ms);
-    });
-    if !ok {
-        unsafe { *SESSION.0.get() = None };
-        return ended(-1, data, -1);
-    }
-    if !over {
-        return 0;
-    }
-    let Some(Session {
-        mut run,
-        drive,
-        parmod_done,
-        ..
-    }) = (unsafe { (*SESSION.0.get()).take() })
-    else {
-        return -1;
-    };
-    let status = match (drive.cancelled(), drive.terminated()) {
-        (true, _) => 3,
-        (false, true) => 2,
-        (false, false) => 1,
-    };
-    let mut rc = -1;
-    let mut drive = Some(drive);
-    let ok = crate::support::checked(thread_data, || {
-        if let Some(drive) = drive.take() {
-            let drove = drive.finish(&mut run.engine, &run.meta, false);
-            rc = complete(&run, drove, data);
-        }
-    });
-    if ok {
-        parmod_finish(parmod_done);
-    }
-    if status == 3 {
-        crate::port::close();
-        return 3;
-    }
-    ended(if ok { rc } else { -1 }, data, status)
 }
 
 /// `method="optimization"` and `-moo` are not served yet; C's entry point exists

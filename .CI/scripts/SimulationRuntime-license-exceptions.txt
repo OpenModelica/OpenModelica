@@ -64,10 +64,6 @@ OMCompiler/scripts/parallel-wine-msvc.py
 # [3rd-party] Modelica Association — ModelicaUtilities.h
 OMCompiler/SimulationRuntime/c/ModelicaUtilities.h
 
-# [3rd-party] Parham Vasaiely / EADS IW Germany — OpenModelica Interactive socket
-OMCompiler/SimulationRuntime/c/simulation/socket.h
-OMCompiler/SimulationRuntime/c/simulation/socket_win.inc
-
 # [3rd-party] Troy D. Hanson — uthash (hash table library)
 OMCompiler/SimulationRuntime/c/util/uthash.h
 

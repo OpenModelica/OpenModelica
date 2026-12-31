@@ -99,6 +99,8 @@ int check_base_array_dim_sizes(const base_array_t *elts, int n);
 void check_base_array_same_size(threadData_t *threadData, const base_array_t a, const base_array_t b, const char *exp);
 int base_array_shape_eq(const base_array_t *a, const base_array_t *b);
 int base_array_one_element_ok(const base_array_t *a);
+/* The error of scalar(a) if base_array_one_element_ok(a) is false. */
+void raise_not_scalar_array(const base_array_t *a);
 
 size_t calc_base_index_spec(int ndims, const _index_t* idx_vec,
                             const base_array_t *arr, const index_spec_t *spec);

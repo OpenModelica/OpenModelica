@@ -134,6 +134,8 @@ void setStartToCurrentValues(DATA *data);
 
 void restoreOldValues(DATA *data);
 
+size_t eventStateWords(DATA *data, double *out);
+long setEventStateWords(DATA *data, const double *w, size_t len, int apply);
 void storePreValues(DATA *data);
 
 void updateRelationsPre(DATA *data);
@@ -285,6 +287,9 @@ static inline void relationhysteresisZC(DATA* data, modelica_boolean* res, doubl
 }
 
 DLLDataDirection extern int measure_time_flag;
+
+void startSolverTimer(void);
+modelica_boolean stopSolverTimer(void);
 
 /* Measure the time spent in the linear and nonlinear systems. Off unless the
  * output shows it: for small systems the clock calls take a large part of it. */

@@ -40,6 +40,8 @@
 #include "OutputPlainTextEdit.h"
 #include "Util/Helper.h"
 
+#include <QContextMenuEvent>
+#include <QMenu>
 #include <QScrollBar>
 
 OutputPlainTextEdit::OutputPlainTextEdit(QWidget *parent)
@@ -66,6 +68,20 @@ void OutputPlainTextEdit::appendOutput(const QString &output, const QTextCharFor
   } else {
     handleOutputChunk(output, format);
   }
+}
+
+void OutputPlainTextEdit::contextMenuEvent(QContextMenuEvent *pEvent)
+{
+  QMenu *pMenu = createStandardContextMenu(pEvent->pos());
+  pMenu->addSeparator();
+  QAction *pWrapLinesAction = pMenu->addAction(tr("Wrap Lines"));
+  pWrapLinesAction->setCheckable(true);
+  pWrapLinesAction->setChecked(lineWrapMode() == QPlainTextEdit::WidgetWidth);
+  connect(pWrapLinesAction, &QAction::toggled, this, [this](bool checked) {
+    setLineWrapMode(checked ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+  });
+  pMenu->exec(pEvent->globalPos());
+  delete pMenu;
 }
 
 void OutputPlainTextEdit::handleOutputChunk(const QString &output, const QTextCharFormat &format)

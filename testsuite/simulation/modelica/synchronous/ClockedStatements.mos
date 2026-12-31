@@ -1,0 +1,59 @@
+// name:     ClockedStatements
+// keywords: synchronous features, assert, print
+// status:   correct
+// teardown_command: rm -rf ClockedStatements_* ClockedStatements ClockedStatements.exe ClockedStatements.c* ClockedStatements.o* ClockedStatements.l* ClockedStatements.makefile ClockedStatements.wasm
+//
+// Statements without outputs in clocked when-equations, issue #12068. The number
+// of the statements differs from the number of the sub-clocks.
+//
+
+loadModel(Modelica, {"4.1.0"}); getErrorString();
+loadString("
+model ClockedStatements
+  import Modelica.Utilities.Streams.print;
+  Clock fast = Clock(1, 10);
+  Clock slow = subSample(fast, 2);
+  Integer i(start = 0);
+  Integer j(start = 0);
+equation
+  when fast then
+    i = previous(i) + 1;
+    print(\"fast \" + String(i));
+    assert(i < 3, \"i = \" + String(i), AssertionLevel.warning);
+    print(\"fast again \" + String(i));
+  end when;
+  when slow then
+    j = previous(j) + 1;
+    print(\"slow \" + String(j) + \" at \" + String(sample(time)));
+  end when;
+end ClockedStatements;
+"); getErrorString();
+
+simulate(ClockedStatements, stopTime=0.35); getErrorString();
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ClockedStatements_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.35, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ClockedStatements', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_STDOUT        | info    | fast 1
+// LOG_STDOUT        | info    | fast again 1
+// LOG_STDOUT        | info    | slow 1 at 0
+// LOG_STDOUT        | info    | fast 2
+// LOG_STDOUT        | info    | fast again 2
+// LOG_STDOUT        | info    | fast 3
+// LOG_ASSERT        | info    | [<interactive>:12:5-12:62:writable]
+// |                 | |       | The following assertion has been violated at time 0.200000
+// |                 | |       | ((i < 3), i=3) --> \"i = 3\"
+// LOG_STDOUT        | info    | fast again 3
+// LOG_STDOUT        | info    | slow 2 at 0.2
+// LOG_STDOUT        | info    | fast 4
+// LOG_STDOUT        | info    | fast again 4
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// endResult

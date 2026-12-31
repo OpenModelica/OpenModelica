@@ -1,6 +1,6 @@
 //! `modelInfoGetEquation`: the equations of `<Model>_init.bin`.
 //!
-//! What C's `simulation_info_json.c` reads from `_info.json`. Every generated
+//! As C's `simulation_info_json.c`. Every generated
 //! nonlinear residual names its iteration variables through it on an inf/nan, so
 //! the symbol has to exist for such a model to link at all; `LOG_NLS`, the
 //! homotopy path CSV and the Newton diagnostics then read the same list.
@@ -9,6 +9,7 @@
 //! `const char*` the generated code keeps no ownership of.
 
 use core::ffi::{c_char, c_int, c_long};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use openmodelica_solvers::omclog;
 
@@ -21,7 +22,6 @@ struct Entry {
     /// C's `profileBlockIndex`: the equation's clock under `+profiling`, -1 for none.
     profile_block: c_int,
     vars: Vec<*const c_char>,
-    uses: Vec<*const c_char>,
 }
 
 struct Table {
@@ -31,36 +31,34 @@ struct Table {
     n_profile_blocks: c_int,
 }
 
-struct TableCell(core::cell::UnsafeCell<(Option<String>, Option<Table>)>);
-// A simulation executable runs one model on one thread, as the C runtime does.
-unsafe impl Sync for TableCell {}
-static TABLE: TableCell = TableCell(core::cell::UnsafeCell::new((None, None)));
+/// The init file and what it holds, once somebody needed it. The table is never
+/// freed: callers keep pointers into it.
+struct TableCell(Option<String>, Option<&'static Table>);
+unsafe impl Send for TableCell {}
+static TABLE: Mutex<TableCell> = Mutex::new(TableCell(None, None));
+
+fn table_cell() -> MutexGuard<'static, TableCell> {
+    TABLE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The init file the model was read from, for the table to be read from later.
 pub fn set_init_file(path: &str) {
-    let cell = unsafe { &mut *TABLE.0.get() };
+    let mut cell = table_cell();
     if cell.0.as_deref() != Some(path) {
-        *cell = (Some(path.to_owned()), None);
+        *cell = TableCell(Some(path.to_owned()), None);
     }
 }
 
 /// The empty entry C hands back for a model without the information or an index
 /// out of range.
 fn dummy() -> EQUATION_INFO {
-    // The generated residual reads `vars[i]` before it knows `numVar`, so the
-    // dummy still has to point somewhere: one empty string, as C's does.
-    struct Empty([*const c_char; 1]);
-    unsafe impl Sync for Empty {}
-    static EMPTY: Empty = Empty([c"".as_ptr()]);
     EQUATION_INFO {
         id: -1,
         section: EQUATION_SECTION_UNKNOWN,
         profileBlockIndex: 0,
         parent: 0,
         numVar: -1,
-        vars: EMPTY.0.as_ptr(),
-        numVarUsed: 0,
-        varsUsed: core::ptr::null(),
+        vars: core::ptr::null(),
         ..unsafe { core::mem::zeroed() }
     }
 }
@@ -83,7 +81,7 @@ fn section_code(section: u8) -> c_int {
 /// other was named. A model without one keeps an empty table and every lookup is
 /// the dummy.
 fn load(md: Option<&MODEL_DATA>) -> &'static Table {
-    let cell = unsafe { &mut *TABLE.0.get() };
+    let mut cell = table_cell();
     if cell.0.is_none()
         && let Some(md) = md
     {
@@ -105,9 +103,9 @@ fn load(md: Option<&MODEL_DATA>) -> &'static Table {
                 n_profile_blocks: 0,
             }
         });
-        cell.1 = Some(table);
+        cell.1 = Some(Box::leak(Box::new(table)));
     }
-    cell.1.as_ref().expect("equation table")
+    cell.1.expect("equation table")
 }
 
 fn read(eqs: omc_init::Equations) -> Table {
@@ -133,7 +131,6 @@ fn read(eqs: omc_init::Equations) -> Table {
                 section: section_code(e.section),
                 profile_block,
                 vars: e.defines.iter().map(|s| leak_str(s)).collect(),
-                uses: e.uses.iter().map(|s| leak_str(s)).collect(),
             }
         })
         .collect();
@@ -154,7 +151,7 @@ pub fn init_profiling(md: &mut MODEL_DATA) {
     md.modelDataXml.nProfileBlocks = table.n_profile_blocks as c_long;
 }
 
-/// What `+profiling` reports on, from the `_info.json` and `modelData`'s variable
+/// What `+profiling` reports on, from the init file and `modelData`'s variable
 /// arrays in C's `printModelInfo` order. `None` for a model not translated with it.
 pub fn prof_info(data: *mut DATA) -> Option<openmodelica_sim_meta::ProfInfo> {
     use openmodelica_sim_meta::{ProfEq, ProfFn, ProfInfo, ProfVar, SrcInfo};
@@ -262,10 +259,20 @@ pub extern "C" fn modelInfoGetEquation(xml: *mut MODEL_DATA_XML, ix: usize) -> E
         parent: 0,
         numVar: e.vars.len() as c_int,
         vars: e.vars.as_ptr(),
-        numVarUsed: e.uses.len() as c_int,
-        varsUsed: e.uses.as_ptr(),
         ..unsafe { core::mem::zeroed() }
     }
+}
+
+/// C's `modelInfoGetEquationVar`: "" for an equation without the name.
+#[unsafe(no_mangle)]
+pub extern "C" fn modelInfoGetEquationVar(xml: *mut MODEL_DATA_XML, ix: usize, i: c_long) -> *const c_char {
+    let vars = if xml.is_null() {
+        None
+    } else {
+        load(None).entries.get(ix)
+    };
+    vars.and_then(|e| e.vars.get(usize::try_from(i).ok()?).copied())
+        .unwrap_or(c"".as_ptr())
 }
 
 /// The iteration-variable names of one system, for the shared solver's log lines.

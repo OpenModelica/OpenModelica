@@ -32,8 +32,10 @@ testDrumBoiler.mos \
 testknownvar.mos \
 testMathFuncs.mos \
 testNoEventDiff.mos \
+testQuotedNames.mos \
 testRecordDiff.mos \
 testSortFunction.mos \
+testStateOutput.mos \
 testSteamPipe.mos \
 ticket3701.mos \
 

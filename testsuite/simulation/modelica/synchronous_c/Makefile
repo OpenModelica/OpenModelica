@@ -10,6 +10,7 @@ inferredConstructor1.mos \
 inferredConstructor2.mos \
 inferredSampleVar.mos \
 intervalBase.mos \
+intervalInLoop.mos \
 noClock.mos \
 rationalConstructor1.mos \
 rationalConstructor2.mos \
@@ -19,6 +20,7 @@ subSample.mos \
 subSuperSample1.mos \
 subSuperSample2.mos \
 firstTick.mos \
+intervalSubClock.mos \
 clockToBoolean.mos \
 
 # test that currently fail. Move up when fixed.

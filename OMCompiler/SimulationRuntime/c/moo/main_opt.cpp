@@ -38,11 +38,6 @@
 #include "strategies.h"
 #include "streamlog.h"
 
-#ifndef NO_INTERACTIVE_DEPENDENCY
-    #include "simulation/socket.h"
-    extern Socket sim_communication_port;
-#endif
-
 using namespace OpenModelica;
 
 /* entry point to the optimization runtime from OpenModelica generated code
@@ -73,12 +68,7 @@ int _main_OptimizationRuntime(int argc, char** argv, DATA* data, threadData_t* t
     // TODO: if MOO VERBOSE
     // TimingTree::instance().print_tree_table();
 
-#ifndef NO_INTERACTIVE_DEPENDENCY
-    if(omc_flag[FLAG_PORT] /* should be the same as static sim_communication_port_open */)
-    {
-        sim_communication_port.close();
-    }
-#endif
+    closeCommunicationPort();
 
     return 0;
 }

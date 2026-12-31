@@ -2,8 +2,10 @@ TEST = ../../../rtest -v
 
 TESTFILES = \
 kinsolBoundStart.mos \
+ArrayArgumentJacobian.mos \
 negativeNominal.mos \
 bug_2841.mos \
+ImplicitArrayEquation.mos \
 bug_3527.mos \
 externalErrorThenThrow.mos \
 homotopyCorrectorFailure.mos \
@@ -65,6 +67,7 @@ scalarKinsol.mos \
 timeInvariantLoops.mos \
 tupleDiscreteOutputInLoop.mos \
 tupleMatrixInLoop.mos \
+innerEquationFiles.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make testfailing

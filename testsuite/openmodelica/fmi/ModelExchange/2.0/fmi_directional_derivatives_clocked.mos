@@ -1,0 +1,42 @@
+// name: fmi_directional_derivatives_clocked
+// keywords: FMI 2.0 export directional derivatives synchronous features
+// status: correct
+// teardown_command: rm -rf fmi_directional_derivatives_clocked.fmu fmi_directional_derivatives_clocked.fmutmp/ fmi_directional_derivatives_clocked_* fmi_directional_derivatives_clocked.txt
+//
+// A clocked state does not change the derivatives of the continuous variables.
+
+setCommandLineOptions("-d=-disableDirectionalDerivatives"); getErrorString();
+
+loadString("
+model fmi_directional_derivatives_clocked
+  input Real u(start = 1);
+  output Real y = 3*u + 5*x;
+  Real x(start = 1, fixed = true);
+  Clock c = Clock(1, 10);
+  Real s(start = 0) = previous(s) + 2*sample(u, c);
+equation
+  der(x) = -x + 7*u;
+end fmi_directional_derivatives_clocked;
+"); getErrorString();
+
+buildModelFMU(fmi_directional_derivatives_clocked, version="2.0", fmuType="me"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" fmi_directional_derivatives_init.py fmi_directional_derivatives_clocked fmi_directional_derivatives_clocked.txt"); getErrorString();
+readFile("fmi_directional_derivatives_clocked.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "fmi_directional_derivatives_clocked.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "after Initialization Mode
+// der(x), y / u: [7.0, 3.0]
+// der(x), y / x: [-1.0, 5.0]
+// "
+// ""
+// endResult

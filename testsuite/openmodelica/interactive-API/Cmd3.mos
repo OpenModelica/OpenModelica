@@ -1,0 +1,18 @@
+// name: Cmd3
+// status: correct
+// cflags: --cmd="x := 1 + 2; loadString(\"model M Real y = time; end M;\"); list(M); print(String(x == 3) + \"\n\");"
+//
+// The command can contain more than one =. #10040
+
+print("test2");
+
+// Result:
+// 3
+// true
+// "model M
+//   Real y = time;
+// end M;"
+// true
+//
+// test2
+// endResult

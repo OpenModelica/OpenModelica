@@ -1,0 +1,60 @@
+// name: functionAliasStartRecordArray
+// keywords: NewBackend
+// status: correct
+//
+// The outputs of a function of an array of records called in a for equation start at
+// the call evaluated at the start values of the record fields. The start values of all
+// elements of the array are used, not only of the first one.
+
+loadString("
+package FunctionAliasStartRecordArray
+  record R
+    Real re;
+    Real im;
+  end R;
+  function mul
+    input R a;
+    input R b;
+    output R c;
+  algorithm
+    c := R(a.re*b.re - a.im*b.im, a.re*b.im + a.im*b.re);
+    annotation(Inline = false);
+  end mul;
+  function conj
+    input R a;
+    output R c;
+  algorithm
+    c := R(a.re, -a.im);
+    annotation(Inline = false);
+  end conj;
+  model M
+    parameter Real p[2] = {-2, -3};
+    R v[2](re(start = p), im(each start = 0));
+  equation
+    for i in 1:2 loop
+      mul(v[i], conj(v[i])).re = p[i]^2 + time;
+      v[i].im = 0;
+    end for;
+  end M;
+end FunctionAliasStartRecordArray;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(FunctionAliasStartRecordArray.M, stopTime = 1, simflags = "-lv=-LOG_STDOUT"); getErrorString();
+val(v[1].re, 1);
+val(v[2].re, 1);
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FunctionAliasStartRecordArray.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FunctionAliasStartRecordArray.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-lv=-LOG_STDOUT'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// -2.23606797749979
+// -3.162277660168379
+// endResult

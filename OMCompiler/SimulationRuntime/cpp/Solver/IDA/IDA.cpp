@@ -499,7 +499,7 @@ void Ida::solve(const SOLVERCALL action)
       }
 
       // Integration war nicht erfolgreich und wurde auch nicht vom User unterbrochen
-      if (_idid != 0 && _idid != 1)
+      if ((_idid != 0 && _idid != 1) || _solverStatus == ISolver::SOLVERERROR)
       {
         _solverStatus = ISolver::SOLVERERROR;
         //throw std::invalid_argument(_idid,_tCurrent,"IDA::solve()");

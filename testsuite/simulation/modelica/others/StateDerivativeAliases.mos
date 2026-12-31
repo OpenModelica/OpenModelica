@@ -38,11 +38,11 @@ val(der(z), 1.0, "StateDerivativeAliases_res.mat"); getErrorString();
 // "
 // end SimulationResult;
 // ""
-// {"der(x)", "der(y)", "der(z)", "time"}
+// {"der(y)", "der(z)", "time"}
 // ""
-// -0.36787945153397683
+// -0.36788056199872476
 // ""
-// 0.36787945153397683
+// 0.36788056199872476
 // ""
 // true
 // ""
@@ -56,8 +56,8 @@ val(der(z), 1.0, "StateDerivativeAliases_res.mat"); getErrorString();
 // ""
 // {"der(y)", "der(z)", "time"}
 // ""
-// -0.36787945153397683
+// -0.36788056199872476
 // ""
-// 0.36787945153397683
+// 0.36788056199872476
 // ""
 // endResult

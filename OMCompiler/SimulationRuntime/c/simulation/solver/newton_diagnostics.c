@@ -55,15 +55,7 @@
 #include "../simulation_info_json.h"
 #include "../jacobian_util.h"
 #include "nonlinearSystem.h"
-
-extern int dgesv_(int *n, int *nrhs, double *a, int *lda,
-                  int *ipiv, double *b, int *ldb, int *info);
-
-extern int dgetrf_(int *n, int *nrhs, double *a, int *lda,
-                   int *ipiv, int *info);
-
-extern int dgetri_(int *n, double *a, int *lda,
-                   int *ipiv, double *work, int *lwork, int *info);
+#include "../../util/omc_lapack.h"
 
 // --------------------------------------------------------------------------------------------------------------------------------
 

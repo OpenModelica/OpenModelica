@@ -4,6 +4,8 @@ TEST = ../../../../rtest -v
 TESTFILES = \
 arrayVariables.mos \
 BR.mos \
+BRquiet.mos \
+EscapeTime.mos \
 BReqcon.mos \
 BRinitialGuess.mos\
 BRcon.mos \
@@ -16,6 +18,7 @@ CC.mos \
 CM.mos \
 CM2.mos \
 DM.mos \
+FinalTimeObjective.mos \
 DMwarm.mos \
 DMwarmCsv.mos \
 InputOptIssues.mos \

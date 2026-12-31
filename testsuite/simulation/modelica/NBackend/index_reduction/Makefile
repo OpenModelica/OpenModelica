@@ -2,9 +2,12 @@ TEST = ../../../../rtest -v
 
 TESTFILES = \
 tupleIntegerOutputDerivative.mos \
+slicedConstraints.mos \
 derivativeDummyState.mos \
 noDerivativeAux.mos \
 basic_IR.mos\
+cancelingCoefficients.mos \
+constrainedArrayEnds.mos\
 overdeterminedIndexReduction.mos\
 static_IR.mos\
 static_index_3.mos\

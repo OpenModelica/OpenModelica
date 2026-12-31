@@ -313,3 +313,18 @@ function simulate(fm::FlatModel; tspan::Tuple{<:Real, <:Real} = (0.0, 1.0),
   end
   return OMBackend.simulate(fm.name; tspan = (Float64(tspan[1]), Float64(tspan[2])), simulateKwargs...)
 end
+
+"""
+    OMBackend.resolveModelicaURI(uri) -> String
+
+The file of a `modelica://Package.Sub/path` URI, where omc loaded the library from (its `uriToFilename`); an error with
+omc's message for a library that is not loaded. OMBackend asks for an external C function's IncludeDirectory (Buildings'
+`getTimeSpan.c`) and at run time for `loadResource`. For an `AbstractString`: where OMFrontend is loaded too, its own
+method for a `String` stays.
+"""
+function OMBackend.resolveModelicaURI(uri::AbstractString)::String
+  isempty(FPTR) && error("OMCompiler: $uri: omc is not started (OMCompiler.init)")
+  local path::String = unquote(evaluate("uriToFilename(" * quoted(uri) * ")"))
+  isempty(path) || return path
+  error("OMCompiler: ", join(errorMessages(), "\n"))
+end

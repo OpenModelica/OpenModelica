@@ -1,0 +1,47 @@
+// name: MultiRateStatesFile
+// keywords: gbode LOG_GBODE_STATES outputPath
+// status: correct
+// teardown_command: rm -rf MultiRateStatesFile_* MultiRateStatesFile MultiRateStatesFile.exe MultiRateStatesFile.bat MultiRateStatesFile.c MultiRateStatesFile.o MultiRateStatesFile.libs MultiRateStatesFile.log MultiRateStatesFile.makefile
+// suite: gbode
+//
+// The file of LOG_GBODE_STATES is in the output path.
+//
+
+setCommandLineOptions("--generateDynamicJacobian=symbolic"); getErrorString();
+loadString("
+model MultiRateStatesFile
+  Real x(start = 1, fixed = true);
+  Real y(start = 1, fixed = true);
+equation
+  der(x) = -x;
+  der(y) = -10*y + x;
+end MultiRateStatesFile;
+"); getErrorString();
+mkdir("MultiRateStatesFile_out");
+r := simulate(MultiRateStatesFile, method = "gbode", simflags = "-gbratio=0.5 -lv=LOG_GBODE_STATES -outputPath=MultiRateStatesFile_out");
+regularFileExists("MultiRateStatesFile_out/MultiRateStatesFile_ActiveStates.txt");
+regularFileExists("MultiRateStatesFile_ActiveStates.txt");
+regexBool(readFile("MultiRateStatesFile_out/MultiRateStatesFile_ActiveStates.txt"), " 1 1\n");
+regexBool(readFile("MultiRateStatesFile_out/MultiRateStatesFile_ActiveStates.txt"), " 0 1\n");
+getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// record SimulationResult
+//     resultFile = "MultiRateStatesFile_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'gbode', fileNamePrefix = 'MultiRateStatesFile', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-gbratio=0.5 -lv=LOG_GBODE_STATES -outputPath=MultiRateStatesFile_out'",
+//     messages = "LOG_STDOUT        | warning | LOG_GBODE_STATES sets -noEquidistantTimeGrid for emitting results!
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// true
+// false
+// true
+// true
+// ""
+// endResult

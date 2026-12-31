@@ -96,9 +96,48 @@ pub const SOLVER_FAILED_ERR: &str = "integrator failed";
 /// absolute tolerance.
 pub const MINIMAL_STEP_SIZE: f64 = 1e-12;
 
-/// C's `SOLVER_WORK_RETRIES`: how often one step continues after the solver's
-/// work quota for one call ran out.
+/// C's `timeScale` (`epsilon.h`): the limits for time differences are for
+/// simulations of a second or longer. For shorter ones, they are relative to the
+/// simulation interval.
+pub fn time_scale(start_time: f64, stop_time: f64) -> f64 {
+    let interval = fmath::fabs(stop_time - start_time);
+    if interval > 0.0 && interval < 1.0 {
+        interval
+    } else {
+        1.0
+    }
+}
+
+/// C's `SOLVER_WORK_RETRIES`: how often one step continues without progress
+/// after the solver's work quota for one call ran out.
 pub const SOLVER_WORK_RETRIES: u32 = 10;
+
+/// C's `SOLVER_WORK_PROGRESS`: the relative change of the time that is progress.
+const SOLVER_WORK_PROGRESS: f64 = 1e-10;
+
+/// C's `continueAfterWorkQuota`.
+#[derive(Clone, Copy, Default)]
+pub struct WorkQuota {
+    time: f64,
+    retries: u32,
+}
+
+impl WorkQuota {
+    /// Whether to call the solver again after its work quota ran out at `t`.
+    /// There is no limit while the time advances.
+    pub fn retry(&mut self, t: f64) -> bool {
+        if (t - self.time).abs() > SOLVER_WORK_PROGRESS * t.abs() {
+            self.retries = 0;
+        }
+        self.time = t;
+        self.retries += 1;
+        self.retries <= SOLVER_WORK_RETRIES
+    }
+
+    pub fn reset(&mut self) {
+        self.retries = 0;
+    }
+}
 
 /// What [`Ode::catch_begin`] displaced, for [`Ode::catch_end`] to restore.
 #[derive(Clone, Copy, Default)]

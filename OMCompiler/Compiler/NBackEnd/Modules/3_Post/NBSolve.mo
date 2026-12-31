@@ -419,8 +419,9 @@ public
           String err_str;
 
           Algorithm alg;
-          list<ComponentRef> solved_crefs, inputs, outputs;
-          UnorderedSet<ComponentRef> output_crefs, input_crefs, solved_inputs;
+          list<ComponentRef> inputs, outputs;
+          UnorderedSet<ComponentRef> output_crefs, input_crefs;
+          list<Slice<VariablePointer>> iteration_vars;
           list<tuple<ComponentRef, ComponentRef>> tmp_crefs;
           list<Pointer<Variable>> tmp_vars;
           Boolean is_mixed;
@@ -448,27 +449,25 @@ public
           eqn := Pointer.access(eqn_ptr);
           (solved_comp, solve_status) := match eqn
             case Equation.ALGORITHM(alg = alg) algorithm
-              // X = set of solved variables
-              solved_crefs := list(BVariable.getVarName(Slice.getT(var)) for var in comp.vars);
-
               // Y = set of inputs
               inputs := List.flatten(list(BVariable.getRecordChildrenCrefOrSelf(i) for i in alg.inputs));
               input_crefs := UnorderedSet.fromList(inputs, ComponentRef.hash, ComponentRef.isEqual);
-              // Y^ <- Y n X set of inputs that are solved (iteration vars, no need to create temporary variables)
-              solved_inputs := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
-              for solved_cref in solved_crefs loop
-                if UnorderedSet.contains(solved_cref, input_crefs) then
-                  UnorderedSet.add(solved_cref, solved_inputs);
-                end if;
-              end for;
-
               // Z = set of outputs
               outputs := List.flatten(list(BVariable.getRecordChildrenCrefOrSelf(o) for o in alg.outputs));
               output_crefs := UnorderedSet.fromList(outputs, ComponentRef.hash, ComponentRef.isEqual);
-              // Z^ <- Z \ X set of outputs that are not solved
-              for solved_cref in solved_crefs loop
-                UnorderedSet.remove(solved_cref, output_crefs);
+              // solved inputs and outputs that are solved only in part are iteration vars,
+              // Z^ <- Z \ X set of outputs that are not completely solved
+              iteration_vars := {};
+              for var in comp.vars loop
+                var_cref := BVariable.getVarName(Slice.getT(var));
+                if UnorderedSet.contains(var_cref, input_crefs) or not Slice.isFull(var) then
+                  iteration_vars := var :: iteration_vars;
+                end if;
+                if Slice.isFull(var) then
+                  UnorderedSet.remove(var_cref, output_crefs);
+                end if;
               end for;
+              iteration_vars := listReverse(iteration_vars);
 
               if UnorderedSet.isEmpty(output_crefs) then
                 // EXPLICIT: no unsolved outputs
@@ -491,7 +490,8 @@ public
                   str   = "TMP",
                   iter  = Iterator.EMPTY(),
                   attr  = EquationAttributes.default(NBEquation.EquationKind.CONTINUOUS, false)) for tpl in tmp_crefs);
-                // make residual equations
+                // name the equations before they become residuals, the residual variable has the same name
+                EqData.addTypedList(eqData, tmp_eqns, NBEquation.EqData.EqType.CONTINUOUS);
                 tmp_eqns := list(Equation.createResidual(e) for e in tmp_eqns);
                 // create z -> z^ replacements for the algorithm body and for the algorithm outputs
                 cref_repl := UnorderedMap.new<ComponentRef>(ComponentRef.hash, ComponentRef.isEqual);
@@ -508,14 +508,13 @@ public
                 // replace z -> z^  in the algorithm body
                 Pointer.update(eqn_ptr, Equation.map(eqn, function Replacements.applySimpleExp(replacements = exp_repl)));
                 // create the algebraic loop, already torn
-                strict := Tearing.TEARING_SET(list(Slice.SLICE(BVariable.getVarPointer(c, sourceInfo()), {}) for c in UnorderedSet.toList(solved_inputs)), list(Slice.SLICE(e, {}) for e in tmp_eqns), listArray({comp}), NONE());
+                strict := Tearing.TEARING_SET(iteration_vars, list(Slice.SLICE(e, {}) for e in tmp_eqns), listArray({comp}), NONE());
                 // a loop over discrete variables is mixed and must not get a Jacobian
                 is_mixed := List.any(list(Slice.getT(v) for v in strict.iteration_vars), function BVariable.isDiscontinuous(staticAsContinuous = Partition.kindIsInitial(kind)));
                 // ToDo: set the other booleans correctly
                 solved_comp := StrongComponent.ALGEBRAIC_LOOP(implicit_index, strict, NONE(), false, is_mixed, false, solve_status, true);
 
-                // add new equations and new variables
-                EqData.addTypedList(eqData, tmp_eqns, NBEquation.EqData.EqType.CONTINUOUS);
+                // add new variables
                 VarData.addTypedList(varData, tmp_vars, NBVariable.VarData.VarType.ALGEBRAIC);
                 // ToDo: create sub routine for this (?)
               end if;
@@ -2415,7 +2414,7 @@ protected
     input Boolean inFor = false "elements are one iteration of the (sliced) variables";
     output Boolean b = false;
   protected
-    list<Expression> filtered_exps = list(e for e guard(not Expression.isWildCref(e)) in tuple_exps);
+    list<Expression> filtered_exps = List.flatten(list(recordElementFields(e) for e guard(not Expression.isWildCref(e)) in tuple_exps));
     UnorderedMap<ComponentRef, Boolean> map;
     UnorderedMap<ComponentRef, Integer> sizes;
     ComponentRef stripped;
@@ -2452,6 +2451,18 @@ protected
       b := List.all(UnorderedMap.valueList(map), Util.id);
     end if;
   end tupleSolvable;
+
+  function recordElementFields
+    "the fields of a record element of a tuple, they are the variables"
+    input Expression exp;
+    output list<Expression> fields;
+  algorithm
+    fields := match exp
+      case Expression.CREF() guard(Type.isComplex(Type.arrayElementType(exp.ty)))
+        then list(Expression.fromCref(c) for c in BVariable.getRecordChildrenCrefOrSelf(exp.cref));
+      else {exp};
+    end match;
+  end recordElementFields;
 
   function expandArraySumExp
     "Replaces sum(arrayCref) with arrayCref[1] + ... + arrayCref[n] for 1D arrays.

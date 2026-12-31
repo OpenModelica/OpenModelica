@@ -80,6 +80,7 @@ import Matching;
 import SCode;
 import Sorting;
 import System;
+import UnorderedSet;
 import Util;
 import Config;
 
@@ -351,7 +352,7 @@ algorithm
   stateindxs := List.fold2(unassignedEqns, statesInEquations, (m, statemark, 0), inAssignments1, {});
   (unassignedEqns, eqnslst, discEqns) := List.fold3(unassignedEqns, unassignedContinuesEqns, vars, inAssignments2, m, ({}, {}, {}));
   b := intGe(listLength(stateindxs), listLength(unassignedEqns));
-  singularSystemError(b, stateindxs, unassignedEqns, eqnslst, syst, shared, inAssignments1, inAssignments2, inArg);
+  singularSystemError(b, stateindxs, unassignedEqns, eqnslst, List.flatten(inEqnsLst), syst, shared, inAssignments1, inAssignments2, inArg);
   // check each mss
   (outEqnsLst, outStateIndxs, outunassignedEqns, discEqns) := minimalStructurallySingularSystemMSS(inEqnsLst, syst, shared, inAssignments1, inAssignments2, inArg, statemark, 1, m, vars, {}, {}, {}, {});
 end minimalStructurallySingularSystem;
@@ -386,7 +387,7 @@ algorithm
     (unassignedEqns, eqnsLst, outDiscEqns) := List.fold3(ilst, unassignedContinuesEqns, vars, inAssignments2, m, ({}, {}, outDiscEqns));
     stateIndxs := List.fold2(ilst, statesInEquations, (m, statemark, markIdx), inAssignments1, {});
     b := intGe(listLength(stateIndxs), listLength(unassignedEqns));
-    singularSystemError(b, stateIndxs, unassignedEqns, eqnsLst, inSystem, inShared, inAssignments1, inAssignments2, inArg);
+    singularSystemError(b, stateIndxs, unassignedEqns, eqnsLst, ilst, inSystem, inShared, inAssignments1, inAssignments2, inArg);
     outEqnsLst := eqnsLst::outEqnsLst;
     outStateIndxs := stateIndxs::outStateIndxs;
     outUnassEqnsAcc := unassignedEqns::outUnassEqnsAcc;
@@ -400,6 +401,7 @@ protected function singularSystemError "author: Frenkel TUD 2012-04
   input list<Integer> unassignedStates;
   input list<Integer> unassignedEqns;
   input list<Integer> eqns;
+  input list<Integer> allEqns "all equations of the singular system, also the discrete ones";
   input BackendDAE.EqSystem inSystem;
   input BackendDAE.Shared inShared;
   input array<Integer> inAssignments1;
@@ -431,7 +433,7 @@ algorithm
       if Flags.isSet(Flags.BLT_DUMP) then
         BackendDump.printBackendDAE(BackendDAE.DAE({syst}, inShared));
       end if;
-      Error.addMessage(Error.INTERNAL_ERROR, {"IndexReduction.pantelidesIndexReduction failed! Found empty set of continuous equations. Use -d=bltdump to get more information."});
+      reportSingularSystem(allEqns, mapIncRowEqn, inSystem, inAssignments1);
     then fail();
 
     case (false, _::_, (_, _, _, mapIncRowEqn, _)) algorithm
@@ -454,10 +456,27 @@ algorithm
       if Flags.isSet(Flags.BLT_DUMP) then
         BackendDump.printBackendDAE(BackendDAE.DAE({syst}, inShared));
       end if;
-      Error.addMessage(Error.INTERNAL_ERROR, {"IndexReduction.pantelidesIndexReduction failed! System is structurally singular and cannot be handled because the number of unassigned equations is larger than the number of states. Use -d=bltdump to get more information."});
+      reportSingularSystem(allEqns, mapIncRowEqn, inSystem, inAssignments1);
     then fail();
   end match;
 end singularSystemError;
+
+protected function reportSingularSystem
+  "Reports the equations that can not be assigned and the variables without an equation."
+  input list<Integer> scalarEqns;
+  input array<Integer> mapIncRowEqn;
+  input BackendDAE.EqSystem syst;
+  input array<Integer> ass1 "the equation of each variable";
+protected
+  list<Integer> eqns, vars;
+  SourceInfo info;
+algorithm
+  eqns := List.uniqueIntN(list(mapIncRowEqn[e] for e in scalarEqns), arrayLength(mapIncRowEqn));
+  vars := list(v for v guard ass1[v] < 1 in 1:BackendVariable.daenumVariables(syst));
+  info := ElementSource.getElementSourceFileInfo(BackendEquation.markedEquationSource(syst, listHead(eqns)));
+  Error.addSourceMessage(Error.STRUCT_SINGULAR_SYSTEM,
+    {BackendDump.dumpMarkedEqns(syst, eqns), BackendDump.dumpMarkedVars(syst, vars)}, info);
+end reportSingularSystem;
 
 protected function unassignedContinuesEqns
 "author: Frenkel TUD - 2012-11,
@@ -779,7 +798,7 @@ algorithm
         end if;
       outEqns := BackendEquation.setAtIndex(outEqns, eqIdx, eqDiff);
       //collect original equations
-      outOrgEqns := addOrgEqn(eqIdx, BackendEquation.removeDiscreteTupleElements(eqOrig), outOrgEqns);
+      outOrgEqns := addOrgEqn(eqIdx, BackendEquation.removeDiscreteElements(eqOrig), outOrgEqns);
     end if;
   end for;
 end replaceDifferentiatedEqns;
@@ -1787,7 +1806,7 @@ algorithm
       BackendDAE.EqSystem syst;
       BackendDAE.Shared shared;
       list<BackendDAE.Equation> eqnslst,eqnslst1;
-      list<BackendDAE.Var> varlst,dummyVars,lov,hov;
+      list<BackendDAE.Var> varlst,dummyVars,lov,hov,lower;
       array<list<Integer>> mapEqnIncRow;
       array<Integer> mapIncRowEqn,ass1,ass2;
       Integer nfreeStates,neqns,setIndex,ne,ne1,nv,nv1;
@@ -1829,6 +1848,8 @@ algorithm
         // remove stateSelect=StateSelect.always vars
         varlst := list(var for var guard BackendVariable.notVarStateSelectAlways(var, level) in hov);
         neqns := BackendEquation.equationLstSizeKeepAlgorithmAsOne(eqnslst); //vwaurich: algorithms are handled as single equations, like a function call
+        (varlst, lower) := lowerOrderCandidates(varlst, hov, eqnslst, neqns, so, vars);
+        hov := listAppend(lower, hov);
         nfreeStates := listLength(varlst);
         // do state selection of that level
         // a constraint equation can be replaced by a combination if its derivative is in the system
@@ -1849,6 +1870,7 @@ algorithm
         end for;
         // get derivatives one order less
         lov := List.fold3(iHov, getlowerOrderDerivatives, level, so, vars, {});
+        lov := list(var for var guard not List.any(lower, function BackendVariable.varEqual(inVar2 = var)) in lov);
         // remove DummyStates DER.x from States with v_d>1 with unkown derivative dummyVars
         repl := HashTable2.emptyHashTable();
         (dummyVars,repl) := removeFirstOrderDerivatives(dummyVars,vars,so,repl);
@@ -1890,6 +1912,48 @@ algorithm
         (syst,shared,ht,setIndex);
   end match;
 end selectStatesWork;
+
+protected function lowerOrderCandidates
+  "The candidates are the highest derivatives, thus v and not y if there is an
+   equation der(y) = v. This needs constraint equations that are differentiated
+   until they contain der(v). If the equations contain less candidates than needed,
+   e.g. in y = 2*x with x as a preselected state, use y instead of v."
+  input output list<BackendDAE.Var> candidates "without the preselected states";
+  input list<BackendDAE.Var> hov "all candidates";
+  input list<BackendDAE.Equation> eqns "the constraint equations";
+  input Integer neqns "the scalar size of eqns";
+  input BackendDAE.StateOrder so;
+  input BackendDAE.Variables vars;
+  output list<BackendDAE.Var> lower = {} "the candidates that were added";
+protected
+  HashTable3.HashTable states;
+  UnorderedSet<DAE.ComponentRef> constrained, unused;
+  list<BackendDAE.Var> lov;
+algorithm
+  BackendDAE.STATEORDER(invHashTable = states) := so;
+  constrained := UnorderedSet.fromList(list(var.varName for var in BackendEquation.equationsLstVars(eqns, vars)),
+    ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual);
+  unused := UnorderedSet.new(ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual);
+
+  for var in hov loop
+    if BaseHashTable.hasKey(var.varName, states) and not UnorderedSet.contains(var.varName, constrained) then
+      lov := list(getVar(cr, vars) for cr guard UnorderedSet.contains(cr, constrained) in BaseHashTable.get(var.varName, states));
+      if not listEmpty(lov) then
+        UnorderedSet.add(var.varName, unused);
+        lower := listAppend(lov, lower);
+      end if;
+    end if;
+  end for;
+
+  if not listEmpty(lower) then
+    lov := list(var for var guard not UnorderedSet.contains(var.varName, unused) in candidates);
+    if listLength(lov) < neqns then
+      candidates := listAppend(list(var for var guard BackendVariable.notVarStateSelectAlways(var, 1) in lower), lov);
+    else
+      lower := {};
+    end if;
+  end if;
+end lowerOrderCandidates;
 
 protected function removeFirstOrderDerivatives
 "author Frenkel TUD 2013-01
@@ -3567,7 +3631,7 @@ protected
   DAE.Type tp;
 algorithm
   tp := Expression.typeof(inExp);
-  outExp := DAE.CALL(Absyn.IDENT("der"), {inExp}, DAE.CALL_ATTR(tp, false, true, false, false, DAE.NO_INLINE(),DAE.NO_TAIL(),DAE.NoReturn.RETURNS));
+  outExp := DAE.CALL(Absyn.IDENT("der"), {inExp}, DAE.CALL_ATTR(tp, false, true, false, false, DAE.NO_INLINE()));
 end makeder;
 
 protected function adjacencyMatrixfromEnhancedStrict
@@ -3767,10 +3831,9 @@ algorithm
       DAE.Exp e;
       Integer diffcount,n;
       Option<DAE.ComponentRef> derName;
-      DAE.VarInnerOuter io;
       Boolean encrypted;
    // state no derivative known
-    case BackendDAE.VAR(varName=name,varKind=BackendDAE.STATE(index=diffcount,derName=NONE(),natural=natural),varDirection=dir,varParallelism=prl,varType=tp,arryDim=dim,source=source,tearingSelectOption=ts,hideResult=hideResult,comment=comment,connectorType=ct,innerOuter=io,encrypted=encrypted)
+    case BackendDAE.VAR(varName=name,varKind=BackendDAE.STATE(index=diffcount,derName=NONE(),natural=natural),varDirection=dir,varParallelism=prl,varType=tp,arryDim=dim,source=source,tearingSelectOption=ts,hideResult=hideResult,comment=comment,connectorType=ct,encrypted=encrypted)
       guard intGt(diffcount,1)
       algorithm
         n := diffcount-level;
@@ -3784,7 +3847,7 @@ algorithm
         dattr := BackendVariable.getVariableAttributefromType(tp);
         odattr := DAEUtil.setFixedAttr(SOME(dattr), SOME(DAE.BCONST(false)));
         //kind = if_(intGt(n,1),BackendDAE.DUMMY_DER(),BackendDAE.STATE(1,NONE()));
-        var := BackendDAE.VAR(cr,BackendDAE.STATE(1,NONE(),natural),dir,prl,tp,NONE(),NONE(),dim,source,odattr,ts,hideResult,comment,ct,io,false,false,encrypted);
+        var := BackendDAE.VAR(cr,BackendDAE.STATE(1,NONE(),natural),dir,prl,tp,NONE(),NONE(),dim,source,odattr,ts,hideResult,comment,ct,false,false,encrypted);
       then (var,ht);
    // state
     case BackendDAE.VAR(varKind=BackendDAE.STATE(index=diffcount,derName=derName,natural=natural))
@@ -3916,10 +3979,9 @@ algorithm
       list<BackendDAE.Var> vlst;
       DAE.Exp e;
       Integer n;
-      DAE.VarInnerOuter io;
       Boolean encrypted;
    // state no derivative known
-    case BackendDAE.VAR(varName=name,varDirection=dir,varParallelism=prl,varType=tp,arryDim=dim,source=source,tearingSelectOption=ts,hideResult=hideResult,comment=comment,connectorType=ct,innerOuter=io,encrypted=encrypted)
+    case BackendDAE.VAR(varName=name,varDirection=dir,varParallelism=prl,varType=tp,arryDim=dim,source=source,tearingSelectOption=ts,hideResult=hideResult,comment=comment,connectorType=ct,encrypted=encrypted)
       guard intGt(diffCount,-1)
       algorithm
         name := ComponentReference.crefPrefixDer(iName);
@@ -3933,7 +3995,7 @@ algorithm
         // inherit the isProtected attribute. ticket #12110
         odattr := DAEUtil.setProtectedAttr(odattr, DAEUtil.getProtectedAttr(inVar.values));
         kind := if intGt(diffCount,0) then BackendDAE.STATE(diffCount,NONE(),true) else BackendDAE.DUMMY_DER();
-        var := BackendDAE.VAR(name,kind,dir,prl,tp,NONE(),NONE(),dim,source,odattr,ts,hideResult,comment,ct,io,false,false,encrypted);
+        var := BackendDAE.VAR(name,kind,dir,prl,tp,NONE(),NONE(),dim,source,odattr,ts,hideResult,comment,ct,false,false,encrypted);
         (vlst,ht,n) := makeHigherStatesRepl1(diffCount-1,diffedCount+1,iOrigName,name,inVar,vars,var::iVarLst,ht,iN+1);
       then (vlst,ht,n);
     // finished
@@ -3999,7 +4061,6 @@ algorithm
       BackendDAE.Var var;
       Integer diffcount;
       list<BackendDAE.Var> varlst;
-      DAE.VarInnerOuter io;
     // state with stateSelect.always, diffed once
     case (var as BackendDAE.VAR(varKind=BackendDAE.STATE(index=diffcount),values = SOME(DAE.VAR_ATTR_REAL(stateSelectOption = SOME(DAE.ALWAYS())))),_)
       guard intEq(diffcount,1)
@@ -4019,22 +4080,22 @@ algorithm
         var := BackendVariable.setVarKind(var, BackendDAE.STATE(1,NONE(),natural));
       then (var,(vars,so,varlst,ht));
     // state, replaceable with known derivative
-    case (var as BackendDAE.VAR(name,BackendDAE.STATE(derName=SOME(_)),dir,prl,tp,bind,tplExp,dim,source,attr,ts,hideResult,comment,ct,io),(vars,so,varlst,ht))
+    case (var as BackendDAE.VAR(name,BackendDAE.STATE(derName=SOME(_)),dir,prl,tp,bind,tplExp,dim,source,attr,ts,hideResult,comment,ct),(vars,so,varlst,ht))
       algorithm
         // add replacement for each derivative
         (varlst,ht) := makeAllDummyVarandDummyDerivativeRepl1(1,1,name,name,var,vars,so,varlst,ht);
         cr := ComponentReference.crefPrefixDer(name);
-        source := ElementSource.addSymbolicTransformation(source,DAE.NEW_DUMMY_DER(cr,{}));
-      then (BackendDAE.VAR(name,BackendDAE.DUMMY_STATE(),dir,prl,tp,bind,tplExp,dim,source,attr,ts,hideResult,comment,ct,io,false,false,var.encrypted),(vars,so,varlst,ht));
+        source := ElementSource.addSymbolicTransformation(source,DAE.NEW_DUMMY_DER(cr));
+      then (BackendDAE.VAR(name,BackendDAE.DUMMY_STATE(),dir,prl,tp,bind,tplExp,dim,source,attr,ts,hideResult,comment,ct,false,false,var.encrypted),(vars,so,varlst,ht));
     // state replacable without unknown derivative
-    case (var as BackendDAE.VAR(name,BackendDAE.STATE(index=diffcount,derName=NONE()),dir,prl,tp,bind,tplExp,dim,source,attr,ts,hideResult,comment,ct,io),(vars,so,varlst,ht))
+    case (var as BackendDAE.VAR(name,BackendDAE.STATE(index=diffcount,derName=NONE()),dir,prl,tp,bind,tplExp,dim,source,attr,ts,hideResult,comment,ct),(vars,so,varlst,ht))
       algorithm
         // add replacement for each derivative
         (varlst,ht) := makeAllDummyVarandDummyDerivativeRepl1(diffcount,1,name,name,var,vars,so,varlst,ht);
         // dummy_der name vor Source information
         cr := ComponentReference.crefPrefixDer(name);
-        source := ElementSource.addSymbolicTransformation(source,DAE.NEW_DUMMY_DER(cr,{}));
-      then (BackendDAE.VAR(name,BackendDAE.DUMMY_STATE(),dir,prl,tp,bind,tplExp,dim,source,attr,ts,hideResult,comment,ct,io,false,false,var.encrypted),(vars,so,varlst,ht));
+        source := ElementSource.addSymbolicTransformation(source,DAE.NEW_DUMMY_DER(cr));
+      then (BackendDAE.VAR(name,BackendDAE.DUMMY_STATE(),dir,prl,tp,bind,tplExp,dim,source,attr,ts,hideResult,comment,ct,false,false,var.encrypted),(vars,so,varlst,ht));
     else (inVar,inTpl);
   end matchcontinue;
 end makeAllDummyVarandDummyDerivativeRepl;
@@ -4074,7 +4135,6 @@ algorithm
       BackendDAE.Var var;
       list<BackendDAE.Var> vlst;
       DAE.Exp e;
-      DAE.VarInnerOuter io;
       Boolean encrypted;
     // finished
     case (0, _) then (iVarLst,iHt);
@@ -4091,7 +4151,7 @@ algorithm
         (vlst,ht) = makeAllDummyVarandDummyDerivativeRepl1(diffCount-1,diffedCount+1,iOrigName,name,inVar,vars,so,iVarLst,ht);
       then (vlst,ht);
 */  // state no derivative known
-    case (_, BackendDAE.VAR(varName=name,varDirection=dir,varParallelism=prl,varType=tp,arryDim=dim,source=source,tearingSelectOption=ts,hideResult=hideResult,comment=comment,connectorType=ct,innerOuter=io,encrypted=encrypted))
+    case (_, BackendDAE.VAR(varName=name,varDirection=dir,varParallelism=prl,varType=tp,arryDim=dim,source=source,tearingSelectOption=ts,hideResult=hideResult,comment=comment,connectorType=ct,encrypted=encrypted))
       algorithm
         name := ComponentReference.crefPrefixDer(iName);
         // generate replacement
@@ -4103,7 +4163,7 @@ algorithm
         odattr := DAEUtil.setFixedAttr(SOME(dattr), SOME(DAE.BCONST(false)));
         // inherit the isProtected attribute. ticket #12110
         odattr := DAEUtil.setProtectedAttr(odattr, DAEUtil.getProtectedAttr(inVar.values));
-        var := BackendDAE.VAR(name,BackendDAE.DUMMY_DER(),dir,prl,tp,NONE(),NONE(),dim,source,odattr,ts,hideResult,comment,ct,io,false,false,encrypted);
+        var := BackendDAE.VAR(name,BackendDAE.DUMMY_DER(),dir,prl,tp,NONE(),NONE(),dim,source,odattr,ts,hideResult,comment,ct,false,false,encrypted);
         (vlst,ht) := makeAllDummyVarandDummyDerivativeRepl1(diffCount-1,diffedCount+1,iOrigName,name,inVar,vars,so,var::iVarLst,ht);
       then (vlst,ht);
     else
@@ -4175,9 +4235,8 @@ algorithm
       Integer diffindex,dn;
       BackendDAE.VarKind kind;
       String msg;
-      DAE.VarInnerOuter io;
       Boolean e;
-    case (BackendDAE.VAR(varName=name,varKind=BackendDAE.STATE(index=diffindex),varDirection=dir,varParallelism=prl,varType=tp,arryDim=dim,source=source,tearingSelectOption=ts,hideResult=hideResult,comment=comment,connectorType=ct,innerOuter=io,encrypted=e), (vars,ht))
+    case (BackendDAE.VAR(varName=name,varKind=BackendDAE.STATE(index=diffindex),varDirection=dir,varParallelism=prl,varType=tp,arryDim=dim,source=source,tearingSelectOption=ts,hideResult=hideResult,comment=comment,connectorType=ct,encrypted=e), (vars,ht))
       algorithm
         dn := intMax(diffindex-level,0);
         // generate names
@@ -4187,9 +4246,9 @@ algorithm
         odattr := DAEUtil.setFixedAttr(SOME(dattr), SOME(DAE.BCONST(false)));
         // inherit the isProtected attribute. ticket #12110
         odattr := DAEUtil.setProtectedAttr(odattr, DAEUtil.getProtectedAttr(inVar.values));
-        dummy_derstate := BackendDAE.VAR(dummyderName,BackendDAE.DUMMY_DER(),DAE.BIDIR(),prl,tp,NONE(),NONE(),dim,source,odattr,ts,hideResult,comment,ct,io,false,false,e);
+        dummy_derstate := BackendDAE.VAR(dummyderName,BackendDAE.DUMMY_DER(),DAE.BIDIR(),prl,tp,NONE(),NONE(),dim,source,odattr,ts,hideResult,comment,ct,false,false,e);
         kind := if intEq(dn,0) then BackendDAE.DUMMY_STATE() else BackendDAE.DUMMY_DER();
-        dummy_state := BackendDAE.VAR(name,kind,dir,prl,tp,NONE(),NONE(),dim,source,odattr,ts,hideResult,comment,ct,io,false,false,e);
+        dummy_state := BackendDAE.VAR(name,kind,dir,prl,tp,NONE(),NONE(),dim,source,odattr,ts,hideResult,comment,ct,false,false,e);
         dummy_state := if intEq(dn,0) then inVar else dummy_state;
         dummy_state := BackendVariable.setVarKind(dummy_state, kind);
         vars := BackendVariable.addVar(dummy_derstate, vars);

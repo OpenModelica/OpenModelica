@@ -1,0 +1,26 @@
+// name: DiscreteLoop
+// keywords: algebraic loop, discrete
+// status: correct
+// teardown_command: rm -rf DiscreteLoop_* DiscreteLoop.*.o
+//
+// Checks the error message for an algebraic loop of discrete variables.
+
+loadString("
+model DiscreteLoop
+  Boolean a, b;
+equation
+  a = not b and time > 0.5;
+  b = not a and time > 0.2;
+end DiscreteLoop;
+"); getErrorString();
+translateModel(DiscreteLoop); getErrorString();
+
+// Result:
+// true
+// ""
+// false
+// "[<interactive>:5:3-5:27:writable] Error: Algebraic loops of discrete variables are not supported, but b, a depend on each other. Such a loop can be broken with pre(). The equations are:
+// a = not b and time > 0.5
+// b = not a and time > 0.2
+// "
+// endResult

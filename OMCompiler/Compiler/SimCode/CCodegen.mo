@@ -69,12 +69,5 @@ public function writeMakefile
   external "C" CCodegen_writeMakefile(simCode, target, extraFiles, nativeObjects);
 end writeMakefile;
 
-public function linearModelCode
-  "The code of the file _14lnz.c."
-  input SimCode.SimCode simCode;
-  output String code;
-  external "C" code = CCodegen_linearModelCode(simCode);
-end linearModelCode;
-
 annotation(__OpenModelica_Interface="codegen_c");
 end CCodegen;

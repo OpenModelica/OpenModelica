@@ -204,7 +204,7 @@ protected function buildAccumExpInEquations2"sums up the terms and build accumul
   output list<DAE.Exp> foldOut;
 protected
   constant DAE.ReductionInfo sumReductionInfo = DAE.REDUCTIONINFO(
-        Absyn.IDENT("sum"),Absyn.COMBINE(),DAE.T_REAL_DEFAULT,SOME(Values.REAL(0.0)),
+        Absyn.IDENT("sum"),DAE.T_REAL_DEFAULT,SOME(Values.REAL(0.0)),
         "$sumFold","$sumRes",SOME(DAE.BINARY(
           DAE.CREF(DAE.CREF_IDENT("$sumFold",DAE.T_REAL_DEFAULT,{}),DAE.T_REAL_DEFAULT),
           DAE.ADD(DAE.T_REAL_DEFAULT),

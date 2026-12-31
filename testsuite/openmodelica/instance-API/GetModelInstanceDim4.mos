@@ -1,0 +1,113 @@
+// name: GetModelInstanceDim4
+// keywords:
+// status: correct
+//
+// A dimension that is different for each element of the parent.
+//
+
+loadString("
+record Data
+  parameter Integer n = 2;
+  parameter Real x[n];
+end Data;
+
+model M
+  parameter Data dat[2](n = {2, 3}, x = {{1, 2}, {3, 4, 5}});
+end M;
+");
+
+getModelInstance(M, prettyPrint=true);
+getErrorString();
+// Result:
+// true
+// "{
+//   \"name\": \"M\",
+//   \"restriction\": \"model\",
+//   \"elements\": [
+//     {
+//       \"$kind\": \"component\",
+//       \"name\": \"dat\",
+//       \"type\": {
+//         \"name\": \"Data\",
+//         \"restriction\": \"record\",
+//         \"elements\": [
+//           {
+//             \"$kind\": \"component\",
+//             \"name\": \"n\",
+//             \"type\": \"Integer\",
+//             \"modifiers\": \"2\",
+//             \"value\": {
+//               \"binding\": [
+//                 2,
+//                 3
+//               ]
+//             },
+//             \"prefixes\": {
+//               \"variability\": \"parameter\"
+//             }
+//           },
+//           {
+//             \"$kind\": \"component\",
+//             \"name\": \"x\",
+//             \"type\": \"Real\",
+//             \"dims\": {
+//               \"absyn\": [
+//                 \"n\"
+//               ],
+//               \"typed\": [
+//                 \"{2, 3}\"
+//               ]
+//             },
+//             \"value\": {
+//               \"binding\": [
+//                 [
+//                   1,
+//                   2
+//                 ],
+//                 [
+//                   3,
+//                   4,
+//                   5
+//                 ]
+//               ]
+//             },
+//             \"prefixes\": {
+//               \"variability\": \"parameter\"
+//             }
+//           }
+//         ],
+//         \"source\": {
+//           \"filename\": \"<interactive>\",
+//           \"lineStart\": 2,
+//           \"columnStart\": 1,
+//           \"lineEnd\": 5,
+//           \"columnEnd\": 9
+//         }
+//       },
+//       \"dims\": {
+//         \"absyn\": [
+//           \"2\"
+//         ],
+//         \"typed\": [
+//           \"2\"
+//         ]
+//       },
+//       \"modifiers\": {
+//         \"n\": \"{2, 3}\",
+//         \"x\": \"{{1, 2}, {3, 4, 5}}\"
+//       },
+//       \"prefixes\": {
+//         \"variability\": \"parameter\"
+//       }
+//     }
+//   ],
+//   \"source\": {
+//     \"filename\": \"<interactive>\",
+//     \"lineStart\": 7,
+//     \"columnStart\": 1,
+//     \"lineEnd\": 9,
+//     \"columnEnd\": 6
+//   }
+// }"
+// ""
+// endResult

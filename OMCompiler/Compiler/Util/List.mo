@@ -1969,25 +1969,28 @@ end map6;
 
 public function mapFlat<TI, TO>
   "Takes a list and a function that maps elements to lists, which are flattened
-   into one list. Example (fill2(n) = {n, n}):
-     mapFlat({1, 2, 3}, fill2) => {1, 1, 2, 2, 3, 3}"
+   into one list. Example (f(n) = {n, 10*n}):
+     mapFlat({1, 2, 3}, f) => {1, 10, 2, 20, 3, 30}"
   input list<TI> inList;
   input MapFunc inMapFunc;
-  output list<TO> outList;
+  output list<TO> outList = {};
 
   partial function MapFunc
     input TI inElement;
     output list<TO> outList;
   end MapFunc;
 algorithm
-  outList := listReverse(mapFlatReverse(inList, inMapFunc));
+  for e in inList loop
+    outList := append_reverse(inMapFunc(e), outList);
+  end for;
+  outList := MetaModelica.Dangerous.listReverseInPlace(outList);
 end mapFlat;
 
 public function mapFlatReverse<TI, TO>
   "Takes a list and a function that maps elements to lists, which are flattened
-   into one list. Returns the values in reverse order as the input.
-     Example (fill2(n) = {n, n}):
-       mapFlat({1, 2, 3}, fill2) => {3, 3, 2, 2, 1, 1}"
+   into one list. The lists are in reverse order, but not their elements.
+     Example (f(n) = {n, 10*n}):
+       mapFlatReverse({1, 2, 3}, f) => {3, 30, 2, 20, 1, 10}"
   input list<TI> inList;
   input MapFunc inMapFunc;
   output list<TO> outList = {};

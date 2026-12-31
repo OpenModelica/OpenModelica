@@ -2371,9 +2371,8 @@ fn fmt_cref(cref: &Absyn::ComponentRef) -> String {
         // The `*NoBoundsChecking` builtins are not normalised: they are distinct
         // functions lowered as real `metamodelica::Dangerous::*` calls (see
         // `typedexp::cref_to_dotted`).
-        // Keep arrayCreateNoInit distinct from arrayCreate; codegen lowers it
-        // to `metamodelica::Dangerous::arrayCreateNoInit(size)` (dropping the
-        // dummy type-witness argument).
+        // Keep arrayCreateNoInit distinct from arrayCreate: its dummy argument
+        // can be an unassigned variable.
         "MetaModelica.Dangerous.arrayCreateNoInit"
         | "Dangerous.arrayCreateNoInit"
         | ".MetaModelica.Dangerous.arrayCreateNoInit"
@@ -2553,6 +2552,7 @@ const SHARED_RECORDS: &[&str] = &[
     "BackendDAE.Var",
     "BackendDAE.Variables",
     "BackendVarTransform.VariableReplacements",
+    "DAE.ElementSource",
     "SimCodeVar.SimVar",
     "SimCode.SimCode",
 ];

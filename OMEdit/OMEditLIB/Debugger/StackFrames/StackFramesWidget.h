@@ -74,7 +74,6 @@ private:
 
   QString cleanupFunction(const QString &function);
   QString cleanupFileName(const QString &fileName);
-  char* omcHexToString(const char* str);
 };
 
 class StackFramesTreeWidget : public QTreeWidget

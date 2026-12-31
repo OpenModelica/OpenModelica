@@ -268,7 +268,7 @@ pub(crate) fn function_assertsfor_check(
     prefix: &str,
 ) -> Result<()> {
     w.try_lines(alg_and_eq_asserts_equations.iter(), |w, eq| {
-        equation_impl(w, -1, -1, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
+        equation_impl(w, None, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
     })?;
     wr!(w;
         SNL,

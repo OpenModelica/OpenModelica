@@ -426,6 +426,7 @@ public
       case VariableKind.CONSTANT()        then false;
       case VariableKind.ITERATOR()        then false;
       case VariableKind.EXTOBJ()          then false;
+      case VariableKind.CLOCKED()         then Type.isContinuous(var.ty);
       case VariableKind.PARAMETER()       then staticAsContinuous and Type.isContinuous(var.ty);
       case VariableKind.RECORD()          then List.all(getRecordChildren(var_ptr), function isContinuous(staticAsContinuous = staticAsContinuous));
       else true;
@@ -1136,6 +1137,13 @@ function isJacobianResultVar
     var.backendinfo := backendinfo;
   end setVariableAttributes;
 
+  function setNominal
+    input output Variable var;
+    input Binding nominal;
+  algorithm
+    var := setVariableAttributes(var, VariableAttributes.setNominal(var.backendinfo.attributes, nominal));
+  end setNominal;
+
   function setMin
     input output Variable var;
     input Option<Expression> min_val;
@@ -1223,6 +1231,19 @@ function isJacobianResultVar
   algorithm
     parent := BackendInfo.strengthen(var.backendinfo.parent);
   end getParent;
+
+  function isBoundByParent
+    "true if the record parent has a binding and is not partly known, the binding of the
+    parent then also binds this variable"
+    extends checkVar;
+  algorithm
+    b := match getParent(var_ptr)
+      local
+        Pointer<Variable> parent;
+      case SOME(parent) then isBound(parent) and isUnknownRecord(parent);
+      else false;
+    end match;
+  end isBoundByParent;
 
   function isDummyVariable
     "Returns true, if the variable is a dummy variable.
@@ -1337,14 +1358,17 @@ function isJacobianResultVar
         PointerWeak<Variable> dummy_ptr =
           PointerWeak.downgrade(Pointer.createImmutable(DUMMY_VARIABLE));
         Variable var;
+        Attributes attributes;
       case InstNode.VAR_NODE()
         algorithm
           state := getVarPointer(state_cref, sourceInfo());
+          attributes := Variable.attributes(Pointer.access(state));
+          attributes.direction := Prefixes.Direction.NONE;
           // append the $DER to the name
           derNode := InstNode.VAR_NODE(DERIVATIVE_STR, dummy_ptr);
           der_cref := ComponentRef.append(state_cref, ComponentRef.fromNode(derNode, ComponentRef.scalarType(state_cref)));
           // make the actual derivative variable and make cref and the variable cyclic
-          var := fromCref(ComponentRef.stripSubscriptsAll(der_cref), Variable.attributes(Pointer.access(state)));
+          var := fromCref(ComponentRef.stripSubscriptsAll(der_cref), attributes);
           var.visibility := Variable.visibility(Pointer.access(state));
           var.backendinfo := BackendInfo.setVarKind(var.backendinfo, VariableKind.STATE_DER(PointerWeak.downgrade(state), NONE()));
           (var_ptr, der_cref) := makeVarPtr(var, der_cref);
@@ -1478,6 +1502,15 @@ function isJacobianResultVar
       else {};
     end match;
   end getRecordChildrenCells;
+
+  function getRecordFields
+    "returns all fields of a record that are not records, also those of nested records.
+    returns an empty list if the variable is not a record"
+    input Pointer<Variable> var;
+    output list<Pointer<Variable>> fields;
+  algorithm
+    fields := List.flatten(list(if isRecord(child) then getRecordFields(child) else {child} for child in getRecordChildren(var)));
+  end getRecordFields;
 
   function getRecordChildrenOrSelf
     input Pointer<Variable> var;
@@ -1899,6 +1932,8 @@ function isJacobianResultVar
       // update the variable kind and set hideResult = true
       var.backendinfo := BackendInfo.setVarKind(var.backendinfo, VariableKind.fromType(Variable.typeOf(var), makeParam));
       var.backendinfo := BackendInfo.setHideResult(var.backendinfo, true);
+      // also the fields of nested records
+      var.children := list(updateBackendInfo(child, makeParam) for child in var.children);
     end updateBackendInfo;
   algorithm
     // create inst node with dummy variable pointer and create cref from it
@@ -1908,7 +1943,6 @@ function isJacobianResultVar
     var   := fromCref(cref);
 
     var := updateBackendInfo(var, makeParam);
-    var.children := list(updateBackendInfo(child, makeParam) for child in var.children);
 
     // create the new variable pointer and safe it to the component reference
     (var_ptr, cref) := makeVarPtr(var, cref);
@@ -1960,7 +1994,8 @@ function isJacobianResultVar
       local
         InstNode qual;
         Pointer<Variable> old_var_ptr;
-        Variable var;
+        Variable var, old_var;
+        BackendInfo old_info;
       case qual as InstNode.VAR_NODE()
         algorithm
           // get the variable pointer from the old cref to later on link back to it
@@ -1968,9 +2003,12 @@ function isJacobianResultVar
           // prepend the tmp str
           qual.name := TEMPORARY_STR;
           tmp_cref := ComponentRef.append(cref, ComponentRef.fromNode(qual, ComponentRef.scalarType(cref)));
-          var := fromCref(tmp_cref, Variable.attributes(getVar(cref, sourceInfo())));
+          old_var := getVar(cref, sourceInfo());
+          var := fromCref(tmp_cref, Variable.attributes(old_var));
           // update the variable to be a start variable and pass the pointer to the original variable
           var.backendinfo := BackendInfo.setVarKind(var.backendinfo, getVarKind(old_var_ptr));
+          old_info := old_var.backendinfo;
+          var.backendinfo := BackendInfo.setAttributes(var.backendinfo, old_info.attributes, old_info.annotations);
           // create the new variable pointer and safe it to the component reference
           (var_ptr, tmp_cref) := makeVarPtr(var, tmp_cref);
       then ();
@@ -2034,8 +2072,8 @@ function isJacobianResultVar
     protected
       Expression new_exp;
     algorithm
-      // explicitly impure calls are not evaluated during translation
-      if Expression.contains(exp, isExplicitlyImpureCall) then
+      // impure calls are not evaluated during translation
+      if Expression.contains(exp, isImpureCall) then
         b := false;
         return;
       end if;
@@ -2181,13 +2219,23 @@ function isJacobianResultVar
   end startElement;
 
   function applySubscriptsSimplify
-    "one subscript at a time, so that nested array constructors are reduced"
+    "one index at a time, so that nested array constructors are reduced"
     input list<Subscript> subs;
     input output Expression exp;
+  protected
+    list<Subscript> rest = subs, next;
   algorithm
-    for sub in subs loop
-      exp := SimplifyExp.simplify(Expression.applySubscripts({sub}, exp, true));
-    end for;
+    while not listEmpty(rest) loop
+      if Subscript.isIndex(listHead(rest)) then
+        next := {listHead(rest)};
+        rest := listRest(rest);
+      else
+        // a slice keeps its dimension, so the other subscripts belong to the next dimensions
+        next := rest;
+        rest := {};
+      end if;
+      exp := SimplifyExp.simplify(Expression.applySubscripts(next, exp, true));
+    end while;
   end applySubscriptsSimplify;
 
   function hasNonTrivialAliasBinding
@@ -2205,6 +2253,19 @@ function isJacobianResultVar
   algorithm
     b := not checkExpMap(Binding.getExp(var.binding), isTimeDependent, sourceInfo());
   end hasConstOrParamAliasBinding;
+
+  function hasUnfixedParameterBinding
+    "true if the binding depends on a parameter with fixed = false"
+    extends checkVar;
+  algorithm
+    b := checkExpMap(Binding.getExp(var.binding), isUnfixedParameter, sourceInfo());
+  end hasUnfixedParameterBinding;
+
+  function isUnfixedParameter
+    extends checkVar;
+  algorithm
+    b := isParamOrConst(var_ptr) and not isConst(var_ptr) and not isFixed(var_ptr);
+  end isUnfixedParameter;
 
   function isTimeDependent
     extends checkVar;
@@ -3397,17 +3458,17 @@ protected
     Pointer.update(acc, getVarName(var) :: Pointer.access(acc));
   end getVarNameTraverse;
 
-  function isExplicitlyImpureCall
+  function isImpureCall
     input Expression exp;
     output Boolean b;
   algorithm
     b := match exp
       local
         Function fn;
-      case Expression.CALL(call = Call.TYPED_CALL(fn = fn)) then Function.isExplicitlyImpure(fn);
+      case Expression.CALL(call = Call.TYPED_CALL(fn = fn)) then Function.isImpure(fn);
       else false;
     end match;
-  end isExplicitlyImpureCall;
+  end isImpureCall;
 
   annotation(__OpenModelica_Interface="nbackend");
 end NBVariable;

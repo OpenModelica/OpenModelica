@@ -1,0 +1,57 @@
+// name: IntegerArrayScalar
+// keywords: element-wise operators, Integer array, function
+// status: correct
+// teardown_command: rm -rf IntegerArrayScalar_* IntegerArrayScalar IntegerArrayScalar.exe IntegerArrayScalar.c IntegerArrayScalar.o IntegerArrayScalar.makefile IntegerArrayScalar.libs IntegerArrayScalar.log
+//
+// The element-wise operators .+ and .- with an Integer array and a scalar.
+// a = {11, 12, 13}, b = {9, 8, 7}, c = {-9, -8, -7}, d = {{11, 12}, {13, 14}}
+
+loadString("
+function f
+  input Integer x[:];
+  input Integer y[:, :];
+  input Integer s;
+  output Integer a[size(x, 1)];
+  output Integer b[size(x, 1)];
+  output Integer c[size(x, 1)];
+  output Integer d[size(y, 1), size(y, 2)];
+algorithm
+  a := x .+ s;
+  b := s .- x;
+  c := x .- s;
+  d := s .+ y;
+end f;
+
+model IntegerArrayScalar
+  Integer n(start = 0, fixed = true);
+  Integer a[3], b[3], c[3], d[2, 2];
+equation
+  when sample(0, 1) then
+    n = pre(n) + 1;
+    (a, b, c, d) = f({n, n + 1, n + 2}, {{n, n + 1}, {n + 2, n + 3}}, 10);
+  end when;
+end IntegerArrayScalar;
+"); getErrorString();
+simulate(IntegerArrayScalar, stopTime = 0.5); getErrorString();
+{val(a[1], 0.5), val(a[2], 0.5), val(a[3], 0.5)};
+{val(b[1], 0.5), val(b[2], 0.5), val(b[3], 0.5)};
+{val(c[1], 0.5), val(c[2], 0.5), val(c[3], 0.5)};
+{val(d[1, 1], 0.5), val(d[1, 2], 0.5), val(d[2, 1], 0.5), val(d[2, 2], 0.5)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "IntegerArrayScalar_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.5, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'IntegerArrayScalar', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// {11.0, 12.0, 13.0}
+// {9.0, 8.0, 7.0}
+// {-9.0, -8.0, -7.0}
+// {11.0, 12.0, 13.0, 14.0}
+// endResult

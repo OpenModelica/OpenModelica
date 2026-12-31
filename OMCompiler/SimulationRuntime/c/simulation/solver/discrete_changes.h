@@ -38,6 +38,8 @@ extern "C" {
 #endif
 
 modelica_boolean checkForDiscreteChanges(DATA* data, threadData_t *threadData);
+modelica_boolean anyDiscreteChange(DATA *data);
+void copyDiscreteVars(DATA *data, SIMULATION_DATA *to, const SIMULATION_DATA *from);
 
 #ifdef __cplusplus
 }

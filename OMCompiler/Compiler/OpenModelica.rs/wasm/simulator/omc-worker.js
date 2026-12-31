@@ -6,7 +6,7 @@
 // plus unsolicited { type:'status', id, text } for download progress.
 import init, {
   omc_set_env, omc_init, omc_eval, omc_simulate,
-  omc_enable_cancel_poll, omc_enable_fmu_aot, omc_enable_fmu_lld, omc_fmu_platforms, omc_fmu_lld_platforms,
+  omc_enable_cancel_poll, omc_enable_progress_sink, omc_enable_fmu_aot, omc_enable_fmu_lld, omc_fmu_platforms, omc_fmu_lld_platforms,
   omc_sim_start, omc_sim_advance, omc_sim_free, omc_sim_solver_options, omc_sim_log,
   omc_fmu_cs_solvers, omc_fmi_guide,
   omc_enable_wasm_blobs,
@@ -216,9 +216,9 @@ function logCompilerMessages(what) {
   if (msg) console.warn('[omc ' + what + ']\n' + msg);
 }
 
-// `omc_sim_start` takes the writer from the name's suffix, so this is where the
-// page's result format is chosen.
-const RESULT_SUFFIX = '_res.arrow';
+// The page's result format.
+const RESULT_FORMAT = 'arrow';
+const RESULT_SUFFIX = `_res.${RESULT_FORMAT}`;
 
 // Chunked, cancellable integration of a prepared model. Each `omc_sim_advance`
 // runs ~BUDGET_MS of wall-clock (it times itself), then we yield to the message
@@ -227,7 +227,8 @@ const RESULT_SUFFIX = '_res.arrow';
 async function runResumable(prefix, simflags, onStatus) {
   simCancel = false;   // discard a cancel that raced in after the previous run
   const _t0 = performance.now();
-  if (!omc_sim_start(prefix, prefix + RESULT_SUFFIX, simflags)) { logModelOutput(prefix); return -1; }
+  const flags = `${simflags} -outputFormat=${RESULT_FORMAT}`;
+  if (!omc_sim_start(prefix, prefix + RESULT_SUFFIX, flags)) { logModelOutput(prefix); return -1; }
   // Split off `omc_sim_start` (compile lookup, instantiate, init, row 0) and count
   // the chunks: a run that suddenly costs more is either paying instantiation again
   // or being yielded far more often than its budget should need.
@@ -348,6 +349,9 @@ self.onmessage = async (ev) => {
         // 0 (no cancel) until the page shares a control block, so it is a no-op then.
         globalThis.__omcPollCancel = () => (cancelFlag ? Atomics.load(cancelFlag, 0) : 0);
         omc_enable_cancel_poll();
+        globalThis.__omcReportProgress = () => {};
+        globalThis.__omcReportProgressMessage = (text) => { if (text) self.postMessage({ type: 'status', text: text + '…' }); };
+        omc_enable_progress_sink();
         installWasmBlobs();
         omc_enable_wasm_blobs();
         if (fmuAot) omc_enable_fmu_aot();

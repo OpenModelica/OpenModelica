@@ -1,0 +1,100 @@
+// name: AliasNominalPriority
+// keywords: NewBackend alias nominal confidence
+// status: correct
+// teardown_command: rm -rf NominalPriority.fmu NominalPriority_* NominalPriority.log
+//
+// The nominal value of a state with aliases is selected with the rules for
+// start values (MLS 3.7, section 8.6.2; see AliasStartPriority.mos).
+
+loadString("
+package NominalPriority
+  type Pressure = Real(nominal = 1e6);
+
+  model M
+    parameter Pressure pnom = 3e5 annotation(Evaluate = true);
+    Pressure p(start = 1, fixed = true, stateSelect = StateSelect.always);
+    Pressure q(nominal = pnom);
+  equation
+    p = q;
+    der(p) = -p;
+  end M;
+
+  model Scaled
+    parameter Real unom = 50 annotation(Evaluate = true);
+    Real x(start = 1, fixed = true, stateSelect = StateSelect.always);
+    Real y(nominal = unom);
+  equation
+    y = -x;
+    der(x) = -x;
+  end Scaled;
+
+  model Par
+    parameter Real q = 1 annotation(Evaluate = true);
+    Real x(start = 1, fixed = true, stateSelect = StateSelect.always, nominal = q);
+    Real y;
+  equation
+    x = y;
+    der(x) = -x;
+  end Par;
+
+  type Temperature = Real(nominal = 300);
+
+  package BaseMedium
+    type Temperature = NominalPriority.Temperature;
+  end BaseMedium;
+
+  package HotGas
+    extends BaseMedium(Temperature(nominal = 1000));
+  end HotGas;
+
+  model Med
+    replaceable package Medium = BaseMedium;
+    Temperature x(start = 1, fixed = true, stateSelect = StateSelect.always);
+    Medium.Temperature y;
+  equation
+    x = y;
+    der(x) = -x;
+  end Med;
+
+  model Test
+    M m1 \"a value of the component beats the one of the type\";
+    M m2(pnom = 6e5);
+    M m3(p(nominal = 7e5)) \"the outer modifier beats the inner one\";
+    Scaled s1 \"the kept variable has no nominal value\";
+    Scaled s2(x(nominal = 4));
+    Par s3(q = 7, y(nominal = 3)) \"the modifier beats the parameter's one\";
+    Med s4(redeclare package Medium = HotGas) \"the redeclared type beats the generic one\";
+  end Test;
+end NominalPriority;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+buildModelFMU(NominalPriority.Test, version = "2.0", fileNamePrefix = "NominalPriority"); getErrorString();
+system("unzip -p NominalPriority.fmu modelDescription.xml | tr -d '\\n' | sed 's/<!--[^>]*-->//g; s/  */ /g' | grep -o '<ScalarVariable name=\"[ms][0-9].[pqxy]\"[^/]*/>' | sed 's/ valueReference=\"[0-9]*\"//' | sort");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "NominalPriority.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// <ScalarVariable name="m1.p" > <Real nominal="3e5"/>
+// <ScalarVariable name="m1.q" > <Real nominal="3e5"/>
+// <ScalarVariable name="m2.p" > <Real nominal="6e5"/>
+// <ScalarVariable name="m2.q" > <Real nominal="6e5"/>
+// <ScalarVariable name="m3.p" > <Real nominal="7e5"/>
+// <ScalarVariable name="m3.q" > <Real nominal="3e5"/>
+// <ScalarVariable name="s1.x" > <Real nominal="50.0"/>
+// <ScalarVariable name="s1.y" > <Real nominal="50.0"/>
+// <ScalarVariable name="s2.x" > <Real nominal="4.0"/>
+// <ScalarVariable name="s2.y" > <Real nominal="50.0"/>
+// <ScalarVariable name="s3.q" variability="tunable" causality="parameter" > <Real start="7.0"/>
+// <ScalarVariable name="s3.x" > <Real nominal="3.0"/>
+// <ScalarVariable name="s3.y" > <Real nominal="3.0"/>
+// <ScalarVariable name="s4.x" > <Real nominal="1000.0"/>
+// <ScalarVariable name="s4.y" > <Real nominal="1000.0"/>
+// 0
+// endResult

@@ -1,5 +1,5 @@
 //! `-l=<t>`: linearize the model around the point the run stopped at, C's
-//! `linearization/linearize.cpp`.
+//! `linearization/linearize.c`.
 //!
 //! `der(x) = A x + B u`, `y = C x + D u`, plus `z = Cz x + Dz u` under
 //! `-l_datarec`. The matrices come from the symbolic `linearJac*` exports or from
@@ -13,7 +13,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use openmodelica_solvers::fmath;
 
-use crate::driver::{Result, SimEngine, format_g, read_f64, write_f64, write_i32};
+use crate::driver::{Result, SimEngine, format_g, read_f64, read_i32, write_f64, write_i32};
 use crate::{LinInfo, LinLanguage, LinVar, SimMeta};
 
 /// The linearized model, for the caller to write where its file system is.
@@ -405,8 +405,11 @@ pub fn linearize(e: &mut dyn SimEngine, model: &SimMeta, sim_data: u32) -> Resul
     // `-csvInput` writes the variables, not the C host's `inputVars` mirror.
     if model.inputs.len() == n_u {
         for (v, inp) in lin.input_vars.iter().zip(&model.inputs) {
-            if v.off != inp.off && inp.wty == crate::WTy::F64 {
-                let live = read_f64(e, sim_data + inp.off)?;
+            if v.off != inp.off {
+                let live = match inp.wty {
+                    crate::WTy::F64 => read_f64(e, sim_data + inp.off)?,
+                    crate::WTy::I32 => read_i32(e, sim_data + inp.off)? as f64,
+                };
                 write_lin_var(e, sim_data, v, live)?;
             }
         }

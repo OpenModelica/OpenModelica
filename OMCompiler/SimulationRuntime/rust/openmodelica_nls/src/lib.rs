@@ -357,49 +357,44 @@ pub trait NlsBackend {
 pub struct NlsPersistent<'a> {
     pub history: &'a mut History,
     pub res_scaling: &'a mut [f64],
+    /// The residual of the last solution outside of a Jacobian evaluation, starts with NaN if not known.
+    pub residual: &'a mut [f64],
     pub extrapolation: &'a mut [f64],
     pub last_solved: &'a mut f64,
     /// C's `latestTimeSolved` and `latestSolution`: the solution of the solve at the
     /// latest time, which a failed solve at an earlier time tries again from.
     pub latest_time: &'a mut f64,
     pub latest: &'a mut [f64],
-    /// C's `hybrdData->useXScaling`. `solveHybrd` restores `factor` and `mode` on
-    /// exit but not this, so the rung that turns scaling off leaves every later
-    /// solve of the system unscaled.
-    pub use_xscaling: &'a mut bool,
 }
 
-static EVAL_CONTEXT: AtomicU32 = AtomicU32::new(CONTEXT_ALGEBRAIC);
-
-/// Address of the evaluation context, so a driver marks a context with a store
-/// rather than a call per evaluation.
-pub fn eval_context_addr() -> usize {
-    &EVAL_CONTEXT as *const AtomicU32 as usize
-}
-
+/// For the solves of the calling thread.
 pub fn set_eval_context(c: u32) {
-    EVAL_CONTEXT.store(c, Ordering::Relaxed);
+    flags().eval_context.store(c, Ordering::Relaxed);
+}
+
+fn eval_context() -> u32 {
+    flags().eval_context.load(Ordering::Relaxed)
+}
+
+fn note_residual(residual: &mut [f64], fvec: &[f64]) {
+    if eval_context() != CONTEXT_JACOBIAN {
+        residual[..fvec.len()].copy_from_slice(fvec);
+    }
 }
 
 fn context_stores_guess() -> bool {
-    matches!(
-        EVAL_CONTEXT.load(Ordering::Relaxed),
-        CONTEXT_ODE | CONTEXT_ALGEBRAIC | CONTEXT_EVENTS
-    )
+    matches!(eval_context(), CONTEXT_ODE | CONTEXT_ALGEBRAIC | CONTEXT_EVENTS)
 }
 
 /// C's `simulationInfo->stepSize`, which bounds how far back [`solve_nls`] looks in
 /// a system's solution history. Pushed in by the host, which has the model
 /// description it comes from. 0 leaves the window empty.
-static STEP_SIZE: AtomicU64 = AtomicU64::new(0);
-
-/// C's `simulationInfo->stepSize`, pushed in by the driver that has it.
 pub fn set_step_size(h: f64) {
-    STEP_SIZE.store(h.to_bits(), Ordering::Relaxed);
+    flags().step_size.store(h.to_bits(), Ordering::Relaxed);
 }
 
 fn step_size() -> f64 {
-    f64::from_bits(STEP_SIZE.load(Ordering::Relaxed))
+    f64::from_bits(flags().step_size.load(Ordering::Relaxed))
 }
 
 /// C's `threadData->currentErrorStage`, as two words the driver stores into: `[0]`
@@ -424,6 +419,11 @@ pub const ERROR_FMI_CALL: u32 = 5;
 /// because the hosts hand some of their addresses to generated code
 /// ([`error_stage_addr`], [`no_throw_div_zero_addr`], [`note_slot`]).
 struct Flags {
+    /// The FMU instance, 0 for an executable: the KINSOL solvers are kept for each.
+    instance: AtomicU32,
+    /// See [`set_eval_context`] and [`set_step_size`].
+    eval_context: AtomicU32,
+    step_size: AtomicU64,
     /// C's `threadData->currentErrorStage`, as two words the driver stores into:
     /// `[0]` the stage, `[1]` set when a model error was absorbed there.
     error_stage: [AtomicU32; 2],
@@ -473,6 +473,9 @@ struct Flags {
 impl Flags {
     const fn new() -> Flags {
         Flags {
+            instance: AtomicU32::new(0),
+            eval_context: AtomicU32::new(CONTEXT_ALGEBRAIC),
+            step_size: AtomicU64::new(0),
             error_stage: [AtomicU32::new(ERROR_SIMULATION), AtomicU32::new(0)],
             depth: AtomicU32::new(0),
             assert_hit: AtomicU32::new(0),
@@ -499,6 +502,9 @@ impl Flags {
         fn x64(a: &AtomicU64, b: &AtomicU64) {
             b.store(a.swap(b.load(Ordering::Relaxed), Ordering::Relaxed), Ordering::Relaxed);
         }
+        x32(&self.instance, &o.instance);
+        x32(&self.eval_context, &o.eval_context);
+        x64(&self.step_size, &o.step_size);
         x32(&self.error_stage[0], &o.error_stage[0]);
         x32(&self.error_stage[1], &o.error_stage[1]);
         x32(&self.depth, &o.depth);
@@ -524,7 +530,19 @@ pub struct ThreadState(Flags);
 #[cfg(feature = "std")]
 impl Default for ThreadState {
     fn default() -> Self {
-        ThreadState(Flags::new())
+        static LAST: AtomicU32 = AtomicU32::new(0);
+        let flags = Flags::new();
+        flags
+            .instance
+            .store(LAST.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+        ThreadState(flags)
+    }
+}
+
+#[cfg(all(feature = "std", sundials))]
+impl Drop for ThreadState {
+    fn drop(&mut self) {
+        kinsol::forget_instance(self.0.instance.load(Ordering::Relaxed));
     }
 }
 
@@ -565,7 +583,7 @@ fn nls_stat_inc(kind: u32) {
 }
 
 /// Address of the calling thread's error stage, so a driver marks a region with a
-/// store rather than a call per evaluation (as for [`eval_context_addr`]).
+/// store rather than a call per evaluation.
 pub fn error_stage_addr() -> usize {
     flags().error_stage.as_ptr() as usize
 }
@@ -895,21 +913,7 @@ mod dense_lu {
         };
     }
 }
-#[cfg(all(feature = "host-lapack", not(feature = "system-lapack")))]
-mod dense_lu {
-    #[link(wasm_import_module = "omc_lapack")]
-    unsafe extern "C" {
-        fn dgetrf(n: i32, a: *mut f64, ipiv: *mut i32) -> i32;
-        fn dgetrs(n: i32, a: *const f64, ipiv: *const i32, b: *mut f64);
-    }
-    pub fn getrf(n: usize, lu: &mut [f64], ipiv: &mut [i32]) -> i32 {
-        unsafe { dgetrf(n as i32, lu.as_mut_ptr(), ipiv.as_mut_ptr()) }
-    }
-    pub fn getrs(n: usize, lu: &[f64], ipiv: &[i32], b: &mut [f64]) {
-        unsafe { dgetrs(n as i32, lu.as_ptr(), ipiv.as_ptr(), b.as_mut_ptr()) }
-    }
-}
-#[cfg(not(any(feature = "system-lapack", feature = "host-lapack")))]
+#[cfg(not(feature = "system-lapack"))]
 mod dense_lu {
     pub fn getrf(n: usize, lu: &mut [f64], ipiv: &mut [i32]) -> i32 {
         openmodelica_lapack::dgetrf(n, n, lu, n, ipiv)
@@ -1568,48 +1572,68 @@ fn homotopy_algorithm(
         yt.copy_from_slice(&y1);
 
         // ---- Corrector: Newton with coordinate `pos` fixed ----
-        let last_step = y1[n] >= 1.0;
-        let h_eps = if last_step { newton_ftol() } else { t.h_eps };
-        let mut pos = if last_step { n as i32 } else { tangent_pos };
-        let mut step_accept = false;
-        let mut corrector_ok = true;
-        hvec_scaled.copy_from_slice(&hvec); // C: hvecScaled starts as hvec (unscaled)
-        for _ in 0..max_newton {
-            if enorm(&hvec) < h_eps || enorm(&hvec_scaled) < h_eps {
-                step_accept = true;
-                break;
-            }
-            hom.jac(&y1, &hvec, &mut hjac);
-            // resScaling[i] = row abs-sum of the homotopy Jacobian (before fixing pos).
-            for i in 0..n {
-                let mut s = 0.0;
-                for j in 0..m {
-                    s += fmath::fabs(hjac[i + j * n]);
+        let mut step_accept;
+        let mut corrector_ok;
+        loop {
+            let last_step = y1[n] >= 1.0;
+            let h_eps = if last_step { newton_ftol() } else { t.h_eps };
+            let mut pos = if last_step { n as i32 } else { tangent_pos };
+            step_accept = false;
+            corrector_ok = true;
+            hvec_scaled.copy_from_slice(&hvec); // C: hvecScaled starts as hvec (unscaled)
+            for _ in 0..max_newton {
+                if enorm(&hvec) < h_eps || enorm(&hvec_scaled) < h_eps {
+                    step_accept = true;
+                    break;
                 }
-                res_scaling[i] = if s > 0.0 { s } else { 1.0 };
+                hom.jac(&y1, &hvec, &mut hjac);
+                // resScaling[i] = row abs-sum of the homotopy Jacobian (before fixing pos).
+                for i in 0..n {
+                    let mut s = 0.0;
+                    for j in 0..m {
+                        s += fmath::fabs(hjac[i + j * n]);
+                    }
+                    res_scaling[i] = if s > 0.0 { s } else { 1.0 };
+                }
+                // Fix coordinate `pos`: put the residual into its column, then solve.
+                let pc = pos as usize;
+                for i in 0..n {
+                    hjac[i + pc * n] = hvec[i];
+                }
+                scale_matrix_rows_aug(n, &mut hjac);
+                if total_pivot_augmented(n, &mut dy1, &mut hjac, &mut pos, false) == -1 {
+                    corrector_ok = false;
+                    break;
+                }
+                dy1[pc] = 0.0;
+                for i in 0..m {
+                    dy1[i] *= xscaling[i];
+                    y1[i] += dy1[i];
+                }
+                hom.h(&y1, &mut hvec);
+                if hvec.iter().any(|v| fmath::fabs(*v) >= ASSERT_RESIDUAL) {
+                    corrector_ok = false;
+                    break;
+                }
+                for i in 0..n {
+                    hvec_scaled[i] = hvec[i] / res_scaling[i];
+                }
             }
-            // Fix coordinate `pos`: put the residual into its column, then solve.
-            let pc = pos as usize;
-            for i in 0..n {
-                hjac[i + pc * n] = hvec[i];
-            }
-            scale_matrix_rows_aug(n, &mut hjac);
-            if total_pivot_augmented(n, &mut dy1, &mut hjac, &mut pos, false) == -1 {
-                corrector_ok = false;
+            if !step_accept || y1[n] <= 1.0 {
                 break;
             }
-            dy1[pc] = 0.0;
-            for i in 0..m {
-                dy1[i] *= xscaling[i];
-                y1[i] += dy1[i];
+            // The solution is at λ = 1, so go back on the line between the last two points.
+            let factor = (1.0 - y0[n]) / (y1[n] - y0[n]);
+            for i in 0..n {
+                y1[i] = y0[i] + factor * (y1[i] - y0[i]);
             }
+            y1[n] = 1.0;
+            yt.copy_from_slice(&y1);
             hom.h(&y1, &mut hvec);
             if hvec.iter().any(|v| fmath::fabs(*v) >= ASSERT_RESIDUAL) {
+                step_accept = false;
                 corrector_ok = false;
                 break;
-            }
-            for i in 0..n {
-                hvec_scaled[i] = hvec[i] / res_scaling[i];
             }
         }
 
@@ -2239,11 +2263,12 @@ fn hybrd_c(
     eval: &mut dyn FnMut(&[f64], &mut [f64]),
     mut jac: Option<&mut dyn FnMut(&[f64], &mut [f64])>,
     set_continuous: &mut dyn FnMut(bool),
-    use_xscaling: &mut bool,
+    residual: &mut [f64],
 ) -> bool {
     use omclog;
+    let mut use_xscaling = true;
     let log_v = omclog::active(omclog::NLS_V);
-    // The first lookup parses `<Model>_info.json` on the native runtime.
+    // The first lookup reads the equations of `<Model>_init.bin` on the native runtime.
     let names = if log_v { var_names(t.eq_index) } else { &[] };
     // C's `printVector`.
     let print_vector = |name: &str, v: &[f64]| {
@@ -2331,7 +2356,7 @@ fn hybrd_c(
             print_vector("scaling factors x vector", &xscale);
             print_vector("Iteration variable values", &xv);
         }
-        if *use_xscaling {
+        if use_xscaling {
             for i in 0..n {
                 xv[i] /= xscale[i];
             }
@@ -2344,7 +2369,7 @@ fn hybrd_c(
         let status = {
             let mut seval = |sx: &[f64], r: &mut [f64]| {
                 for i in 0..n {
-                    unscaled[i] = if *use_xscaling { sx[i] * xscale[i] } else { sx[i] };
+                    unscaled[i] = if use_xscaling { sx[i] * xscale[i] } else { sx[i] };
                 }
                 eval(&unscaled, r);
             };
@@ -2358,7 +2383,7 @@ fn hybrd_c(
                     let mut unscaled_j = vec![0.0f64; n];
                     let mut sjac = |sx: &[f64], fj: &mut [f64]| {
                         for i in 0..n {
-                            unscaled_j[i] = if *use_xscaling { sx[i] * xscale[i] } else { sx[i] };
+                            unscaled_j[i] = if use_xscaling { sx[i] * xscale[i] } else { sx[i] };
                         }
                         jac(&unscaled_j, fj);
                     };
@@ -2371,7 +2396,7 @@ fn hybrd_c(
                 ),
             }
         };
-        if *use_xscaling {
+        if use_xscaling {
             for i in 0..n {
                 xv[i] *= xscale[i];
             }
@@ -2466,6 +2491,7 @@ fn hybrd_c(
                     omclog::close(omclog::NLS_V);
                 }
                 set_continuous(true);
+                note_residual(residual, &fvec);
                 return true;
             }
             if eval_threw() {
@@ -2519,7 +2545,7 @@ fn hybrd_c(
             log_rung!("iteration making no progress:\t try old values as scaling factors.");
         } else if retries < 6 {
             restart(&mut xv, &nlsx);
-            *use_xscaling = false;
+            use_xscaling = false;
             retries += 1;
             log_rung!("iteration making no progress:\t try without scaling at all.");
         } else if retries < 7 && discrete_call {
@@ -2530,7 +2556,7 @@ fn hybrd_c(
             log_rung!(" - iteration making no progress:\t try to solve a discontinuous system.");
         } else if retries2 < 1 {
             xv.copy_from_slice(&warm);
-            *use_xscaling = true;
+            use_xscaling = true;
             continuous = true;
             factor = initial_factor;
             retries = 0;
@@ -2568,7 +2594,7 @@ fn hybrd_c(
         } else if retries3 < 1 {
             restart(&mut xv, &nlsx);
             diag = Some(vec![1.0f64; n]);
-            *use_xscaling = true;
+            use_xscaling = true;
             retries = 0;
             retries2 = 0;
             retries3 += 1;
@@ -2838,23 +2864,19 @@ pub fn history_clean(h: &mut History, time: f64) {
     }
 }
 
-/// The per-system rosters: C's `NONLINEAR_SYSTEM_DATA::numberOf{Iterations,FEval,
-/// JEval}` cumulative over the run, the iteration-variable names, and the
-/// Newton-diagnostics blob — all keyed by equation index, and all three reached
-/// only with a log stream on. A parallel `--parmodauto` run puts two threads inside
+/// The per-system rosters: the iteration-variable names and the Newton-diagnostics
+/// blob, both keyed by equation index and reached only with a log stream on. A parallel `--parmodauto` run puts two threads inside
 /// a solve at once, so one lock covers them; values sit in `Box`es, so a reference
 /// handed out stays valid while another thread inserts. Only `clear_names` /
 /// `clear_diag` drop them, and the host calls those between runs.
 struct Rosters {
     lock: AtomicU32,
-    counters: UnsafeCell<alloc::collections::BTreeMap<u32, alloc::boxed::Box<[AtomicU64; 3]>>>,
     names: UnsafeCell<alloc::collections::BTreeMap<u32, alloc::boxed::Box<[alloc::string::String]>>>,
     diag: UnsafeCell<alloc::collections::BTreeMap<u32, alloc::boxed::Box<newton_diagnostics::DiagInfo>>>,
 }
 unsafe impl Sync for Rosters {}
 static ROSTERS: Rosters = Rosters {
     lock: AtomicU32::new(0),
-    counters: UnsafeCell::new(alloc::collections::BTreeMap::new()),
     names: UnsafeCell::new(alloc::collections::BTreeMap::new()),
     diag: UnsafeCell::new(alloc::collections::BTreeMap::new()),
 };
@@ -2910,15 +2932,6 @@ fn sys_counts() -> [u64; 3] {
         flags().res_evals.load(Ordering::Relaxed),
         flags().jac_evals.load(Ordering::Relaxed),
     ]
-}
-
-fn counters_of(eq_index: u32) -> &'static [AtomicU64; 3] {
-    locked(|| {
-        let m = unsafe { &mut *ROSTERS.counters.get() };
-        let new = || alloc::boxed::Box::new([const { AtomicU64::new(0) }; 3]);
-        let b = m.entry(eq_index).or_insert_with(new);
-        unsafe { &*(&**b as *const [AtomicU64; 3]) }
-    })
 }
 
 /// `eq_index`'s iteration-variable names (C's `modelInfoGetEquation(...).vars[i]`),
@@ -2982,12 +2995,9 @@ pub fn diag_eqns(eq_index: u32) -> alloc::vec::Vec<u32> {
     diag_info(eq_index).map(|d| d.eqns.clone()).unwrap_or_default()
 }
 
-/// Empty the name roster and the iteration counters.
+/// Empty the name roster.
 pub fn clear_names() {
-    locked(|| {
-        unsafe { &mut *ROSTERS.names.get() }.clear();
-        unsafe { &mut *ROSTERS.counters.get() }.clear();
-    });
+    locked(|| unsafe { &mut *ROSTERS.names.get() }.clear());
 }
 
 /// Empty the diagnostics roster.
@@ -3029,9 +3039,8 @@ fn log_nls_enter(eq_index: u32, time: f64, x: &[f64], positive_nominal: &[f64]) 
 
 /// C's `printNonLinearFinishInfo` plus the `messageClose` that ends the block
 /// `log_nls_enter` opened.
-fn log_nls_leave(eq_index: u32, solved: bool, x: &[f64]) {
+fn log_nls_leave(eq_index: u32, solved: bool, [iters, fevals, jevals]: [u64; 3], x: &[f64]) {
     use omclog;
-    let c = counters_of(eq_index);
     omclog::info(
         omclog::NLS,
         true,
@@ -3041,24 +3050,9 @@ fn log_nls_leave(eq_index: u32, solved: bool, x: &[f64]) {
             "Solution status: FAILED"
         },
     );
-    omclog::info!(
-        omclog::NLS,
-        false,
-        " number of iterations           : {}",
-        c[0].load(Ordering::Relaxed)
-    );
-    omclog::info!(
-        omclog::NLS,
-        false,
-        " number of function evaluations : {}",
-        c[1].load(Ordering::Relaxed)
-    );
-    omclog::info!(
-        omclog::NLS,
-        false,
-        " number of jacobian evaluations : {}",
-        c[2].load(Ordering::Relaxed)
-    );
+    omclog::info!(omclog::NLS, false, " number of iterations           : {iters}",);
+    omclog::info!(omclog::NLS, false, " number of function evaluations : {fevals}",);
+    omclog::info!(omclog::NLS, false, " number of jacobian evaluations : {jevals}",);
     omclog::info(omclog::NLS, false, "solution values:");
     let names = var_names(eq_index);
     for i in 0..x.len() {
@@ -3210,6 +3204,7 @@ fn newton_c(
     positive_nominal: &[f64],
     bounds: &[f64],
     res_scaling: &mut [f64],
+    residual: &mut [f64],
     x0: &mut [f64],
     eval: &mut dyn FnMut(&[f64], &mut [f64]),
     jaceval: &mut dyn FnMut(&[f64], &mut [f64]),
@@ -3221,6 +3216,9 @@ fn newton_c(
     const LAMBDA_MIN_C: f64 = 1.0e-4;
     let ftol_sq = newton_ftol() * newton_ftol();
     let xtol_sq = newton_xtol() * newton_xtol();
+    if eval_context() != CONTEXT_JACOBIAN {
+        residual[0] = f64::NAN;
+    }
     // C's `vec2NormSqrd`: the plain sum of squares. Squaring [`enorm`] instead
     // rounds twice, and these measures decide the damping and the convergence test.
     let nsq = |v: &[f64]| -> f64 {
@@ -3326,11 +3324,48 @@ fn newton_c(
         if !attempt_aborted() {
             // A start point already at tolerance is the solution; C forms no Jacobian.
             // ~40% of calls, nearly all of them an exact time hit whose residual is 0.
-            if nsq(&fvec) < ftol_sq * 1e-4 || scaled_sq(n, &fvec, res_scaling) < ftol_sq * 1e-4 {
+            let mut solved = nsq(&fvec) < ftol_sq * 1e-4 || scaled_sq(n, &fvec, res_scaling) < ftol_sq * 1e-4;
+            let mut small_change = false;
+            if eval_context() == CONTEXT_JACOBIAN && !residual[0].is_nan() {
+                // A finite difference needs the change of the solution, also if the change
+                // of the residual is below the tolerance.
+                if fvec[..] == residual[..n] {
+                    solved = true;
+                } else {
+                    small_change = solved;
+                }
+            }
+            if small_change {
+                // One linear step for the change alone. The residual of the last solution can
+                // be much larger. A solution without it differs by the error of the last
+                // solution and not by the change.
+                if form_jac(x, &fvec, &mut jac, &mut rp, &xscaling, eval, jaceval) {
+                    row_scaling(n, &jac, res_scaling);
+                    for i in 0..n {
+                        fvec[i] -= residual[i];
+                    }
+                    if total_pivot_step(n, &jac, &fvec, &xscaling, &mut step, &mut aug, casual) {
+                        for i in 0..n {
+                            x1[i] = x[i] + step[i];
+                        }
+                        arm_attempt();
+                        eval(x1, &mut fvec);
+                        if !attempt_aborted() {
+                            x.copy_from_slice(&x1);
+                            return (true, true);
+                        }
+                    }
+                }
+                arm_attempt();
+                eval(x, &mut fvec);
+                return (true, true);
+            }
+            if solved {
                 stat_inc(STAT_NLS_ACCEPT);
                 if trace.is_some() {
                     omclog::debug_string(omclog::NLS_V, "regular initial point!!!");
                 }
+                note_residual(residual, &fvec);
                 return (true, true);
             }
             if form_jac(x, &fvec, &mut jac, &mut rp, &xscaling, eval, jaceval) {
@@ -3625,6 +3660,7 @@ fn newton_c(
             } else {
                 x.copy_from_slice(&x1);
             }
+            note_residual(residual, &fvec);
             return (true, !last_was_good);
         }
         if vanishing {
@@ -3639,6 +3675,7 @@ fn newton_c(
                     "Note: newton solver rejected last x because previous was as good",
                 );
             }
+            note_residual(residual, &fvec);
             return (true, false);
         }
         iter += 1;
@@ -3692,6 +3729,9 @@ fn newton_c(
                     omclog::debug_string(omclog::NLS_V, NO_CONVERGE);
                 }
                 omclog::debug_string(omclog::NLS_V, BAR);
+            }
+            if less_accurate {
+                note_residual(residual, &fvec);
             }
             return (less_accurate, less_accurate && at_cycle_bottom);
         }
@@ -4451,7 +4491,6 @@ pub fn solve_nls(
     // `resScaling` is C's `homotopyData->resScaling`, which lives in the per-system
     // solver data and survives between calls, starting zeroed (= unscaled).
     let hist = &mut *mem.history;
-    let use_xscaling = &mut *mem.use_xscaling;
     res_scaling.copy_from_slice(mem.res_scaling);
 
     // C's `getInitialGuess`: the extrapolation to `time`, and `nlsxOld` = the newest
@@ -4777,6 +4816,7 @@ pub fn solve_nls(
                                     &positive_nominal,
                                     &bounds,
                                     &mut res_scaling,
+                                    &mut *mem.residual,
                                     &mut nlsx,
                                     &mut eval,
                                     &mut jaceval,
@@ -4810,7 +4850,7 @@ pub fn solve_nls(
                                         &mut eval,
                                         has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                                         &mut set_cont,
-                                        use_xscaling,
+                                        &mut *mem.residual,
                                     );
                                     if !converged {
                                         best.copy_from_slice(&x);
@@ -4852,7 +4892,7 @@ pub fn solve_nls(
                             &mut eval,
                             has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                             &mut set_cont,
-                            use_xscaling,
+                            &mut *mem.residual,
                         );
                         if !converged {
                             best.copy_from_slice(&x);
@@ -4874,7 +4914,7 @@ pub fn solve_nls(
                             &mut eval,
                             has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                             &mut set_cont,
-                            use_xscaling,
+                            &mut *mem.residual,
                         );
                     }
                     // Not C's; these catch what C gives up on.
@@ -4894,6 +4934,7 @@ pub fn solve_nls(
                                 &positive_nominal,
                                 &bounds,
                                 &mut res_scaling,
+                                &mut *mem.residual,
                                 &mut nlsx,
                                 &mut eval,
                                 &mut jaceval,
@@ -5146,11 +5187,12 @@ pub fn solve_nls(
     };
 
     if log_nls {
-        let c = counters_of(eq_index);
-        c[0].fetch_add(flags().iters.load(Ordering::Relaxed) - iter0, Ordering::Relaxed);
-        c[1].fetch_add(n_feval.get(), Ordering::Relaxed);
-        c[2].fetch_add(flags().jac_evals.load(Ordering::Relaxed) - jac0, Ordering::Relaxed);
-        log_nls_leave(eq_index, converged || strict_used, &x);
+        let counts = [
+            flags().iters.load(Ordering::Relaxed) - iter0,
+            n_feval.get(),
+            flags().jac_evals.load(Ordering::Relaxed) - jac0,
+        ];
+        log_nls_leave(eq_index, converged || strict_used, counts, &x);
     }
 
     if saved_rel_fresh != 2 {
@@ -5390,7 +5432,7 @@ mod tests {
             &mut eval,
             None,
             &mut cont,
-            &mut true,
+            &mut vec![0.0; n],
         ));
         for i in 0..n {
             assert!((x[i] - (i + 1) as f64).abs() < 1e-6, "x={x:?}");

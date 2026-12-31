@@ -53,6 +53,8 @@ pub fn run(alarm: Option<u32>, f: impl FnOnce() -> Vec<u8>) -> Option<Outcome> {
     }
     if pid == 0 {
         unsafe { libc::close(rd) };
+        // The windows of a GUI belong to the parent.
+        metamodelica::cancel::set_pump_callback(None);
         // The child is single-threaded: only the forking thread survives, so
         // nothing here may wait on a lock another thread held. It runs the
         // simulation, writes the payload and leaves by `_exit` — no atexit

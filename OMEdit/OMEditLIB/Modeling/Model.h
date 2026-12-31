@@ -1083,14 +1083,14 @@ private:
   {
   public:
     Transition(const QJsonObject &jsonObject, Model *pParentModel);
-    Transition(Model *pParentModel, const QString &startConnector, const QString &endConnector, bool condition, bool immediate, bool reset,
+    Transition(Model *pParentModel, const QString &startConnector, const QString &endConnector, const QString &condition, bool immediate, bool reset,
                bool synchronize, int priority, const QJsonObject &annotationJsonObject);
 
     Model *getParentModel() const {return mpParentModel;}
     Connector *getStartConnector() const {return mpStartConnector.get();}
     Connector *getEndConnector() const {return mpEndConnector.get();}
-    bool getCondition() const {return mCondition;}
-    void setCondition(bool condition) {mCondition = condition;}
+    const QString &getCondition() const {return mCondition;}
+    void setCondition(const QString &condition) {mCondition = condition;}
     bool getImmediate() const {return mImmediate;}
     void setImmediate(bool immediate) {mImmediate = immediate;}
     bool getReset() const {return mReset;}
@@ -1105,7 +1105,7 @@ private:
     Model *mpParentModel;
     std::unique_ptr<Connector> mpStartConnector;
     std::unique_ptr<Connector> mpEndConnector;
-    bool mCondition;
+    QString mCondition;
     bool mImmediate;
     bool mReset;
     bool mSynchronize;

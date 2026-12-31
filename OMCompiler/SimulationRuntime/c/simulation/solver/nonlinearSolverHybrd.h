@@ -84,13 +84,6 @@ typedef struct DATA_HYBRD
 
 } DATA_HYBRD;
 
-extern
-void hybrj_( void(*) (const integer*, const double*, double*, double *, const integer*, integer*, void*),  const integer *n, double *x, double *fvec, double *fjac, const integer *ldfjac,
-  const double *xtol, const integer *axfev, double *diag, const integer *mode,
-  const double *factor, const integer *nprint, integer *info, integer *nfev, integer *njev,
-  double *r, integer *lr, double *qtf, double *wa1, double *wa2,
-  double *wa3, double *wa4, void* user_data);
-
 DATA_HYBRD* allocateHybrdData(size_t size, NLS_USERDATA* userData);
 void freeHybrdData(DATA_HYBRD* hybrdData);
 NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* nlsData);

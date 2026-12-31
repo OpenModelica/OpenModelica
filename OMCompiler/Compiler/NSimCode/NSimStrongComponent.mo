@@ -553,11 +553,11 @@ public
       list<Block> tmp;
       list<list<Block>> tmp_lst = {};
     algorithm
-      for partition in partitions loop
+      for partition in listReverse(partitions) loop
         (tmp, simCodeIndices) := fromPartition(partition, simCodeIndices, simcode_map, equation_map);
         tmp_lst := tmp :: tmp_lst;
       end for;
-      blcks := List.flatten(tmp_lst);
+      blcks := List.flatten(listReverse(tmp_lst));
     end createInitialBlocks;
 
     function createParameterBlocks
@@ -581,9 +581,9 @@ public
     function createAttributeBlocks
       "Creates the assignments of min, max and nominal attributes that are not
       literals and therefore not part of the init XML, e.g. `Real x(min = p)`.
-      The attributes are evaluated in updateBoundVariableAttributes. Only
-      creates blocks for variables that are SimVars themselves, i.e. array
-      variables if they are not scalarized.
+      The attributes are evaluated in updateBoundVariableAttributes. An array
+      variable with scalarized elements gets one block for all elements: the
+      left side is its first element and the right side an array.
       The indices are consecutive per attribute in the order of the info file:
       nominal, min, max."
       input list<VariablePointers> vars;
@@ -598,28 +598,30 @@ public
       Variable var;
       UnorderedSet<ComponentRef> bound = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
     algorithm
+      // a component of a for-equation has no variable, its equation has them
       for comp in params loop
-        for v in StrongComponent.getVariables(comp) loop
-          UnorderedSet.add(BVariable.getVarName(v), bound);
+        for v in Equation.getLHSVars(Pointer.access(StrongComponent.toSolvedEquation(comp))) loop
+          UnorderedSet.add(BVariable.getVarName(Slice.getT(v)), bound);
         end for;
       end for;
       for var_ptrs in vars loop
         for var_ptr in VariablePointers.toList(var_ptrs) loop
           var := Pointer.access(var_ptr);
-          if UnorderedMap.contains(var.name, simcode_map) then
+          if UnorderedMap.contains(var.name, simcode_map) or
+            (Type.isArray(var.ty) and UnorderedMap.contains(ComponentRef.firstScalar(var.name), simcode_map)) then
             sim_vars := var :: sim_vars;
           end if;
         end for;
       end for;
       sim_vars := listReverse(sim_vars);
       for var in sim_vars loop
-        (nominal_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getNominal(var.backendinfo.attributes), nominal_blcks, simCodeIndices, bound);
+        (nominal_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getNominal(var.backendinfo.attributes), nominal_blcks, simCodeIndices, bound, simcode_map);
       end for;
       for var in sim_vars loop
-        (min_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getMin(var.backendinfo.attributes), min_blcks, simCodeIndices, bound);
+        (min_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getMin(var.backendinfo.attributes), min_blcks, simCodeIndices, bound, simcode_map);
       end for;
       for var in sim_vars loop
-        (max_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getMax(var.backendinfo.attributes), max_blcks, simCodeIndices, bound);
+        (max_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getMax(var.backendinfo.attributes), max_blcks, simCodeIndices, bound, simcode_map);
       end for;
       min_blcks := listReverse(min_blcks);
       max_blcks := listReverse(max_blcks);
@@ -632,13 +634,24 @@ public
       input output list<Block> blcks;
       input output SimCodeIndices simCodeIndices;
       input UnorderedSet<ComponentRef> bound;
+      input UnorderedMap<ComponentRef, SimVar> simcode_map;
     algorithm
       _ := match attribute
         local
           Expression exp;
+          ComponentRef name;
         // attributes depending on parameters of the initialization are unknown at this point
         case SOME(exp) guard not Expression.isLiteralXML(exp) and not Expression.contains(exp, function isUnknownBeforeInit(bound = bound)) algorithm
-          blcks := SIMPLE_ASSIGN(simCodeIndices.equationIndex, var.name, exp, DAE.emptyElementSource,
+          if Type.isArray(var.ty) and not UnorderedMap.contains(var.name, simcode_map) then
+            // the elements have consecutive indices, the code generators loop over them
+            name := ComponentRef.firstScalar(var.name);
+            if not Type.isArray(Expression.typeOf(exp)) then
+              exp := Expression.fillType(var.ty, exp);
+            end if;
+          else
+            name := var.name;
+          end if;
+          blcks := SIMPLE_ASSIGN(simCodeIndices.equationIndex, name, exp, DAE.emptyElementSource,
             EquationAttributes.default(EquationKind.CONTINUOUS, false)) :: blcks;
           simCodeIndices.equationIndex := simCodeIndices.equationIndex + 1;
         then ();
@@ -659,7 +672,7 @@ public
       b := match exp
         case Expression.CREF() guard InstNode.isVar(ComponentRef.node(exp.cref)) algorithm
           var_ptr := BVariable.getVarPointer(exp.cref, sourceInfo());
-          if BVariable.isConst(var_ptr) or UnorderedSet.contains(BVariable.getVarName(var_ptr), bound) then
+          if BVariable.isConst(var_ptr) or BVariable.isIterator(var_ptr) or UnorderedSet.contains(BVariable.getVarName(var_ptr), bound) then
             b := false;
           elseif BVariable.isParamOrConst(var_ptr) then
             var := Pointer.access(var_ptr);
@@ -724,7 +737,7 @@ public
       end for;
 
       // create all sub partition blocks and find the base partitions
-      for partition in listReverse(partitions) loop
+      for partition in listReverse(sortClocked(partitions)) loop
         // create the partition and get all clock dependencies
         (blcks, simCodeIndices)             := fromPartition(partition, simCodeIndices, simcode_map, equation_map);
         vars                                := SimVars.getPartitionVars(partition, simcode_map);
@@ -747,6 +760,68 @@ public
       // create base partitions
       (baseParts, eventClocks, simCodeIndices) := SimPartition.createBasePartitions(clock_collector, simCodeIndices);
     end createClockedBlocks;
+
+    function sortClocked
+      "brings the clocked partitions in the execution order: a sub-clock comes after the
+      sub-clocks whose variables it uses, because they can tick at the same time"
+      input output list<Partition.Partition> partitions;
+    protected
+      array<Partition.Partition> parts = listArray(partitions);
+      Integer n = arrayLength(parts);
+      UnorderedMap<ComponentRef, Integer> owner = UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
+      array<list<Integer>> dependencies = arrayCreate(n, {});
+      array<Boolean> visited = arrayCreate(n, false);
+      UnorderedSet<Integer> used;
+      list<Integer> order = {};
+    algorithm
+      for i in 1:n loop
+        for var in VariablePointers.toList(parts[i].unknowns) loop
+          UnorderedMap.add(ComponentRef.stripSubscriptsAll(BVariable.getVarName(var)), i, owner);
+        end for;
+      end for;
+      for i in 1:n loop
+        used := UnorderedSet.new(Util.id, intEq);
+        EquationPointers.mapExp(parts[i].equations, function collectOwners(owner = owner, used = used));
+        dependencies[i] := List.sort(UnorderedSet.toList(used), intGt);
+      end for;
+      for i in 1:n loop
+        order := visitClocked(i, dependencies, visited, order);
+      end for;
+      partitions := list(parts[i] for i in listReverse(order));
+    end sortClocked;
+
+    function visitClocked
+      input Integer i;
+      input array<list<Integer>> dependencies;
+      input array<Boolean> visited;
+      input output list<Integer> order;
+    algorithm
+      if not visited[i] then
+        visited[i] := true;
+        for j in dependencies[i] loop
+          order := visitClocked(j, dependencies, visited, order);
+        end for;
+        order := i :: order;
+      end if;
+    end visitClocked;
+
+    function collectOwners
+      input output Expression exp;
+      input UnorderedMap<ComponentRef, Integer> owner;
+      input UnorderedSet<Integer> used;
+    protected
+      Integer i;
+    algorithm
+      () := match exp
+        case Expression.CREF() algorithm
+          i := UnorderedMap.getOrDefault(ComponentRef.stripSubscriptsAll(exp.cref), owner, 0);
+          if i > 0 then
+            UnorderedSet.add(i, used);
+          end if;
+        then ();
+        else ();
+      end match;
+    end collectOwners;
 
     function createNoReturnBlocks
       input EquationPointers equations;
@@ -814,7 +889,7 @@ public
 
         case SOME(comps) algorithm
           kind := Partition.Partition.getKind(partition);
-          for i in arrayLength(comps):-1:1 loop
+          for i in 1:arrayLength(comps) loop
             (tmp, simCodeIndices, index) := fromStrongComponent(comps[i], simCodeIndices, kind, simcode_map, equation_map);
             // add it to the alias map. correctly map the alias index if itself is an alias
             alias_index := match comps[i]
@@ -826,7 +901,7 @@ public
             UnorderedMap.add(AliasInfo.ALIAS_INFO(kind, partition.index, i), alias_index, simCodeIndices.alias_map);
             result := tmp :: result;
           end for;
-        then result;
+        then listReverse(result);
 
         else algorithm
           Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed for\n" + Partition.Partition.toString(partition)});

@@ -1,0 +1,148 @@
+// name: daeModeNoReturn
+// keywords: NewBackend, daeMode, assert, reinit, terminate, clock #19480
+// status: correct
+// teardown_command: rm -rf DaeModeNoReturn* daeModeNoReturn_*.txt
+//
+// The equations without a return value are not DAE residuals: asserts, function
+// calls, event clocks, and when-equations with an assert, reinit or terminate.
+
+loadModel(Modelica, {"4.1.0"}); getErrorString();
+loadString("
+package DaeModeNoReturn
+  model BetweenEvents
+    Real x(start = 0, fixed = true);
+  equation
+    der(x) = sin(10*time);
+    assert(x < 0.15, \"x too large\");
+  end BetweenEvents;
+
+  model InWhen
+    Real x(start = 0, fixed = true);
+  equation
+    der(x) = 1;
+    when time > 0.3 then
+      assert(x > 1, \"x too small\");
+    end when;
+  end InWhen;
+
+  model InForLoop
+    Real x[3](each start = 0, each fixed = true);
+  equation
+    for i in 1:3 loop
+      der(x[i]) = i;
+      assert(x[i] < 1.5, \"x too large\");
+    end for;
+  end InForLoop;
+
+  model NoVariables
+    parameter Real p = 0.5;
+  equation
+    assert(time < p, \"time too large\");
+  end NoVariables;
+
+  model FunctionCall
+    Real x(start = 0, fixed = true);
+  equation
+    der(x) = 1;
+    Modelica.Utilities.Streams.print(\"called\", \"daeModeNoReturn_call.txt\");
+  end FunctionCall;
+
+  model Ball
+    Real h(start = 1, fixed = true);
+    Real v(start = 0, fixed = true);
+  equation
+    der(h) = v;
+    der(v) = -9.81;
+    when h < 0.2 then
+      reinit(v, 3);
+    end when;
+  end Ball;
+
+  model Terminate
+    Real x(start = 0, fixed = true);
+  equation
+    der(x) = 1;
+    when x > 0.3 then
+      terminate(\"x is large\");
+    end when;
+  end Terminate;
+
+  model EventClock
+    Real x(start = 0, fixed = true);
+    Integer n(start = 0);
+  equation
+    der(x) = 1;
+    when Clock(sin(20*x) > 0.5) then
+      n = previous(n) + 1;
+    end when;
+  end EventClock;
+end DaeModeNoReturn;
+"); getErrorString();
+setCommandLineOptions("--newBackend --daeMode"); getErrorString();
+
+echo(false);
+r1 := simulate(DaeModeNoReturn.BetweenEvents, stopTime = 0.628318530718);
+r2 := simulate(DaeModeNoReturn.InWhen);
+r3 := simulate(DaeModeNoReturn.InForLoop);
+r4 := simulate(DaeModeNoReturn.NoVariables);
+echo(true);
+getErrorString();
+regexBool(r1.messages, "violated at time 0.209858");
+regexBool(r2.messages, "violated at time 0.300000");
+regexBool(r3.messages, "violated at time 0.500000");
+regexBool(r4.messages, "violated at time 0.500000");
+{r1.resultFile, r2.resultFile, r3.resultFile, r4.resultFile};
+
+echo(false);
+r := simulate(DaeModeNoReturn.FunctionCall, numberOfIntervals = 10);
+echo(true);
+getErrorString();
+sum(1 for l in strtok(readFile("daeModeNoReturn_call.txt"), "\n")) > 10; getErrorString();
+
+echo(false);
+r := simulate(DaeModeNoReturn.Ball);
+echo(true);
+getErrorString();
+val(h, 1.0);
+val(v, 1.0);
+
+echo(false);
+r := simulate(DaeModeNoReturn.Terminate);
+echo(true);
+getErrorString();
+regexBool(r.messages, "x is large");
+
+echo(false);
+r := simulate(DaeModeNoReturn.EventClock);
+echo(true);
+getErrorString();
+val(n, 1.0);
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// true
+// true
+// true
+// {"", "", "", ""}
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// 0.24525269894053187
+// -2.8481822350941624
+// true
+// ""
+// true
+// true
+// ""
+// 4.0
+// endResult

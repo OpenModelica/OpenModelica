@@ -49,6 +49,7 @@ protected
 public
   import BaseModelica;
   import Dimension = NFDimension;
+  import SCode;
   import NFInstNode.InstNode;
   import NFInstNode;
   import Subscript = NFSubscript;
@@ -999,6 +1000,24 @@ public
     end match;
   end hasZeroDimension;
 
+  function mergeDims
+    "Returns ty1, but with unknown dimensions where ty2 has another size."
+    input output Type ty1;
+    input Type ty2;
+  algorithm
+    () := match (ty1, ty2)
+      case (ARRAY(), ARRAY())
+        guard listLength(ty1.dimensions) == listLength(ty2.dimensions)
+        algorithm
+          ty1.dimensions := list(if Dimension.isEqualKnown(d1, d2) then d1 else Dimension.UNKNOWN()
+                                 threaded for d1 in ty1.dimensions, d2 in ty2.dimensions);
+        then
+          ();
+
+      else ();
+    end match;
+  end mergeDims;
+
   function mapDims
     input output Type ty;
     input FuncT func;
@@ -1239,7 +1258,7 @@ public
       case Type.REAL() then DAE.T_REAL_DEFAULT;
       case Type.STRING() then DAE.T_STRING_DEFAULT;
       case Type.BOOLEAN() then DAE.T_BOOL_DEFAULT;
-      case Type.ENUMERATION() then DAE.T_ENUMERATION(NONE(), ty.typePath, ty.literals, {}, {});
+      case Type.ENUMERATION() then DAE.T_ENUMERATION(NONE(), ty.typePath, ty.literals);
       case Type.CLOCK() then DAE.T_CLOCK_DEFAULT;
       case Type.ARRAY()
         then DAE.T_ARRAY(toDAE(ty.elementType, makeTypeVars),
@@ -1261,7 +1280,7 @@ public
         then if makeTypeVars then InstNode.toFullDAEType(complexNode(ty)) else InstNode.toPartialDAEType(complexNode(ty));
       case Type.METABOXED() then DAE.T_METABOXED(toDAE(ty.ty));
       case Type.POLYMORPHIC() then DAE.T_METAPOLYMORPHIC(ty.name);
-      case Type.ANY() then DAE.T_ANYTYPE(NONE());
+      case Type.ANY() then DAE.T_ANYTYPE();
       else
         algorithm
           Error.terminate(getInstanceName() + " got unknown type: " + anyString(ty), sourceInfo());
@@ -1677,8 +1696,9 @@ public
   end complexSize;
 
   function sizeOfSymbolic
-    "Returns the size of a type symbolically as sz + sum(exps), where sz represents
-     the known sizes and exps the unknown. For example, Real[2, n] = 2*n."
+    "Returns the number of scalar variables of a type symbolically as sz + sum(exps),
+     where sz represents the known sizes and exps the unknown. For example,
+     Real[2, n] = 2*n. External objects and parameters in records are not counted."
     input Type ty;
     input output Integer sz = 0;
     input output list<Expression> exps = {};
@@ -1694,10 +1714,24 @@ public
       Integer sz;
       list<Expression> exps;
     algorithm
-      (sz, exps) := size;
-      (sz, exps) := sizeOfSymbolic(InstNode.getType(comp), sz, exps);
-      size := (sz, exps);
+      if not is_parameter(comp) then
+        (sz, exps) := size;
+        (sz, exps) := sizeOfSymbolic(InstNode.getType(comp), sz, exps);
+        size := (sz, exps);
+      end if;
     end fold_comp_size;
+
+    function is_parameter
+      "Uses the declaration, since the members of a parameter are parameters, too."
+      input InstNode comp;
+      output Boolean res;
+    algorithm
+      res := match comp
+        case InstNode.COMPONENT_NODE(definition = SOME(SCode.COMPONENT(attributes = SCode.ATTR(variability = SCode.PARAM())))) then true;
+        case InstNode.COMPONENT_NODE(definition = SOME(SCode.COMPONENT(attributes = SCode.ATTR(variability = SCode.CONST())))) then true;
+        else false;
+      end match;
+    end is_parameter;
   algorithm
     (sz, exps) := match ty
       case INTEGER() then (sz + 1, exps);
@@ -1722,7 +1756,7 @@ public
         then
           (sz, exps);
 
-      case COMPLEX(complexTy = ComplexType.EXTERNAL_OBJECT()) then (sz + 1, exps);
+      case COMPLEX(complexTy = ComplexType.EXTERNAL_OBJECT()) then (sz, exps);
 
       case COMPLEX(complexTy = ComplexType.RECORD())
         algorithm

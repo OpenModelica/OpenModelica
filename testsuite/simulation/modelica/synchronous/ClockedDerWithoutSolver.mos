@@ -1,0 +1,39 @@
+// name:     ClockedDerWithoutSolver
+// keywords: synchronous, solverMethod, sample
+// status:   correct
+//
+// Without sample() the state belongs to the clocked partition, and its clock
+// has no solverMethod.
+//
+
+loadString("
+model ClockedDerWithoutSolver
+  Real x1, x2;
+equation
+  der(x1) = 1 - x1;
+  when Clock(0.1) then
+    x2 = x1;
+  end when;
+end ClockedDerWithoutSolver;
+
+model ClockedDerWithSolver
+  Real x1, x2;
+equation
+  der(x1) = 1 - x1;
+  when Clock(Clock(0.1), solverMethod = \"ExplicitEuler\") then
+    x2 = x1;
+  end when;
+end ClockedDerWithSolver;
+"); getErrorString();
+translateModel(ClockedDerWithoutSolver); getErrorString();
+translateModel(ClockedDerWithSolver); getErrorString();
+
+// Result:
+// true
+// ""
+// false
+// "[<interactive>:3:3-3:14:writable] Error: The clocked partition of x1 contains its derivative, but its clock has no solverMethod. Use sample() if the variable is not clocked, or a clock such as Clock(c, solverMethod = \"ImplicitEuler\").
+// "
+// true
+// ""
+// endResult

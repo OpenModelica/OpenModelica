@@ -80,7 +80,10 @@ pub(crate) fn simulation_file(w: &mut W, sc: &Ref<SimCode::SimCode>, guid: &str,
                 NL,
                 @function_ode(&sc.odeEquations, &prefix), SNL,
                 NL,
-                @function_xxx_dag(&L::flatten(sc.odeEquations.clone())?, "ODE", &prefix), SNL,
+                @eval_dag_function(
+                    &cat!(symbol_name(&prefix, "ODE_DAG"), "(DATA* data, threadData_t* threadData)"),
+                    "data->modelData->dag", &U::ode_eval_dag(sc)?
+                ), SNL,
                 "\n"
                 "/* forward the main in the simulation runtime */\n"
                 "extern int _main_SimulationRuntime(int argc, char **argv, DATA *data, threadData_t *threadData);\n"
@@ -418,35 +421,7 @@ pub(crate) fn populate_model_info(
     );
     if !is_fmu {
         wr!(w;
-            "#if defined(OPENMODELICA_XML_FROM_FILE_AT_RUNTIME)\n"
-            "data->modelData->modelDataXml.infoXMLData = NULL;\n"
-            "#else\n"
-            "#if defined(_MSC_VER) /* handle joke compilers */\n"
-            "{\n"
-            "/* for MSVC we encode a string like char x[] = {'a', 'b', 'c', '\\0'} */\n"
-            "/* because the string constant limit is 65535 bytes */\n"
-            "static const char contents_info[] =\n",
-            in 2 {
-                "#include \"", file_name_prefix_, "_info.c\"\n"
-                ";\n"
-                "data->modelData->modelDataXml.infoXMLData = contents_info;\n"
-            },
-            "}\n"
-            "#else /* handle real compilers */\n"
-            "data->modelData->modelDataXml.infoXMLData =\n"
-            "#include \"", file_name_prefix_, "_info.c\"\n"
-            "  ;\n"
-            "#endif /* defined(_MSC_VER) */\n"
-            "#endif /* defined(OPENMODELICA_XML_FROM_FILE_AT_RUNTIME) */\n"
-            "/* Freed with the model data, like the one the resources branch builds. */\n"
-            "data->modelData->modelDataXml.fileName = GC_strdup(\"", file_name_prefix_, "_info.json\");\n"
             "data->modelData->resourcesDir = NULL;"
-        );
-    } else {
-        wr!(w;
-            "data->modelData->modelDataXml.infoXMLData = NULL;\n"
-            "GC_asprintf(&data->modelData->modelDataXml.fileName, \"%s/", file_name_prefix_,
-            "_info.json\", data->modelData->resourcesDir);"
         );
     }
     wr!(w;
@@ -459,7 +434,6 @@ pub(crate) fn populate_model_info(
             "data->modelData->discreteChangeRanges = discreteChangeRanges;\n"
         },
         "}\n"
-        "data->modelData->modelDataXml.modelInfoXmlLength = 0;\n"
         "data->modelData->modelDataXml.nProfileBlocks = 0;\n"
         "data->modelData->linearizationDumpLanguage = ",
         linearization_dump_language()?, ";"
@@ -693,9 +667,11 @@ pub(crate) fn sym_jac_definition(
                 "int ", symbol_name(prefix, "initialResizableAnalyticJacobian"), &it.matrixName,
                 "(DATA* data, threadData_t *threadData, JACOBIAN *jacobian);\n"
                 "int ", symbol_name(prefix, "initialAnalyticJacobian"), &it.matrixName,
-                "(DATA* data, threadData_t *threadData, JACOBIAN *jacobian);\n"
-                "void ", symbol_name(prefix, "Jac"), &it.matrixName,
-                "_DAG(DATA* data, threadData_t *threadData, JACOBIAN *jacobian);\n"
+                "(DATA* data, threadData_t *threadData, JACOBIAN *jacobian);\n",
+                when (it.matrixName == "A") {
+                    "void ", symbol_name(prefix, "JacA_DAG"),
+                    "(DATA* data, threadData_t *threadData, JACOBIAN *jacobian);\n"
+                }
             );
             generic_call_headers(
                 w,

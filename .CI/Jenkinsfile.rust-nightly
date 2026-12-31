@@ -1,4 +1,4 @@
-// Nightly Windows, macOS and Linux builds of the Rust omc, all from Linux.
+// Nightly Windows, macOS, Linux and FreeBSD builds of the Rust omc, all from Linux.
 //
 // The Windows and macOS stages cross-compile in the same ubuntu-26.04-rust image
 // the Rust stages of the main pipeline use: it carries cargo-xwin (clang-cl + a
@@ -20,7 +20,8 @@
 //                          share nothing to compile, so running them side by
 //                          side halves the wall clock for the same CPU-seconds.
 //                          Beside them, the web bundle of the playground and
-//                          its Qt pages.
+//                          its Qt pages. No other platform waits for FreeBSD:
+//                          a failure there only makes the build unstable.
 //   3. 'GUI clients'       the Qt clients per target, off stage 2's cdylib
 //                          (RUST_OMC_PREBUILT_CDYLIB), so no cargo build of the
 //                          compiler runs a second time. Like every stage that
@@ -32,7 +33,8 @@
 //                          the .exe and .dll files of the Windows distribution
 //                          and the Windows FMU loaders of every distribution.
 //                          The packaging stages put the signed files in.
-//   5. 'package'           the Linux zips, .deb and .rpm packages, and `lipo`
+//   5. 'package'           the Linux zips, .deb and .rpm packages, the FreeBSD
+//                          zip (command-line tools only), and `lipo`
 //                          over the two macOS trees into one universal
 //                          distribution. The full distributions carry the
 //                          User's Guide. Beside them, a source tarball that
@@ -64,6 +66,9 @@
 //
 // The stage bodies are in .CI/common.groovy (buildRustNightly*).
 def common
+
+// Whether this build made the FreeBSD zip.
+boolean freebsdZip = false
 
 // 1 January of the year the build started, 00:00 UTC, in seconds since 1970.
 long startOfYear() {
@@ -114,6 +119,7 @@ pipeline {
     booleanParam(name: 'BUILD_MACOS', defaultValue: true, description: 'Build the macOS universal (x86-64 + arm64) distribution')
     booleanParam(name: 'BUILD_LINUX', defaultValue: true, description: 'Build the Linux x86-64 distribution')
     booleanParam(name: 'BUILD_LINUX_AARCH64', defaultValue: true, description: 'Build the Linux AArch64 distribution (command-line tools only)')
+    booleanParam(name: 'BUILD_FREEBSD', defaultValue: true, description: 'Build the FreeBSD x86-64 distribution (command-line tools only)')
     booleanParam(name: 'BUILD_GUI_CLIENTS', defaultValue: true, description: 'Build the Qt GUI clients (OMEdit, OMShell, OMNotebook, OMPlot)')
     booleanParam(name: 'BUILD_USERSGUIDE', defaultValue: true, description: "Build the User's Guide with the Linux x86-64 omc (needs BUILD_LINUX)")
     booleanParam(name: 'SIGN_WINDOWS', defaultValue: true, description: 'Sign the Windows binaries, the FMU loaders and the installers with the eToken on windows.openmodelica.org')
@@ -301,6 +307,31 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script { common.buildRustNightlyOMC('linux-aarch64') }
+          }
+        }
+        stage('freebsd-x86_64') {
+          agent {
+            docker {
+              alwaysPull true
+              image common.buildDepsImage('ubuntu-26.04-rust')
+              label 'linux'
+              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                   "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
+                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                   common.freebsdSysrootArgs() +
+                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
+              customWorkspace 'ws/OpenModelica'
+            }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_FREEBSD }
+          }
+          steps {
+            catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE') {
+              script { common.checkoutSCM() }
+              script { common.buildRustNightlyOMC('freebsd-x86_64') }
+            }
           }
         }
         // The playground. Like the target stages, only off stage 1.
@@ -612,6 +643,30 @@ pipeline {
             }
           }
         }
+        stage('freebsd zip') {
+          agent {
+            docker {
+              alwaysPull true
+              image common.buildDepsImage('ubuntu-26.04-rust')
+              label 'linux'
+              args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
+              customWorkspace 'ws/OpenModelica'
+            }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_FREEBSD }
+          }
+          steps {
+            catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE') {
+              script { common.checkoutSCM() }
+              script {
+                common.packageRustNightlyFreeBSD('freebsd-x86_64')
+                freebsdZip = true
+              }
+            }
+          }
+        }
         stage('source tarball') {
           agent {
             docker {
@@ -834,7 +889,7 @@ pipeline {
             beforeAgent true
             expression {
               common.nightlyDir() &&
-                (params.BUILD_WINDOWS || params.BUILD_MACOS || params.BUILD_LINUX || params.BUILD_LINUX_AARCH64)
+                (params.BUILD_WINDOWS || params.BUILD_MACOS || params.BUILD_LINUX || params.BUILD_LINUX_AARCH64 || freebsdZip)
             }
           }
           steps {
@@ -844,7 +899,8 @@ pipeline {
                 (params.BUILD_WINDOWS ? ['win64'] + (gui ? ['win64-gui'] : []) : []) +
                 (params.BUILD_MACOS ? ['mac-universal'] + (gui ? ['mac-universal-gui'] : []) : []) +
                 (params.BUILD_LINUX ? ['linux64'] + (gui ? ['linux64-gui'] : []) : []) +
-                (params.BUILD_LINUX_AARCH64 ? ['linux-aarch64'] : []))
+                (params.BUILD_LINUX_AARCH64 ? ['linux-aarch64'] : []) +
+                (freebsdZip ? ['freebsd-x86_64'] : []))
             }
           }
         }

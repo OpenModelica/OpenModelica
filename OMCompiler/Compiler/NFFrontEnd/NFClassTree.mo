@@ -44,6 +44,8 @@ encapsulated package NFClassTree
   import NFBuiltin;
   import DuplicateTree = NFDuplicateTree;
   import UnorderedMap;
+  import Attributes = NFAttributes;
+  import InstContext = NFInstContext;
 
 protected
   import Absyn;
@@ -53,7 +55,6 @@ protected
   import Class = NFClass;
   import Component = NFComponent;
   import Inst = NFInst;
-  import InstContext = NFInstContext;
   import List;
   import Lookup = NFLookup;
   import SCodeDump;
@@ -70,6 +71,16 @@ public
 
   type LookupEntry = LookupTree.Entry;
   type LookupTable = UnorderedMap<String, LookupEntry>;
+
+  uniontype ComponentInstArgs
+    "The arguments of Inst.instComponent for the local components of a class."
+    record COMPONENT_INST_ARGS
+      Attributes attributes;
+      Boolean useBinding;
+      Integer instLevel;
+      InstContext.Type context;
+    end COMPONENT_INST_ARGS;
+  end ComponentInstArgs;
 
   uniontype ClassTree
     record PARTIAL_TREE
@@ -103,6 +114,7 @@ public
       array<InstNode> exts;
       array<Import> imports;
       DuplicateTree.Tree duplicates;
+      Option<ComponentInstArgs> instArgs "Only set while the local components are being instantiated.";
     end INSTANTIATED_TREE;
 
     record FLAT_TREE
@@ -616,7 +628,7 @@ public
             local_comps := listReverseInPlace(local_comps);
 
             // Create a new class tree and update the class in the node.
-            cls.elements := INSTANTIATED_TREE(ltree, clss, comps, local_comps, exts, imps, dups);
+            cls.elements := INSTANTIATED_TREE(ltree, clss, comps, local_comps, exts, imps, dups, NONE());
           then
             ();
 
@@ -847,7 +859,7 @@ public
               // new array and update the lookup tree.
               comp_offsets := createFlatOffsets(arrayLength(tree.components), dup_comp);
               flattenElementsWithOffset(tree.components, comps, comp_offsets);
-              ltree := flattenLookupTree(tree.tree, comp_offsets);
+              ltree := flattenLookupTree(tree.tree, tree.duplicates, comp_offsets);
             end if;
           then
             FLAT_TREE(ltree, clss, comps, tree.imports, tree.duplicates);
@@ -926,20 +938,33 @@ public
        look up components when any duplicates have been removed from the
        component array."
       input output LookupTree.Tree tree;
+      input DuplicateTree.Tree duplicates;
       input array<Integer> offsets;
     algorithm
-      tree := LookupTree.map(tree, function flattenLookupTree2(offsets = offsets));
+      tree := LookupTree.map(tree, function flattenLookupTree2(duplicates = duplicates, offsets = offsets));
     end flattenLookupTree;
 
     function flattenLookupTree2
       input LookupTree.Key key;
       input LookupTree.Entry entry;
+      input DuplicateTree.Tree duplicates;
       input array<Integer> offsets;
       output LookupTree.Entry outEntry;
+    protected
+      Integer index;
+      DuplicateTree.Entry kept;
     algorithm
       outEntry := match entry
-        case LookupTree.Entry.COMPONENT()
-          then LookupTree.Entry.COMPONENT(entry.index - arrayGetNoBoundsChecking(offsets, entry.index));
+        case LookupTree.Entry.COMPONENT(index = index)
+          algorithm
+            // The entry of a redeclared component refers to the inherited
+            // component, but the redeclare element is the one that is kept.
+            if arrayGetNoBoundsChecking(offsets, index) < 0 then
+              kept := DuplicateTree.get(duplicates, key);
+              index := LookupTree.Entry.index(kept.entry);
+            end if;
+          then
+            LookupTree.Entry.COMPONENT(index - arrayGetNoBoundsChecking(offsets, index));
 
         else entry;
       end match;
@@ -1108,6 +1133,16 @@ public
         arrayUpdateNoBoundsChecking(exts, i, ext);
       end for;
     end mapFoldExtends;
+
+    function setInstArgs
+      input Option<ComponentInstArgs> args;
+      input output ClassTree tree;
+    algorithm
+      () := match tree
+        case INSTANTIATED_TREE() algorithm tree.instArgs := args; then ();
+        else ();
+      end match;
+    end setInstArgs;
 
     function applyLocalComponents
       input ClassTree tree;

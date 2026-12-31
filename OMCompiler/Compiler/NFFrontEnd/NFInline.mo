@@ -40,7 +40,6 @@ import Expression = NFExpression;
 
 protected
 import Binding = NFBinding;
-import Class = NFClass;
 import Component = NFComponent;
 import ComponentRef = NFComponentRef;
 import DAE;
@@ -50,6 +49,7 @@ import Flags;
 import NFFunction.Function;
 import NFInstNode.InstNode;
 import NFInstNode.NodeHandle;
+import NFPrefixes.Variability;
 import Statement = NFStatement;
 import Subscript = NFSubscript;
 import Type = NFType;
@@ -97,6 +97,8 @@ protected
   list<Statement> body;
   Statement stmt;
   Binding binding;
+  Boolean success;
+  Option<Expression> record_exp;
 algorithm
   Expression.CALL(call = call) := callExp;
 
@@ -105,29 +107,16 @@ algorithm
     case Call.TYPED_CALL(fn = fn, arguments = args)
         guard not InstNode.isEmpty(InstNode.fromHandle(fn.node)) and InstNode.isNamed(InstNode.parentScope(InstNode.fromHandle(fn.node)), "'constructor'")
       algorithm
-        body := Function.getBody(fn);
+        record_exp := getConstructorRecord(fn);
 
-        if not (listEmpty(body) and listEmpty(fn.locals)) then
+        if isNone(record_exp) then
           exp := callExp;
           return;
         end if;
 
-        binding := Component.getBinding(InstNode.component(InstNode.fromHandle(listHead(fn.outputs))));
-
-        if Binding.hasExp(binding) then
-          exp := Binding.getExp(binding);
-          true := Expression.isRecord(exp);
-        else
-          exp := Class.makeRecordExp(InstNode.fromHandle(listHead(fn.outputs)), InstNode.fromHandle(fn.node), typed = true);
-        end if;
-
-        for i in fn.inputs loop
-          arg :: args := args;
-          arg := inlineCallExp(arg, forceInline);
-          exp := Expression.map(exp, func = function replaceCrefNode(node = i, value = arg));
-        end for;
+        args := list(inlineCallExp(a, forceInline) for a in args);
       then
-        exp;
+        replaceInputs(Util.getOption(record_exp), fn, args);
 
     // Normal function
     case Call.TYPED_CALL(fn = fn as Function.FUNCTION(inputs = inputs, outputs = outputs, locals = locals),
@@ -163,6 +152,13 @@ algorithm
           return;
         end if;
 
+        (stmt, success) := replaceOutputInRhs(stmt, InstNode.fromHandle(listHead(outputs)));
+
+        if not success then
+          exp := callExp;
+          return;
+        end if;
+
         Error.assertion(listLength(inputs) == listLength(args),
           getInstanceName() + " got wrong number of arguments for " +
           AbsynUtil.pathString(Function.name(fn)), sourceInfo());
@@ -178,8 +174,9 @@ algorithm
               function Expression.map(func = function replaceCrefNode(node = i, value = arg)));
           end for;
 
-          exp := getOutputExp(stmt, InstNode.fromHandle(listHead(outputs)), call);
+          exp := getOutputExp(stmt, InstNode.fromHandle(listHead(outputs)));
           exp := Expression.expandLets(exp);
+          exp := replaceFunctionalInputs(exp, fn, Call.arguments(call));
           exp := Expression.map(exp, function inlineCallExp(forceInline = forceInline));
           // the body is typed with the unknown input dimensions, e.g. Real[:]
           if Type.hasKnownSize(Call.typeOf(call)) and not Type.hasKnownSize(Expression.typeOf(exp)) then
@@ -195,7 +192,167 @@ algorithm
   end match;
 end inlineCall;
 
+function getConstructorRecord
+  "Returns the record that a record constructor function creates, in terms of
+   its inputs. Returns NONE() if the bindings of the output do not define it."
+  input Function fn;
+  output Option<Expression> recordExp = NONE();
 protected
+  InstNode output_node;
+  Binding binding;
+  Expression exp;
+algorithm
+  if not (Function.hasSingleOrEmptyBody(fn) and listEmpty(Function.getBody(fn)) and listEmpty(fn.locals)) then
+    return;
+  end if;
+
+  output_node := InstNode.fromHandle(listHead(fn.outputs));
+  binding := Component.getImplicitBinding(InstNode.component(output_node), InstNode.fromHandle(fn.node));
+
+  if Binding.hasExp(binding) then
+    exp := Binding.getExp(binding);
+
+    // The default value of a field can depend on other fields.
+    if Expression.isRecord(exp) and not Expression.contains(exp, function isLocalCref(fn = fn)) then
+      recordExp := SOME(exp);
+    end if;
+  end if;
+end getConstructorRecord;
+
+function replaceInputs
+  "Replaces the inputs of a function by the arguments of a call of the function."
+  input output Expression exp;
+  input Function fn;
+  input list<Expression> args;
+protected
+  Expression arg;
+  list<Expression> rest_args = args;
+algorithm
+  for i in fn.inputs loop
+    arg :: rest_args := rest_args;
+    exp := Expression.map(exp, function replaceCrefNode(node = i, value = arg));
+  end for;
+end replaceInputs;
+
+function replaceFunctionalInputs
+  "Replaces the functional inputs of a function by the arguments of a call of the
+   function, where the expression calls them or applies some of their arguments."
+  input output Expression exp;
+  input Function fn;
+  input list<Expression> args;
+protected
+  Expression arg;
+  list<Expression> rest_args = args;
+algorithm
+  for i in fn.inputs loop
+    arg :: rest_args := rest_args;
+
+    if Expression.isFunctionPointer(arg) then
+      exp := Expression.map(exp, function replaceFunctionalInput(node = i, value = arg));
+    end if;
+  end for;
+end replaceFunctionalInputs;
+
+protected
+function replaceFunctionalInput
+  input output Expression exp;
+  input InstNode node;
+  input Expression value;
+algorithm
+  exp := match exp
+    local
+      Function fn;
+
+    case Expression.PARTIAL_FUNCTION_APPLICATION()
+      guard InstNode.refEqual(ComponentRef.node(exp.fn), node)
+      then Function.replaceAppliedFunction(exp, value);
+
+    case Expression.CALL(call = Call.TYPED_CALL(fn = fn))
+      guard Function.isFunctionPointer(fn) and isFunctionOf(fn, node)
+      then Function.replaceCalledFunction(exp.call, value);
+
+    // The outputs of a replaced call are not boxed.
+    case Expression.TUPLE_ELEMENT(tupleExp = Expression.CALL())
+      guard Type.isBoxed(exp.ty)
+      then Expression.tupleElement(exp.tupleExp, exp.index);
+
+    case Expression.UNBOX()
+      guard not Type.isBoxed(Expression.typeOf(exp.exp))
+      then exp.exp;
+
+    else exp;
+  end match;
+end replaceFunctionalInput;
+
+function isLocalCref
+  "Returns true for a reference to a variable that is not an input of the function."
+  input Expression exp;
+  input Function fn;
+  output Boolean res;
+protected
+  InstNode node;
+algorithm
+  res := match exp
+    case Expression.CREF(cref = ComponentRef.CREF())
+      algorithm
+        node := ComponentRef.node(ComponentRef.firstNonScope(exp.cref));
+      then
+        InstNode.isComponent(node) and not ComponentRef.isIterator(exp.cref) and
+        Component.variability(InstNode.component(node)) > Variability.CONSTANT and
+        not List.any(fn.inputs, function InstNode.refEqual(node1 = node));
+    else false;
+  end match;
+end isLocalCref;
+
+function isFunctionOf
+  "Returns true if the function is the function of the given functional input."
+  input Function fn;
+  input InstNode node;
+  output Boolean res = false;
+algorithm
+  for f in Function.getCachedFuncs(node) loop
+    if InstNode.refEqual(InstNode.fromHandle(f.node), InstNode.fromHandle(fn.node)) then
+      res := true;
+      return;
+    end if;
+  end for;
+end isFunctionOf;
+
+function replaceOutputInRhs
+  "The output has its default value when the assigned expression reads it."
+  input output Statement stmt;
+  input InstNode outputNode;
+        output Boolean success = true;
+protected
+  Expression lhs, rhs;
+  Type ty;
+  DAE.ElementSource source;
+  Binding binding;
+algorithm
+  Statement.ASSIGNMENT(lhs, rhs, ty, source) := stmt;
+
+  if Expression.contains(rhs, function isCrefOfNode(node = outputNode)) then
+    binding := Component.getImplicitBinding(InstNode.component(outputNode), InstNode.instanceParent(outputNode));
+    success := Binding.isBound(binding);
+
+    if success then
+      rhs := Expression.map(rhs, function replaceCrefNode(node = outputNode, value = Binding.getExp(binding)));
+      stmt := Statement.makeAssignment(lhs, rhs, ty, source);
+    end if;
+  end if;
+end replaceOutputInRhs;
+
+function isCrefOfNode
+  input Expression exp;
+  input InstNode node;
+  output Boolean res;
+algorithm
+  res := match exp
+    case Expression.CREF() then InstNode.refEqual(ComponentRef.node(ComponentRef.firstNonScope(exp.cref)), node);
+    else false;
+  end match;
+end isCrefOfNode;
+
 function replaceCrefNode
   input output Expression exp;
   input InstNode node;
@@ -357,7 +514,6 @@ end makeOutputStatement;
 function getOutputExp
   input Statement stmt;
   input InstNode outputNode;
-  input Call call;
   output Expression exp;
 algorithm
   exp := match stmt
@@ -370,7 +526,8 @@ algorithm
             not ComponentRef.isFromCref(rest_cr)
       then stmt.rhs;
 
-    else Expression.CALL(call);
+    // The statement assigns only a part of the output.
+    else fail();
   end match;
 end getOutputExp;
 

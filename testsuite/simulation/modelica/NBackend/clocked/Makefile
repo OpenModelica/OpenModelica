@@ -2,25 +2,35 @@ TEST = ../../../../rtest -v
 
 TESTFILES = \
 arraySample.mos \
+clockedLoops.mos \
 subSample.mos \
 sampleVar.mos \
+sampledDiscrete.mos \
 shiftSample1.mos \
 backSample1.mos \
 inferredSampleVar.mos \
 subSuperSample1.mos \
 holdVar.mos \
+holdContinuous.mos \
+eventClockNoStates.mos \
 eventConstructor.mos \
 inferredConstructor2.mos \
 rationalConstructor1.mos \
 subSuperSample2.mos \
 subSample.mos \
 subSample_eq.mos \
+subClockOrder.mos \
 superSample.mos \
+sampleReference.mos \
 shiftSample.mos \
 backSample.mos \
+sampledAlias.mos \
 splitPartition.mos \
 implicitSignal.mos \
+variableInterval.mos \
 MSL_timeBasedStep.mos \
+clockedWhenSampling.mos \
+clockedExpressions.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

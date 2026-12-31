@@ -688,8 +688,10 @@ impl Integrator {
     }
 
     fn set_experiment(&mut self, opts: &Options<'_>) {
-        if let Integrator::Gbode(gb) = self {
-            gb.set_experiment(opts.start_time, opts.stop_time, opts.step_size);
+        match self {
+            Integrator::Gbode(gb) => gb.set_experiment(opts.start_time, opts.stop_time, opts.step_size),
+            Integrator::Fixed(f) => f.set_experiment(opts.start_time, opts.stop_time),
+            _ => {}
         }
     }
 

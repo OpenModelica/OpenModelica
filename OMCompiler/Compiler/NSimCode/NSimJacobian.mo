@@ -57,6 +57,7 @@ public
   import NBVariable.{VariablePointers, VarData};
   import BVariable = NBVariable;
   import Variable = NFVariable;
+  import NFPrefixes.Variability;
   import DataReconciliation = NBDataReconciliation;
   import Jacobian = NBJacobian;
   import Partition = NBPartition;
@@ -100,10 +101,10 @@ public
     algorithm
       crefs := UnorderedMap.keyList(dependencies);
       deps  := UnorderedMap.valueList(dependencies);
-      reps  := list(UnorderedSet.contains(cref, repetitions) for cref in crefs);
+      reps  := list(UnorderedSet.contains(cref, repetitions) or hasVariableIndex(cref) for cref in crefs);
 
       // add whole subscripts for code gen purposes
-      crefs := list(ComponentRef.fillSubscripts(cref) for cref in crefs);
+      crefs := list(ComponentRef.fillSubscripts(ComponentRef.mapSubscripts(cref, wholeIfVariable, true)) for cref in crefs);
 
       row := SPARSITY_ROW(
         equation_name       = equation_name,
@@ -111,6 +112,33 @@ public
         dependencies        = list((cref, dep, rep) threaded for cref in crefs, dep in deps, rep in reps),
         solved_crefs        = list(ComponentRef.fillSubscripts(cref) for cref in solved_crefs));
     end create;
+
+    function hasVariableIndex
+      input ComponentRef cref;
+      output Boolean b = List.any(ComponentRef.subscriptsAllFlat(cref), isVariableIndex);
+    end hasVariableIndex;
+
+    function wholeIfVariable
+      input output Subscript sub;
+    algorithm
+      if isVariableIndex(sub) then
+        sub := Subscript.WHOLE();
+      end if;
+    end wholeIfVariable;
+
+    function isVariableIndex
+      "The pattern is evaluated once, so an index that changes during the simulation
+      stands for all elements."
+      input Subscript sub;
+      output Boolean b = not Subscript.isWhole(sub)
+        and UnorderedSet.any(Expression.extractCrefs(Subscript.toExp(sub)), isVariable);
+    end isVariableIndex;
+
+    function isVariable
+      input ComponentRef cref;
+      output Boolean b = not ComponentRef.isIterator(cref)
+        and ComponentRef.nodeVariability(cref) > Variability.NON_STRUCTURAL_PARAMETER;
+    end isVariable;
 
     function member
       "the row of an element of an algebraic loop that depends on itself, it marks the positions
@@ -519,7 +547,8 @@ public
           if Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE) then
             seed_lst := VariablePointers.toList(VariablePointers.scalarize(varData.seedVars));
             res_lst  := VariablePointers.toList(VariablePointers.scalarize(varData.resultVars));
-            tmp_lst  := VariablePointers.toList(VariablePointers.scalarize(varData.tmpVars));
+            // arrays stay whole, else many small loops with slices of the same arrays have all their elements each
+            tmp_lst  := List.flatten(list(if isRealTmpArray(var) then {var} else VariablePointers.scalarizeList({var}) for var in VariablePointers.toList(varData.tmpVars)));
           else
             seed_lst := VariablePointers.toList(varData.seedVars);
             res_lst  := VariablePointers.toList(varData.resultVars);
@@ -1024,6 +1053,16 @@ public
       else {};
     end match;
   end crefSubDimPairsLeafToRoot;
+
+  protected function isRealTmpArray
+    "The tmp variables of a numeric Jacobian are variables of the model, not of the Jacobian."
+    input Pointer<Variable> var;
+    output Boolean b;
+  protected
+    Type ty = Variable.typeOf(Pointer.access(var));
+  algorithm
+    b := BVariable.isPDer(var) and Type.isArray(ty) and Type.isReal(Type.arrayElementType(ty));
+  end isRealTmpArray;
 
   protected function addVirtualLoopVars
     "The variables of algebraic loops in the sparsity pattern are the tmp variables of

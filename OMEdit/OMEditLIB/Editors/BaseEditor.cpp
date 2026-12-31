@@ -54,6 +54,7 @@
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QTextDocumentFragment>
+#include <QScrollBar>
 #include <QDockWidget>
 
 /*!
@@ -728,8 +729,11 @@ PlainTextEdit::PlainTextEdit(BaseEditor *pBaseEditor)
   connect(this, &PlainTextEdit::blockCountChanged, this, &PlainTextEdit::updateLineNumberAreaWidth);
   connect(this, &PlainTextEdit::updateRequest, this, &PlainTextEdit::updateLineNumberArea);
   connect(this, &PlainTextEdit::cursorPositionChanged, this, &PlainTextEdit::updateHighlights);
+  connect(this, &PlainTextEdit::selectionChanged, this, &PlainTextEdit::updateHighlights);
+  connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &PlainTextEdit::updateHighlights);
   connect(this, &PlainTextEdit::cursorPositionChanged, this, &PlainTextEdit::updateCursorPosition);
   connect(document(), &QTextDocument::contentsChange, mpBaseEditor, &BaseEditor::contentsHasChanged);
+  connect(document(), &QTextDocument::contentsChanged, this, &PlainTextEdit::unfoldInvalidFold);
   OptionsDialog *pOptionsDialog = OptionsDialog::instance();
   connect(pOptionsDialog, &OptionsDialog::textSettingsChanged, this, &PlainTextEdit::textSettingsChanged);
   setContextMenuPolicy(Qt::CustomContextMenu);
@@ -1052,7 +1056,7 @@ void PlainTextEdit::lineNumberAreaPaintEvent(QPaintEvent *event)
          * So I use QStyle::PE_IndicatorArrowDown and QStyle::PE_IndicatorArrowRight
          * Perhaps this is fixed in newer Qt versions. We will see when we use Qt 5 for MAC.
          */
-#ifndef Q_OS_MAC
+#ifndef Q_OS_MACOS
         if (expanded) {
           styleOptionViewItem.state |= QStyle::State_Open;
         }
@@ -1173,6 +1177,30 @@ void PlainTextEdit::moveToNavigationPoint(int position)
 void PlainTextEdit::highlightCurrentLine()
 {
   Utilities::highlightCurrentLine(this);
+}
+
+/*!
+ * \brief PlainTextEdit::highlightOccurrences
+ * Highlights the visible occurrences of the selected word.
+ */
+void PlainTextEdit::highlightOccurrences()
+{
+  static const QRegularExpression wordExpression(QStringLiteral("\\A\\w+\\z"));
+  const QString word = textCursor().selectedText();
+  if (!wordExpression.match(word).hasMatch()) {
+    return;
+  }
+  QList<QTextEdit::ExtraSelection> selections = extraSelections();
+  QTextEdit::ExtraSelection selection;
+  selection.format.setBackground(Style::occurrenceHighlightColor());
+  const int end = cursorForPosition(viewport()->rect().bottomRight()).position();
+  const QTextDocument::FindFlags flags = QTextDocument::FindCaseSensitively | QTextDocument::FindWholeWords;
+  selection.cursor = document()->find(word, firstVisibleBlock().position(), flags);
+  while (!selection.cursor.isNull() && selection.cursor.selectionStart() <= end) {
+    selections.append(selection);
+    selection.cursor = document()->find(word, selection.cursor, flags);
+  }
+  setExtraSelections(selections);
 }
 
 /*!
@@ -1441,6 +1469,29 @@ void PlainTextEdit::toggleBlockVisible(const QTextBlock &block)
 }
 
 /*!
+ * \brief PlainTextEdit::unfoldInvalidFold
+ * Shows the hidden lines after the current line if they can not be unfolded any more,
+ * e.g., because the start of the annotation is a comment now.
+ */
+void PlainTextEdit::unfoldInvalidFold()
+{
+  const QTextBlock block = textCursor().block();
+  QTextBlock next = block.next();
+  if (!block.isVisible() || !next.isValid() || next.isVisible() || BaseEditorDocumentLayout::canFold(block)) {
+    return;
+  }
+  BaseEditorDocumentLayout::setFolded(block, false);
+  for (; next.isValid() && !next.isVisible(); next = next.next()) {
+    next.setVisible(true);
+    next.setLineCount(qMax(1, next.layout()->lineCount()));
+    BaseEditorDocumentLayout::setFolded(next, false);
+  }
+  auto pBaseEditorDocumentLayout = qobject_cast<BaseEditorDocumentLayout*>(document()->documentLayout());
+  pBaseEditorDocumentLayout->requestUpdate();
+  pBaseEditorDocumentLayout->emitDocumentSizeChanged();
+}
+
+/*!
  * \brief BaseEditor::updateLineNumberAreaWidth
  * Updates the width of LineNumberArea.
  * \param newBlockCount
@@ -1506,6 +1557,7 @@ void PlainTextEdit::updateHighlights()
   QList<QTextEdit::ExtraSelection> selections;
   setExtraSelections(selections);
   highlightCurrentLine();
+  highlightOccurrences();
   highlightParentheses();
 }
 

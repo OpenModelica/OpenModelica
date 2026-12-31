@@ -1,0 +1,108 @@
+// name:     RecordSelfAssignment
+// keywords: record, array, function
+// status:   correct
+// teardown_command: rm -rf RecordSelfAssignment_* RecordSelfAssignment RecordSelfAssignment.exe RecordSelfAssignment.c RecordSelfAssignment.o RecordSelfAssignment.makefile RecordSelfAssignment.libs RecordSelfAssignment.log
+//
+// Assigns records from their own parts. The right-hand side uses the old values.
+
+loadString("
+model RecordSelfAssignment
+  record V
+    Real v[2];
+    Real z;
+  end V;
+
+  record S
+    V a;
+    V b;
+  end S;
+
+  record A
+    V r[2];
+    Real m[2,2];
+  end A;
+
+  function swapElements
+    input Real n;
+    output Real y[6];
+  protected
+    V o[2];
+  algorithm
+    o := {V({n, 2}, 3), V({5, 6}, 7)};
+    o := {o[2], o[1]};
+    y := {o[1].v[1], o[1].v[2], o[1].z, o[2].v[1], o[2].v[2], o[2].z};
+  end swapElements;
+
+  function swapMembers
+    input Real n;
+    output Real y[6];
+  protected
+    S s;
+  algorithm
+    s := S(V({n, 2}, 3), V({5, 6}, 7));
+    s := S(s.b, s.a);
+    y := {s.a.v[1], s.a.v[2], s.a.z, s.b.v[1], s.b.v[2], s.b.z};
+  end swapMembers;
+
+  function constructors
+    input Real n;
+    output Real y[6];
+  protected
+    V o[2];
+    S s[2];
+    Integer k;
+  algorithm
+    o := {V({n, 2}, 3), V({5, 6}, 7)};
+    o := {V({8, 9}, 1), V(o[1].v, 4)};
+    s := {S(o[1], o[2]), S(o[2], o[1])};
+    k := 2;
+    s[k] := S(V({10, 11}, 1), V(s[2].a.v, s[2].a.v[2]));
+    o := if n > 100 then o else {V(o[3 - i].v, i) for i in 1:2};
+    y := {o[1].v[1], o[2].v[1], s[2].a.v[1], s[2].b.v[1], s[2].b.v[2], s[2].b.z};
+  end constructors;
+
+  function nestedArrays
+    input Real n;
+    output Real y[4];
+  protected
+    A a;
+  algorithm
+    a := A({V({n, 2}, 3), V({5, 6}, 7)}, {{1, 2}, {3, n}});
+    a := A({a.r[2], a.r[1]}, transpose(a.m));
+    y := {a.r[1].v[1], a.r[2].v[1], a.m[1,2], a.m[2,2]};
+  end nestedArrays;
+
+  Real u[6] = swapElements(time + 3);
+  Real v[6] = swapMembers(time + 3);
+  Real w[6] = constructors(time + 3);
+  Real x[4] = nestedArrays(time + 3);
+  S s;
+algorithm
+  s := S(V({time + 3, 2}, 3), V({5, 6}, 7));
+  s := S(s.b, s.a);
+end RecordSelfAssignment;
+"); getErrorString();
+simulate(RecordSelfAssignment, stopTime = 0); getErrorString();
+{val(u[1], 0), val(u[2], 0), val(u[3], 0), val(u[4], 0), val(u[5], 0), val(u[6], 0)};
+{val(v[1], 0), val(v[2], 0), val(v[3], 0), val(v[4], 0), val(v[5], 0), val(v[6], 0)};
+{val(w[1], 0), val(w[2], 0), val(w[3], 0), val(w[4], 0), val(w[5], 0), val(w[6], 0)};
+{val(x[1], 0), val(x[2], 0), val(x[3], 0), val(x[4], 0)};
+{val(s.a.v[1], 0), val(s.a.v[2], 0), val(s.a.z, 0), val(s.b.v[1], 0), val(s.b.v[2], 0), val(s.b.z, 0)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordSelfAssignment_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordSelfAssignment', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {5.0, 6.0, 7.0, 3.0, 2.0, 3.0}
+// {5.0, 6.0, 7.0, 3.0, 2.0, 3.0}
+// {3.0, 8.0, 10.0, 3.0, 2.0, 2.0}
+// {5.0, 3.0, 3.0, 3.0}
+// {5.0, 6.0, 7.0, 3.0, 2.0, 3.0}
+// endResult

@@ -512,6 +512,21 @@ void GraphicsView::drawTransitions(ModelInstance::Model *pModelInstance, bool in
   if (mpModelWidget->getLibraryTreeItem()->getAccess() >= LibraryTreeItem::diagram && isDiagramView()) {
     int modelInfoIndex = -1;
     QVector<ModelInstance::Transition*> transitions = pModelInstance->getTransitions();
+    /* omc finds a transition by the text of its condition when we update or delete it.
+     * The text of the expression in the instance JSON can be different, for example 2.5 and 2.50.
+     */
+    if (!transitions.isEmpty() && !inherited) {
+      const QList<QList<QString> > transitionsList = MainWindow::instance()->getOMCProxy()->getTransitions(pModelInstance->getName());
+      for (auto pTransition : transitions) {
+        for (const auto &transition : transitionsList) {
+          if (pTransition->getStartConnector() && pTransition->getStartConnector()->getName() == transition.value(0)
+              && pTransition->getEndConnector() && pTransition->getEndConnector()->getName() == transition.value(1)
+              && pTransition->getPriority() == transition.value(6).toInt()) {
+            pTransition->setCondition(transition.at(2));
+          }
+        }
+      }
+    }
     for (int i = 0; i < transitions.size(); ++i) {
       auto pTransition = transitions.at(i);
       // if transition is valid and has line annotation
@@ -553,6 +568,9 @@ void GraphicsView::drawTransitions(ModelInstance::Model *pModelInstance, bool in
               pTransitionLineAnnotation->setEndElement(pEndElement);
               pTransitionLineAnnotation->setEndElementName(pTransition->getEndConnector()->getName());
               pTransitionLineAnnotation->setLine(pTransition->getAnnotation()->getLine());
+              pTransitionLineAnnotation->setProperties(pTransition->getCondition(), pTransition->getImmediate(), pTransition->getReset(),
+                                                       pTransition->getSynchronize(), pTransition->getPriority());
+              pTransitionLineAnnotation->updateTransistion();
               addConnectionDetails(pTransitionLineAnnotation);
               addItem(pTransitionLineAnnotation);
               addTransitionToList(pTransitionLineAnnotation);
@@ -628,6 +646,27 @@ void GraphicsView::handleCollidingConnections()
   connections.append(mConnectionsList);
   foreach (LineAnnotation *pConnectionLineAnnotation, connections) {
     pConnectionLineAnnotation->clearCollidingConnections();
+  }
+
+  /* Find the connection sets, each one is identified by the name of one of its connectors.
+   * We have array elements as connectors so we use the names and not the pointers of the elements.
+   */
+  QHash<QString, QString> parents;
+  auto connectionSet = [&parents](QString name) {
+    while (parents.contains(name)) {
+      name = parents.value(name);
+    }
+    return name;
+  };
+  foreach (LineAnnotation *pConnectionLineAnnotation, connections) {
+    const QString start = connectionSet(pConnectionLineAnnotation->getStartElementName());
+    const QString end = connectionSet(pConnectionLineAnnotation->getEndElementName());
+    if (start != end) {
+      parents.insert(start, end);
+    }
+  }
+  foreach (LineAnnotation *pConnectionLineAnnotation, connections) {
+    pConnectionLineAnnotation->setConnectionSet(connectionSet(pConnectionLineAnnotation->getStartElementName()));
   }
 
   foreach (LineAnnotation *pConnectionLineAnnotation, connections) {
@@ -1823,9 +1862,8 @@ QString GraphicsView::getConnectorName(Element *pConnector)
  */
 ModelInstance::Transition *GraphicsView::createModelInstanceTransition(ModelInstance::Model *pModelInstance, LineAnnotation *pTransitionLineAnnotation)
 {
-  //! @todo We should change condition to expression instead of boolean value.
   ModelInstance::Transition *pTransition = new ModelInstance::Transition(pModelInstance, pTransitionLineAnnotation->getStartElementName(),
-                                                                         pTransitionLineAnnotation->getEndElementName(), /*pTransitionLineAnnotation->getCondition()*/true,
+                                                                         pTransitionLineAnnotation->getEndElementName(), pTransitionLineAnnotation->getCondition(),
                                                                          pTransitionLineAnnotation->getImmediate(), pTransitionLineAnnotation->getReset(),
                                                                          pTransitionLineAnnotation->getSynchronize(), pTransitionLineAnnotation->getPriority(),
                                                                          pTransitionLineAnnotation->getShapeAnnotationJSON());
@@ -1874,8 +1912,7 @@ bool GraphicsView::updateTransition(LineAnnotation *pTransitionLineAnnotation)
   for (int i = 0; i < transitions.size(); ++i) {
     auto pTransition = transitions.at(i);
     if (pTransition->getStartConnector()->getName().compare(startElementName) == 0 && pTransition->getEndConnector()->getName().compare(endElementName) == 0) {
-      //! @todo We should change condition to expression instead of boolean value.
-      pTransition->setCondition(/*pTransitionLineAnnotation->getCondition()*/true);
+      pTransition->setCondition(pTransitionLineAnnotation->getCondition());
       pTransition->setImmediate(pTransitionLineAnnotation->getImmediate());
       pTransition->setReset(pTransitionLineAnnotation->getReset());
       pTransition->setSynchronize(pTransitionLineAnnotation->getSynchronize());
@@ -2134,83 +2171,33 @@ void GraphicsView::reOrderShapes()
 }
 
 /*!
- * \brief GraphicsView::bringToFront
- * \param pShape
- * Brings the shape to front of all other shapes.
+ * \brief GraphicsView::setShapesOrder
+ * Sets the order of the shapes. The last shape is on top.
+ * \param shapes - the shapes of this view in the new order.
  */
-void GraphicsView::bringToFront(ShapeAnnotation *pShape)
+void GraphicsView::setShapesOrder(const QList<ShapeAnnotation*> &shapes)
 {
-  deleteShapeFromList(pShape);
-  int i = 0;
-  // update the shapes z index
-  for (; i < mShapesList.size() ; i++) {
-    mShapesList.at(i)->setZValue(i + 1);
-  }
-  pShape->setZValue(i + 1);
-  mShapesList.append(pShape);
-  // update class annotation.
-  addClassAnnotation();
+  mShapesList = shapes;
+  reOrderShapes();
+  setAddClassAnnotationNeeded(true);
 }
 
 /*!
- * \brief GraphicsView::bringForward
- * \param pShape
- * Brings the shape one level forward.
+ * \brief GraphicsView::changeShapesOrder
+ * Pushes a command to the undo stack if the new order is different.
+ * \param text - the name of the command.
+ * \param shapes - the shapes of this view in the new order.
  */
-void GraphicsView::bringForward(ShapeAnnotation *pShape)
+void GraphicsView::changeShapesOrder(const QString &text, const QList<ShapeAnnotation*> &shapes)
 {
-  int shapeIndex = mShapesList.indexOf(pShape);
-  if (shapeIndex == -1 || shapeIndex == mShapesList.size() - 1) { // if the shape is already at top.
+  if (shapes == mShapesList) {
     return;
   }
-  // swap the shapes in the list
-  mShapesList.swapItemsAt(shapeIndex, shapeIndex + 1);
-  // update the shapes z index
-  for (int i = 0 ; i < mShapesList.size() ; i++) {
-    mShapesList.at(i)->setZValue(i + 1);
-  }
-  // update class annotation.
-  addClassAnnotation();
-}
-
-/*!
- * \brief GraphicsView::sendToBack
- * \param pShape
- * Sends the shape to back of all other shapes.
- */
-void GraphicsView::sendToBack(ShapeAnnotation *pShape)
-{
-  deleteShapeFromList(pShape);
-  int i = 0;
-  pShape->setZValue(i + 1);
-  mShapesList.prepend(pShape);
-  // update the shapes z index
-  for (i = 1 ; i < mShapesList.size() ; i++) {
-    mShapesList.at(i)->setZValue(i + 1);
-  }
-  // update class annotation.
-  addClassAnnotation();
-}
-
-/*!
- * \brief GraphicsView::sendBackward
- * \param pShape
- * Sends the shape one level backward.
- */
-void GraphicsView::sendBackward(ShapeAnnotation *pShape)
-{
-  int shapeIndex = mShapesList.indexOf(pShape);
-  if (shapeIndex <= 0) { // if the shape is already at bottom.
-    return;
-  }
-  // swap the shapes in the list
-  mShapesList.swapItemsAt(shapeIndex - 1, shapeIndex);
-  // update the shapes z index
-  for (int i = 0 ; i < mShapesList.size() ; i++) {
-    mShapesList.at(i)->setZValue(i + 1);
-  }
-  // update class annotation.
-  addClassAnnotation();
+  mpModelWidget->beginMacro(text);
+  mpModelWidget->getUndoStack()->push(new ReorderShapesCommand(this, mShapesList, shapes));
+  mpModelWidget->updateClassAnnotationIfNeeded();
+  mpModelWidget->updateModelText();
+  mpModelWidget->endMacro();
 }
 
 /*!
@@ -2964,22 +2951,22 @@ void GraphicsView::createActions()
   mpBringToFrontAction = new QAction(ResourceCache::getIcon(":/Resources/icons/bring-to-front.svg"), tr("Bring to Front"), this);
   mpBringToFrontAction->setStatusTip(tr("Brings the item to front"));
   mpBringToFrontAction->setDisabled(isSystemLibrary);
-  mpBringToFrontAction->setDisabled(true);
+  connect(mpBringToFrontAction, &QAction::triggered, this, &GraphicsView::bringToFront);
   // Bring Forward Action
   mpBringForwardAction = new QAction(ResourceCache::getIcon(":/Resources/icons/bring-forward.svg"), tr("Bring Forward"), this);
   mpBringForwardAction->setStatusTip(tr("Brings the item one level forward"));
   mpBringForwardAction->setDisabled(isSystemLibrary);
-  mpBringForwardAction->setDisabled(true);
+  connect(mpBringForwardAction, &QAction::triggered, this, &GraphicsView::bringForward);
   // Send To Back Action
   mpSendToBackAction = new QAction(ResourceCache::getIcon(":/Resources/icons/send-to-back.svg"), tr("Send to Back"), this);
   mpSendToBackAction->setStatusTip(tr("Sends the item to back"));
   mpSendToBackAction->setDisabled(isSystemLibrary);
-  mpSendToBackAction->setDisabled(true);
+  connect(mpSendToBackAction, &QAction::triggered, this, &GraphicsView::sendToBack);
   // Send Backward Action
   mpSendBackwardAction = new QAction(ResourceCache::getIcon(":/Resources/icons/send-backward.svg"), tr("Send Backward"), this);
   mpSendBackwardAction->setStatusTip(tr("Sends the item one level backward"));
   mpSendBackwardAction->setDisabled(isSystemLibrary);
-  mpSendBackwardAction->setDisabled(true);
+  connect(mpSendBackwardAction, &QAction::triggered, this, &GraphicsView::sendBackward);
   // Rotate ClockWise Action
   mpRotateClockwiseAction = new QAction(ResourceCache::getIcon(":/Resources/icons/rotateclockwise.svg"), tr("Rotate Clockwise"), this);
   mpRotateClockwiseAction->setStatusTip(tr("Rotates the item clockwise"));
@@ -4315,6 +4302,58 @@ void GraphicsView::deleteItems()
 void GraphicsView::duplicateItems()
 {
   duplicateItems("Duplicate by mouse");
+}
+
+/*!
+ * \brief GraphicsView::bringToFront
+ * Moves the selected shapes above all other shapes.
+ */
+void GraphicsView::bringToFront()
+{
+  QList<ShapeAnnotation*> shapes = mShapesList;
+  std::stable_partition(shapes.begin(), shapes.end(), [](ShapeAnnotation *pShape) { return !pShape->isSelected(); });
+  changeShapesOrder("Bring to front", shapes);
+}
+
+/*!
+ * \brief GraphicsView::bringForward
+ * Moves the selected shapes one level up.
+ */
+void GraphicsView::bringForward()
+{
+  QList<ShapeAnnotation*> shapes = mShapesList;
+  for (int i = shapes.size() - 2 ; i >= 0 ; i--) {
+    if (shapes.at(i)->isSelected() && !shapes.at(i + 1)->isSelected()) {
+      shapes.swapItemsAt(i, i + 1);
+    }
+  }
+  changeShapesOrder("Bring forward", shapes);
+}
+
+/*!
+ * \brief GraphicsView::sendToBack
+ * Moves the selected shapes below all other shapes.
+ */
+void GraphicsView::sendToBack()
+{
+  QList<ShapeAnnotation*> shapes = mShapesList;
+  std::stable_partition(shapes.begin(), shapes.end(), [](ShapeAnnotation *pShape) { return pShape->isSelected(); });
+  changeShapesOrder("Send to back", shapes);
+}
+
+/*!
+ * \brief GraphicsView::sendBackward
+ * Moves the selected shapes one level down.
+ */
+void GraphicsView::sendBackward()
+{
+  QList<ShapeAnnotation*> shapes = mShapesList;
+  for (int i = 1 ; i < shapes.size() ; i++) {
+    if (shapes.at(i)->isSelected() && !shapes.at(i - 1)->isSelected()) {
+      shapes.swapItemsAt(i - 1, i);
+    }
+  }
+  changeShapesOrder("Send backward", shapes);
 }
 
 /*!
@@ -5829,7 +5868,7 @@ WelcomePageWidget::WelcomePageWidget(QWidget *pParent)
   // top frame heading
   Label *pHeadingLabel = Utilities::getHeadingLabel(QString(Helper::applicationName).append(" - ").append(Helper::applicationIntroText));
   pHeadingLabel->setStyleSheet("background-color : transparent; color : white;");
-#ifndef Q_OS_MAC
+#ifndef Q_OS_MACOS
   pHeadingLabel->setGraphicsEffect(new QGraphicsDropShadowEffect);
 #endif
   pHeadingLabel->setElideMode(Qt::ElideMiddle);
@@ -7173,10 +7212,10 @@ bool ModelWidget::modelicaEditorTextChanged(LibraryTreeItem **pLibraryTreeItem)
 bool ModelWidget::omsimulatorEditorTextChanged()
 {
   QString newCref, newRootCref;
+  LibraryTreeModel *pLibraryTreeModel = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel();
   if (mpLibraryTreeItem->isTopLevel()) {
-    // TODO: model rename via text editor (newCref != mpLibraryTreeItem->getNameStructure()) is not yet
-    // supported — exportSnapshot and reLoadOMSimulatorModel both need the old→new name threading.
     if (OMSProxy::instance()->importSnapshot(mpLibraryTreeItem->getNameStructure(), mpEditor->getPlainTextEdit()->toPlainText(), newCref, newRootCref)) {
+      pLibraryTreeModel->renameOMSimulatorModel(mpLibraryTreeItem, newCref);
       createOMSimulatorUndoCommand("Text edited", true, false, mpLibraryTreeItem->getNameStructure(), newCref);
       return true;
     }
@@ -7188,6 +7227,7 @@ bool ModelWidget::omsimulatorEditorTextChanged()
       // For a direct child of the model (root system), newRootCref is authoritative.
       // For deeper nesting fall back to the old relative suffix; the safety fallback in
       // reLoadOMSimulatorModel will handle the widget correctly even if the name changed.
+      pLibraryTreeModel->renameOMSimulatorModel(pModelLibraryTreeItem, newCref);
       QString newEditedCref;
       if (mpLibraryTreeItem->parent() == pModelLibraryTreeItem && !newRootCref.isEmpty()) {
         newEditedCref = newCref + "." + newRootCref;
@@ -7435,7 +7475,9 @@ QList<QVariant> ModelWidget::toOMSensData()
   QStringList auxVariables;
 
   walkMe(getModelInstance(), inputVariables, outputVariables, parameters, auxVariables);
-  omSensData << inputVariables << outputVariables << auxVariables << parameters << mpLibraryTreeItem->getFileName() << mpLibraryTreeItem->getNameStructure();
+  // OMSens loads the file, so use the file of the library and not of the class.
+  LibraryTreeItem *pTopLevelLibraryTreeItem = LibraryTreeModel::getTopLevelLibraryTreeItem(mpLibraryTreeItem);
+  omSensData << inputVariables << outputVariables << auxVariables << parameters << pTopLevelLibraryTreeItem->getFileName() << mpLibraryTreeItem->getNameStructure();
   return omSensData;
 }
 
@@ -7477,8 +7519,7 @@ void ModelWidget::createOMSimulatorRenameModelUndoCommand(const QString &command
   }
   QString oldSnapshot = pModelLibraryTreeItem->getClassText(pLibraryTreeModel);
   if (OMSProxy::instance()->rename(cref, newCref)) {
-    pModelLibraryTreeItem->setName(newCref);
-    pModelLibraryTreeItem->setNameStructure(newCref);
+    pLibraryTreeModel->renameOMSimulatorModel(pModelLibraryTreeItem, newCref);
     QString newSnapshot;
     OMSProxy::instance()->exportSnapshot(newCref, newSnapshot);
     mpUndoStack->push(new OMSimulatorUndoCommand(newCref, oldSnapshot, newSnapshot, mpLibraryTreeItem->getNameStructure(), true, true, "", "", "OMSimulator " + commandText));
@@ -8625,7 +8666,7 @@ bool ModelWidgetContainer::eventFilter(QObject *object, QEvent *event)
     if (subWindowList(QMdiArea::ActivationHistoryOrder).size() > 0) {
       QKeyEvent *keyEvent = static_cast<QKeyEvent*>(event);
       // Ingore key events without a Ctrl modifier (except for press/release on the modifier itself).
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
       if (!(keyEvent->modifiers() & Qt::AltModifier) && keyEvent->key() != Qt::Key_Alt) {
 #else
       if (!(keyEvent->modifiers() & Qt::ControlModifier) && keyEvent->key() != Qt::Key_Control) {
@@ -8636,7 +8677,7 @@ bool ModelWidgetContainer::eventFilter(QObject *object, QEvent *event)
       const bool keyPress = (event->type() == QEvent::KeyPress) ? true : false;
       ModelWidget *pCurrentModelWidget = getCurrentModelWidget();
       switch (keyEvent->key()) {
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
         case Qt::Key_Alt:
 #else
         case Qt::Key_Control:
@@ -8986,8 +9027,8 @@ void ModelWidgetContainer::currentModelWidgetChanged(QMdiSubWindow *pSubWindow)
   MainWindow::instance()->getInstantiateModelAction()->setEnabled(enabled && modelica && accessAnnotation);
   MainWindow::instance()->getCheckModelAction()->setEnabled(enabled && modelica);
   MainWindow::instance()->getCheckAllModelsAction()->setEnabled(enabled && modelica);
-  MainWindow::instance()->getExportToClipboardAction()->setEnabled(enabled && (modelica || oms));
-  MainWindow::instance()->getExportAsImageAction()->setEnabled(enabled && (modelica || oms));
+  MainWindow::instance()->getExportToClipboardAction()->setEnabled((enabled && (modelica || oms)) || plottingDiagram);
+  MainWindow::instance()->getExportAsImageAction()->setEnabled((enabled && (modelica || oms)) || plottingDiagram);
   MainWindow::instance()->getExportFMUAction()->setEnabled(enabled && modelica);
   MainWindow::instance()->getExportFMUWithSetupAction()->setEnabled(enabled && modelica);
   bool packageSaveAsFolder = (enabled && pLibraryTreeItem && pLibraryTreeItem->isTopLevel()

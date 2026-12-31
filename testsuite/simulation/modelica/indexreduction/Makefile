@@ -4,8 +4,13 @@ TESTFILES = \
 ASSC.mos \
 SingularPlanarLoop.mos \
 PantelidesSingular.mos \
+SingularBoundary.mos \
+StateSetCandidates.mos \
 MoveWithInputs.mos \
 DiscreteTupleOutput.mos \
+DiscreteRecordElement.mos \
+StateSelectAlwaysWarning.mos \
+ArrayConstraintStateSet.mos \
 TupleConstraintEquation.mos \
 TupleConstraintStateSet.mos \
 TupleAssignInIf.mos \
@@ -14,8 +19,11 @@ StateSetArrayEq.mos \
 StateSetDerivativeCandidate.mos \
 UnusedFunctionInput.mos \
 StateSetInitialSelection.mos \
+CheapMatching.mos \
 SqrtDistanceConstraint.mos \
-SharedDerivatives.mos
+SharedDerivatives.mos \
+StateSelectPrefer.mos \
+StateSelectNever.mos
 
 
 # test that currently fail. Move up when fixed. 

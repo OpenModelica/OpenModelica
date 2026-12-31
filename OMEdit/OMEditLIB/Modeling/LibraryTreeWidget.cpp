@@ -873,6 +873,7 @@ bool LibraryTreeItem::isSimulationAllowed()
     case StringHandler::Model:
     case StringHandler::Class:
     case StringHandler::Block:
+    case StringHandler::Optimization:
       return true;
     default:
       return false;
@@ -1862,10 +1863,11 @@ bool LibraryTreeModel::reloadClass(LibraryTreeItem *pLibraryTreeItem, bool askQu
   QString filePath;
   int row;
   // get the active model
-  QString activeModel;
+  QString activeModel, activeFile;
   ModelWidget *pCurrentModelWidget = MainWindow::instance()->getModelWidgetContainer()->getCurrentModelWidget();
   if (pCurrentModelWidget && pCurrentModelWidget->getLibraryTreeItem()) {
     activeModel = pCurrentModelWidget->getLibraryTreeItem()->getNameStructure();
+    activeFile = pCurrentModelWidget->getLibraryTreeItem()->getFileName();
   }
   QStringList expandedLibraryTreeItemsList;
   QHash<QString, QPair<QStringList, QStringList> > openedModelWidgetsAndSelectedElements;
@@ -1918,6 +1920,10 @@ bool LibraryTreeModel::reloadClass(LibraryTreeItem *pLibraryTreeItem, bool askQu
     }
     // find the active model and show it
     LibraryTreeItem *pActiveLibraryTreeItem = findLibraryTreeItem(activeModel);
+    // a class with syntax errors is reloaded as a text file and the other way round
+    if (!pActiveLibraryTreeItem && !activeFile.isEmpty()) {
+      pActiveLibraryTreeItem = getLibraryTreeItemFromFile(activeFile, 0);
+    }
     if (pActiveLibraryTreeItem) {
       showModelWidget(pActiveLibraryTreeItem);
       // clear the Library Browser selection and select the active model
@@ -2040,6 +2046,35 @@ void LibraryTreeModel::expandLibraryTreeItems(LibraryTreeItem *pLibraryTreeItem,
   // check recursively nested items
   for (int i = pLibraryTreeItem->childrenSize(); --i >= 0; ) {
     expandLibraryTreeItems(pLibraryTreeItem->childAt(i), expandedLibraryTreeItemsList);
+  }
+}
+
+/*!
+ * \brief updateNameStructure
+ * Updates the name structure of the children after a new name of pLibraryTreeItem.
+ */
+static void updateNameStructure(LibraryTreeItem *pLibraryTreeItem)
+{
+  for (int i = pLibraryTreeItem->childrenSize(); --i >= 0; ) {
+    LibraryTreeItem *pChildLibraryTreeItem = pLibraryTreeItem->childAt(i);
+    pChildLibraryTreeItem->setNameStructure(pLibraryTreeItem->getNameStructure() + "." + pChildLibraryTreeItem->getName());
+    updateNameStructure(pChildLibraryTreeItem);
+  }
+}
+
+/*!
+ * \brief LibraryTreeModel::renameOMSimulatorModel
+ * Gives the LibraryTreeItems of the model the name that the model has in OMSimulator.
+ * \param pModelLibraryTreeItem
+ * \param newName
+ */
+void LibraryTreeModel::renameOMSimulatorModel(LibraryTreeItem *pModelLibraryTreeItem, const QString &newName)
+{
+  pModelLibraryTreeItem->setName(newName);
+  pModelLibraryTreeItem->setNameStructure(newName);
+  updateNameStructure(pModelLibraryTreeItem);
+  if (pModelLibraryTreeItem->getModelWidget()) {
+    pModelLibraryTreeItem->getModelWidget()->setWindowTitle(QString(newName).append(pModelLibraryTreeItem->isSaved() ? "" : "*"));
   }
 }
 
@@ -2535,7 +2570,7 @@ void LibraryTreeModel::createLibraryTreeItems(LibraryTreeItem *pLibraryTreeItem)
  * Helper function for LibraryTreeModel::getLibraryTreeItemFromFile()
  * \param pLibraryTreeItem
  * \param fileName
- * \param lineNumber
+ * \param lineNumber - 0 for any line.
  * \return
  */
 LibraryTreeItem* LibraryTreeModel::getLibraryTreeItemFromFileHelper(LibraryTreeItem *pLibraryTreeItem, QString fileName, int lineNumber)
@@ -2543,7 +2578,8 @@ LibraryTreeItem* LibraryTreeModel::getLibraryTreeItemFromFileHelper(LibraryTreeI
   LibraryTreeItem *pFoundLibraryTreeItem = 0;
   for (int i = 0; i < pLibraryTreeItem->childrenSize(); i++) {
     LibraryTreeItem *pChildLibraryTreeItem = pLibraryTreeItem->child(i);
-    if ((pChildLibraryTreeItem->getFileName().compare(fileName) == 0) && pChildLibraryTreeItem->inRange(lineNumber)) {
+    if ((pChildLibraryTreeItem->getFileName().compare(fileName) == 0)
+        && (lineNumber == 0 || pChildLibraryTreeItem->inRange(lineNumber))) {
       return pChildLibraryTreeItem;
     }
   }

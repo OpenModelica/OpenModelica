@@ -35,6 +35,7 @@ pub mod sun {
     use alloc::vec;
     use core::ffi::{c_int, c_long, c_void};
     use openmodelica_solvers::fmath;
+    use openmodelica_solvers::sundials::sun_lin_sol_klu;
 
     pub use openmodelica_solvers::sundials::SunIndex;
 
@@ -87,7 +88,6 @@ pub mod sun {
         fn SUNSparseMatrix_Data(a: SunMatrix) -> *mut f64;
         fn SUNSparseMatrix_IndexPointers(a: SunMatrix) -> *mut SunIndex;
         fn SUNSparseMatrix_IndexValues(a: SunMatrix) -> *mut SunIndex;
-        fn SUNLinSol_KLU(y: NVector, a: SunMatrix, ctx: SunContext) -> SunLinSol;
         fn SUNDenseMatrix(m: SunIndex, n: SunIndex, ctx: SunContext) -> SunMatrix;
         fn SUNDenseMatrix_Data(a: SunMatrix) -> *mut f64;
         fn SUNLinSol_Dense(y: NVector, a: SunMatrix, ctx: SunContext) -> SunLinSol;
@@ -368,7 +368,7 @@ pub mod sun {
             {
                 return None;
             }
-            s.ls = unsafe { SUNLinSol_KLU(s.u, s.j, s.ctx) };
+            s.ls = unsafe { sun_lin_sol_klu(s.u, s.j, s.ctx) };
             if s.ls.is_null() {
                 return None;
             }
@@ -967,7 +967,7 @@ pub mod sun {
             }
             s.ls = unsafe {
                 if sparse {
-                    SUNLinSol_KLU(s.u, s.j, s.ctx)
+                    sun_lin_sol_klu(s.u, s.j, s.ctx)
                 } else {
                     SUNLinSol_Dense(s.u, s.j, s.ctx)
                 }
@@ -1359,12 +1359,12 @@ pub mod sun {
 /// so a host must ask rather than test its own.
 pub const AVAILABLE: bool = cfg!(sundials);
 
-/// One solver per system `handle`, kept for the run so KINSOL and KLU reuse their
-/// setup. Keyed, not scanned: a model can have one system per discretization
+/// One solver per FMU instance and system `handle`, kept for the run so KINSOL and
+/// KLU reuse their setup. Keyed, not scanned: a model can have one system per discretization
 /// volume. Single-threaded, as the rest of this crate's rosters are.
 #[cfg(sundials)]
 struct Cache<T> {
-    map: core::cell::UnsafeCell<alloc::collections::BTreeMap<u32, T>>,
+    map: core::cell::UnsafeCell<alloc::collections::BTreeMap<(u32, u32), T>>,
     /// The map is shared, where the solve itself runs detached from it: two
     /// `--parmodauto` tasks can be inside two sparse systems at the same time.
     lock: core::sync::atomic::AtomicU32,
@@ -1381,7 +1381,7 @@ impl<T> Cache<T> {
         }
     }
 
-    fn locked<R>(&self, f: impl FnOnce(&mut alloc::collections::BTreeMap<u32, T>) -> R) -> R {
+    fn locked<R>(&self, f: impl FnOnce(&mut alloc::collections::BTreeMap<(u32, u32), T>) -> R) -> R {
         use core::sync::atomic::Ordering;
         while self
             .lock
@@ -1398,7 +1398,8 @@ impl<T> Cache<T> {
     /// Detach the solver for `handle` so a model callback can re-enter for a nested
     /// system, run `f`, then put it back.
     fn with(&self, handle: u32, new: impl FnOnce() -> Option<T>, f: impl FnOnce(&mut T) -> bool) -> bool {
-        let mut solver = match self.locked(|m| m.remove(&handle)) {
+        let key = (instance(), handle);
+        let mut solver = match self.locked(|m| m.remove(&key)) {
             Some(s) => s,
             None => match new() {
                 Some(s) => s,
@@ -1406,7 +1407,7 @@ impl<T> Cache<T> {
             },
         };
         let ok = f(&mut solver);
-        self.locked(|m| m.insert(handle, solver));
+        self.locked(|m| m.insert(key, solver));
         ok
     }
 }
@@ -1426,10 +1427,20 @@ static GB_KIN_B_CACHE: Cache<sun::BSolver> = Cache::new();
 /// Drop every per-system KINSOL/KLU memory; they belong to one run.
 #[cfg(sundials)]
 pub fn reset_caches() {
-    KIN_CACHE.locked(|m| m.clear());
-    KIN_B_CACHE.locked(|m| m.clear());
-    GB_KIN_CACHE.locked(|m| m.clear());
-    GB_KIN_B_CACHE.locked(|m| m.clear());
+    forget_instance(instance());
+}
+
+#[cfg(sundials)]
+pub(crate) fn forget_instance(instance: u32) {
+    KIN_CACHE.locked(|m| m.retain(|k, _| k.0 != instance));
+    KIN_B_CACHE.locked(|m| m.retain(|k, _| k.0 != instance));
+    GB_KIN_CACHE.locked(|m| m.retain(|k, _| k.0 != instance));
+    GB_KIN_B_CACHE.locked(|m| m.retain(|k, _| k.0 != instance));
+}
+
+#[cfg(sundials)]
+fn instance() -> u32 {
+    crate::flags().instance.load(core::sync::atomic::Ordering::Relaxed)
 }
 
 /// C's `nlsKinsolSolve` on a gbode system, without retries.
@@ -1437,8 +1448,8 @@ pub fn reset_caches() {
 pub fn gb_solve(req: &mut openmodelica_solvers::gbode::nls_hook::GbNlsRequest) -> bool {
     let (n, nnz, handle) = (req.n, req.rowidx.len(), req.handle);
     GB_KIN_CACHE.locked(|m| {
-        if m.get(&handle).is_some_and(|s| s.dims() != (n, nnz)) {
-            m.remove(&handle);
+        if m.get(&(instance(), handle)).is_some_and(|s| s.dims() != (n, nnz)) {
+            m.remove(&(instance(), handle));
         }
     });
     let pat = Pattern {
@@ -1487,8 +1498,8 @@ pub fn gb_solve(req: &mut openmodelica_solvers::gbode::nls_hook::GbNlsRequest) -
 pub fn gb_b_solve(req: &mut openmodelica_solvers::gbode::nls_hook::GbNlsRequest) -> bool {
     let (n, nnz, handle) = (req.n, req.rowidx.len(), req.handle);
     GB_KIN_B_CACHE.locked(|m| {
-        if m.get(&handle).is_some_and(|s| s.dims() != (n, nnz)) {
-            m.remove(&handle);
+        if m.get(&(instance(), handle)).is_some_and(|s| s.dims() != (n, nnz)) {
+            m.remove(&(instance(), handle));
         }
     });
     let (colptr, rowidx, old, start, positive_nominal, kinsol, time) = (

@@ -393,6 +393,7 @@ void ShapeAnnotation::setDefaults(ShapeAnnotation *pShapeAnnotation)
   mClassFileName = pShapeAnnotation->mClassFileName;
   mImageSource = pShapeAnnotation->mImageSource;
   mImage = pShapeAnnotation->mImage;
+  mpSvgRenderer = pShapeAnnotation->mpSvgRenderer;
   mTextExpression = pShapeAnnotation->mTextExpression;
 }
 
@@ -864,15 +865,6 @@ QString ShapeAnnotation::getImageSource()
 }
 
 /*!
-  Sets the image.
-  \return image - the QImage object.
-  */
-void ShapeAnnotation::setImage(QImage image)
-{
-  mImage = image;
-}
-
-/*!
   Returns the image.
   \return the image.
   */
@@ -1255,42 +1247,6 @@ void ShapeAnnotation::deleteMe()
   } else {
     mpGraphicsView->deleteShape(this);
   }
-}
-
-/*!
- * \brief ShapeAnnotation::bringToFront
- * Brings the shape to front of all other shapes.
- */
-void ShapeAnnotation::bringToFront()
-{
-  mpGraphicsView->bringToFront(this);
-}
-
-/*!
- * \brief ShapeAnnotation::bringForward
- * Brings the shape one level forward.
- */
-void ShapeAnnotation::bringForward()
-{
-  mpGraphicsView->bringForward(this);
-}
-
-/*!
- * \brief ShapeAnnotation::sendToBack
- * Sends the shape to back of all other shapes.
- */
-void ShapeAnnotation::sendToBack()
-{
-  mpGraphicsView->sendToBack(this);
-}
-
-/*!
- * \brief ShapeAnnotation::sendBackward
- * Sends the shape one level backward.
- */
-void ShapeAnnotation::sendBackward()
-{
-  mpGraphicsView->sendBackward(this);
 }
 
 /*!
@@ -1786,10 +1742,6 @@ QVariant ShapeAnnotation::itemChange(GraphicsItemChange change, const QVariant &
         }
         connect(mpGraphicsView, &GraphicsView::deleteSignal, this, &ShapeAnnotation::deleteMe, Qt::UniqueConnection);
         if (!pLineAnnotation || !pLineAnnotation->isConnection()) {
-          connect(mpGraphicsView->getBringToFrontAction(), &QAction::triggered, this, &ShapeAnnotation::bringToFront, Qt::UniqueConnection);
-          connect(mpGraphicsView->getBringForwardAction(), &QAction::triggered, this, &ShapeAnnotation::bringForward, Qt::UniqueConnection);
-          connect(mpGraphicsView->getSendToBackAction(), &QAction::triggered, this, &ShapeAnnotation::sendToBack, Qt::UniqueConnection);
-          connect(mpGraphicsView->getSendBackwardAction(), &QAction::triggered, this, &ShapeAnnotation::sendBackward, Qt::UniqueConnection);
           connect(mpGraphicsView, &GraphicsView::mouseRotateClockwise, this, &ShapeAnnotation::rotateClockwise, Qt::UniqueConnection);
           connect(mpGraphicsView, &GraphicsView::mouseRotateAntiClockwise, this, &ShapeAnnotation::rotateAntiClockwise, Qt::UniqueConnection);
           connect(mpGraphicsView, &GraphicsView::keyPressRotateClockwise, this, &ShapeAnnotation::rotateClockwise, Qt::UniqueConnection);
@@ -1821,10 +1773,6 @@ QVariant ShapeAnnotation::itemChange(GraphicsItemChange change, const QVariant &
         }
         disconnect(mpGraphicsView, &GraphicsView::deleteSignal, this, &ShapeAnnotation::deleteMe);
         if (!pLineAnnotation || !pLineAnnotation->isConnection()) {
-          disconnect(mpGraphicsView->getBringToFrontAction(), &QAction::triggered, this, &ShapeAnnotation::bringToFront);
-          disconnect(mpGraphicsView->getBringForwardAction(), &QAction::triggered, this, &ShapeAnnotation::bringForward);
-          disconnect(mpGraphicsView->getSendToBackAction(), &QAction::triggered, this, &ShapeAnnotation::sendToBack);
-          disconnect(mpGraphicsView->getSendBackwardAction(), &QAction::triggered, this, &ShapeAnnotation::sendBackward);
           disconnect(mpGraphicsView, &GraphicsView::mouseRotateClockwise, this, &ShapeAnnotation::rotateClockwise);
           disconnect(mpGraphicsView, &GraphicsView::mouseRotateAntiClockwise, this, &ShapeAnnotation::rotateAntiClockwise);
           disconnect(mpGraphicsView, &GraphicsView::keyPressRotateClockwise, this, &ShapeAnnotation::rotateClockwise);

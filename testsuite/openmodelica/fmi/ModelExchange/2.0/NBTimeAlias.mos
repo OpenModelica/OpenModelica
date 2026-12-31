@@ -1,0 +1,39 @@
+// name: NBTimeAlias
+// keywords: fmu export, NewBackend, alias, time
+// status: correct
+// teardown_command: rm -rf NBTimeAlias.fmu NBTimeAlias_* NBTimeAlias.log NBTimeAlias.libs
+//
+// Variables that are equal to time or -time.
+
+loadString("
+model NBTimeAlias
+  output Real y = time;
+  output Real z = -time;
+  Real w = y;
+  Real x(start = 0, fixed = true);
+equation
+  der(x) = y;
+end NBTimeAlias;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+buildModelFMU(NBTimeAlias, version="2.0", fmuType="me"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" NBTimeAlias.py NBTimeAlias.fmu NBTimeAlias_out.txt > NBTimeAlias.log 2>&1"); getErrorString();
+readFile("NBTimeAlias_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "NBTimeAlias.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "['0.0000', '0.0000', '0.0000', '0.0000', '0.0000']
+// ['0.5000', '0.1250', '-0.5000', '0.5000', '0.5000']
+// ['1.0000', '0.5000', '-1.0000', '1.0000', '1.0000']
+// "
+// ""
+// endResult

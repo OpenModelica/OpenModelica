@@ -132,7 +132,7 @@ and Expand All buttons.
 
 There is a find box for filtering the variable in the tree. By clicking
 the yellow down arrow you can set all the filtering options. The filtering
-can be done using Regular Expression, Wildcard and Fixed String; in all
+can be done using Fixed String (the default), Wildcard and Regular Expression; in all
 three cases, all variables whose full name *contains* a string corresponding
 to the filter string will be displayed.
 
@@ -971,6 +971,12 @@ linear interpolation is used to provide intermediate values between any two subs
 data points. Discontinuous inputs can be obtained by providing two consecutive rows with
 the same time value, containing the left limit values and the right limit values.
 
+Integer, Boolean and enumeration inputs are not interpolated. They keep the value of the
+last row, and each change is an event. Write ``0`` or ``1`` for a Boolean value, and the
+number of the literal, starting with 1, for an enumeration value.
+
+An input without a column in the file keeps its start value.
+
 Unless an absolute pathname is provided for the CSV-files, OMEdit will load it from the
 sub-directory of the working directory which has the same name of the model, where all the
 other input and output data files are located.
@@ -1147,7 +1153,8 @@ Plot Window Menu
 
 -  *Fit in View* - Adjusts the plot canvas to according to the size of plot curves.
 
--  *Save* - Saves the plot to file system as .png, .svg or .bmp.
+-  *Save* - Saves the plot to file system as .png, .svg or .bmp. Shift+Click on the button, or Ctrl+C in
+   the plot window, copies the plot to the clipboard.
 
 -  *Print* - Prints the plot.
 
@@ -1991,8 +1998,9 @@ Debugger Options
      then always open the Transformational Debugger window after model
      compilation.
 
-  -  *Generate Operations* - if true then adds the
-     operations information in the info xml file.
+  -  *Generate Operations* - if true then writes the info file
+     (model\_info.json) of the Transformational Debugger, with the
+     operations information.
 
 .. _omedit-options-fmi :
 
@@ -2237,6 +2245,9 @@ default CVODE and would also like to see the cpu time then you can write the fol
 
 The annotation is a comma separated list of options where each option is a simulation flag
 with a value. For flags that doesn't have any value use `()` (See the above code example).
+
+If you call :ref:`simulate` with ``simflags``, the flags of the annotation are used as well.
+A flag in ``simflags`` replaces the same flag of the annotation.
 
 In OMEdit open the Simulation Setup and set the Simulation Flags then
 in the bottom check `Save simulation flags inside model i.e., __OpenModelica_simulationFlags annotation` and click on OK.

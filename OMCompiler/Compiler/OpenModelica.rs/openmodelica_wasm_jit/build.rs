@@ -108,31 +108,58 @@ struct CRuntime {
     file: &'static str,
     target_dir: &'static str,
     env_override: &'static str,
-    features: &'static str,
+    package: &'static str,
+    /// Its library's name.
+    artifact: &'static str,
+    /// What it compiles, below SimulationRuntime/c.
+    c_dirs: &'static [&'static str],
     /// A PIC side module that links against `libc.so`, not a module of its own.
     side_module: bool,
     label: &'static str,
 }
 
-/// The wasm-jit runtime module: the C+Rust simulation runtime with the C
-/// runtime, the solver archives and libc in one non-PIC `wasm32-wasip1` module
-/// that exports every symbol, which the model module links against.
+/// The wasm-jit runtime module: SimulationRuntime/c, the solver archives and libc
+/// in one non-PIC `wasm32-wasip1` module that exports every symbol, which the
+/// model module links against.
 const C_RUNTIME: CRuntime = CRuntime {
     file: "c_runtime_wasip1.wasm",
     target_dir: "c-runtime-target",
     env_override: "OMC_C_RUNTIME_WASIP1",
-    features: "standalone,faer,fmu-lapack,ipopt-host,host-lapack",
+    package: "openmodelica_c_runtime_wasm",
+    artifact: "omc_c_runtime",
+    c_dirs: &[
+        "dataReconciliation",
+        "gc",
+        "linearization",
+        "math-support",
+        "optimization",
+        "simulation",
+        "util",
+        "../../3rdParty/CMinpack",
+        "../../3rdParty/Cdaskr/solver",
+        "../../3rdParty/ryu/ryu",
+    ],
     side_module: false,
     label: "wasm-jit runtime module",
 };
 
-/// The same runtime with the FMI 3.0 component interfaces, as the side module a
+/// SimulationRuntime/c with the FMI 3.0 component interfaces, as the side module a
 /// wasm FMU links beside the model and `libc.so`.
 const FMU_RUNTIME: CRuntime = CRuntime {
     file: "fmu_runtime_wasip1.wasm",
     target_dir: "fmu-runtime-target",
     env_override: "OMC_FMU_RUNTIME_WASIP1",
-    features: "fmi-wit,faer,fmu-lapack",
+    package: "openmodelica_fmu_runtime_wasm",
+    artifact: "omc_fmu_runtime",
+    c_dirs: &[
+        "cmake",
+        "gc",
+        "math-support",
+        "simulation",
+        "util",
+        "../fmi/export",
+        "../../3rdParty/CMinpack",
+    ],
     side_module: true,
     label: "wasm FMU runtime",
 };
@@ -167,8 +194,10 @@ fn build_wasip1_c_runtime(crate_dir: &Path, out_dir: &Path, sundials: Option<&(P
         return;
     };
     let workspace = crate_dir.parent().expect("crate has a parent dir");
-    let runtime_dir = workspace.join("../../SimulationRuntime/rust/openmodelica_simulation_runtime");
-    let mut extra = vec![c_dir.join("util"), c_dir.join("gc")];
+    let rust_dir = workspace.join("../../SimulationRuntime/rust");
+    let runtime_dir = rust_dir.join(r.package);
+    let mut extra: Vec<PathBuf> = r.c_dirs.iter().map(|d| c_dir.join(d)).collect();
+    extra.push(rust_dir.join("openmodelica_c_runtime_wasm/include"));
     if r.side_module {
         extra.push(workspace.join("openmodelica_fmi3_wasm/wit"));
     }
@@ -176,7 +205,10 @@ fn build_wasip1_c_runtime(crate_dir: &Path, out_dir: &Path, sundials: Option<&(P
     for f in &files {
         println!("cargo:rerun-if-changed={}", f.display());
     }
-    let mut headers = FNV_OFFSET;
+    // Of both runtimes' build scripts.
+    let shared = rust_dir.join("openmodelica_c_runtime_wasm/wasm_build.rs");
+    println!("cargo:rerun-if-changed={}", shared.display());
+    let mut headers = fnv1a(FNV_OFFSET, &file_digest(&shared).to_le_bytes());
     for entry in std::fs::read_dir(&c_dir).into_iter().flatten().flatten() {
         let p = entry.path();
         if p.extension().is_some_and(|e| e == "h") {
@@ -184,8 +216,7 @@ fn build_wasip1_c_runtime(crate_dir: &Path, out_dir: &Path, sundials: Option<&(P
             headers = fnv1a(headers, &file_digest(&p).to_le_bytes());
         }
     }
-    let features = r.features;
-    let stamp_val = format!("{digest}:{headers:016x}:{sundials_key}:{features}:simd128");
+    let stamp_val = format!("{digest}:{headers:016x}:{sundials_key}:simd128");
     if dest.exists()
         && std::fs::metadata(&dest).map(|m| m.len() > 0).unwrap_or(false)
         && std::fs::read_to_string(&stamp).ok().as_deref() == Some(stamp_val.as_str())
@@ -217,11 +248,7 @@ fn build_wasip1_c_runtime(crate_dir: &Path, out_dir: &Path, sundials: Option<&(P
     } else {
         cmd.arg("build").env("RUSTFLAGS", "-Ctarget-feature=+simd128");
     }
-    cmd.args(["--release", "--target", target, "-p", "openmodelica_simulation_runtime"])
-        .args(["--no-default-features", "--features", features]);
-    if r.side_module {
-        cmd.args(["--crate-type", "cdylib"]);
-    }
+    cmd.args(["--release", "--target", target, "-p", r.package]);
     cmd.arg("--target-dir")
         .arg(&target_dir)
         .env("OMC_SUNDIALS_WASM_DIR", sundials_dir)
@@ -235,7 +262,7 @@ fn build_wasip1_c_runtime(crate_dir: &Path, out_dir: &Path, sundials: Option<&(P
             let produced = target_dir
                 .join(target)
                 .join("release")
-                .join("SimulationRuntimeRust.wasm");
+                .join(format!("{}.wasm", r.artifact));
             if produced.exists() {
                 copy(&produced, &dest);
                 std::fs::write(&stamp, &stamp_val).ok();
@@ -481,13 +508,15 @@ fn loader_artifact_name(target: &str) -> Option<(String, String, String)> {
     } else if target.contains("linux") {
         let env = if target.ends_with("-musl") { "musl" } else { "gnu" };
         ("linux", env, format!("lib{stem}.so"))
+    } else if target.contains("freebsd") {
+        ("freebsd", "", format!("lib{stem}.so"))
     } else {
         return None;
     };
-    let libdir = if os == "darwin" {
-        format!("{arch}-apple-darwin")
-    } else {
-        format!("{arch}-{os}-{env}")
+    let libdir = match os {
+        "darwin" => format!("{arch}-apple-darwin"),
+        "freebsd" => format!("{arch}-freebsd"),
+        _ => format!("{arch}-{os}-{env}"),
     };
     Some((format!("{arch}-{os}"), artifact, libdir))
 }
@@ -612,6 +641,14 @@ fn build_native_loader(
             .arg("--target-dir")
             .arg(&target_dir);
         detach_cargo_env(&mut cmd);
+        if sub.first().is_some_and(|s| s == "zigbuild") {
+            // The toolchain of an omc build for the same target (omc_cargo_cross_env in CMake).
+            let triple = target.replace('-', "_");
+            cmd.env_remove(format!("CARGO_TARGET_{}_LINKER", triple.to_uppercase()));
+            for tool in ["CC", "CXX", "AR", "CFLAGS", "CXXFLAGS"] {
+                cmd.env_remove(format!("{tool}_{triple}"));
+            }
+        }
         Ok(cmd)
     };
     let sub = cargo_subcommand(target);

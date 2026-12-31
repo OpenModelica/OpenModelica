@@ -58,8 +58,15 @@ int runOptimizer(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo){
   }
   optData =  (OptData*) solverInfo->solverData;
 
-  initial_guess_optimizer(optData, solverInfo);
+  if (initial_guess_optimizer(optData, solverInfo)) {
+    return -1;
+  }
   allocate_der_struct(&optData->s, &optData->dim ,data, optData);
+  if (!optData->s.matrix[2] && optData->dim.nx > 0) {
+    errorStreamPrint(OMC_LOG_STDOUT, 0, "The optimization needs symbolic Jacobians, but the compiler could not generate them. "
+                                        "See the messages of the compiler.");
+    return -1;
+  }
 
   const int res = optimizationWithIpopt(optData);
   res2file(optData, solverInfo, optData->ipop.vopt);
@@ -137,6 +144,10 @@ static inline int optimizationWithIpopt(OptData*optData){
   nlp = CreateIpoptProblem(NV, Vmin, Vmax,
       NRes, gmin, gmax, njac, nhess, 0, &evalfF,
                  &evalfG, &evalfDiffF, &evalfDiffG, &ipopt_h);
+  if (!nlp) {
+    errorStreamPrint(OMC_LOG_STDOUT, 0, "Ipopt is not available or does not accept the problem.");
+    return -1;
+  }
 
   /********************************************************************/
   /*******************       ipopt flags       ************************/
@@ -154,7 +165,11 @@ static inline int optimizationWithIpopt(OptData*optData){
   }else if(OMC_ACTIVE_STREAM(OMC_LOG_STATS)){
     AddIpoptIntOption(nlp, "print_level", 3);
   }else {
-    AddIpoptIntOption(nlp, "print_level", 2);
+    AddIpoptIntOption(nlp, "print_level", OMC_ACTIVE_STREAM(OMC_LOG_STDOUT) ? 2 : 0);
+  }
+  if (!OMC_ACTIVE_STREAM(OMC_LOG_STDOUT)) {
+    /* suppress the banner */
+    AddIpoptStrOption(nlp, "sb", "yes");
   }
   AddIpoptIntOption(nlp, "file_print_level", 0);
 

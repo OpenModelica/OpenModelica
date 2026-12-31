@@ -2,6 +2,20 @@
 
 use super::prelude::*;
 
+/// The statistics of the sub-clock that a call of `interval()` or `firstTick()` reads.
+fn sub_clock_stats(args: &List<Ref<E>>) -> String {
+    match U::clock_of_call(args.iter()) {
+        Some((base, sub)) => cat!(
+            "data->simulationInfo->baseClocks[",
+            base,
+            "].subClocks[",
+            sub,
+            "].stats"
+        ),
+        None => "data->simulationInfo->baseClocks[baseClockIndex].subClocks[subClockIndex].stats".to_string(),
+    }
+}
+
 pub(crate) fn dae_exp_call(call: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut Decls) -> Result<String> {
     match &**call {
         E::CALL { path, expLst, .. }
@@ -50,14 +64,11 @@ pub(crate) fn dae_exp_call(call: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut De
         {
             dae_exp_call_pre(arg, ctx, pre, d)
         }
-        E::CALL { path, .. }
+        E::CALL { path, expLst, .. }
             if let Path::IDENT { name } = &**path
                 && name == "interval" =>
         {
-            Ok(
-                "data->simulationInfo->baseClocks[baseClockIndex].subClocks[subClockIndex].stats.previousInterval"
-                    .to_string(),
-            )
+            Ok(cat!(sub_clock_stats(expLst), ".previousInterval"))
         }
         E::CALL { path, expLst, .. }
             if let Path::IDENT { name } = &**path
@@ -67,14 +78,11 @@ pub(crate) fn dae_exp_call(call: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut De
         {
             Ok(cref(&CR::crefPrefixPrevious(componentRef.clone()), "")?.into_owned())
         }
-        E::CALL { path, .. }
+        E::CALL { path, expLst, .. }
             if let Path::IDENT { name } = &**path
                 && name == "firstTick" =>
         {
-            Ok(
-                "(data->simulationInfo->baseClocks[baseClockIndex].subClocks[subClockIndex].stats.count == 1)"
-                    .to_string(),
-            )
+            Ok(cat!("(", sub_clock_stats(expLst), ".count == 1)"))
         }
         E::CALL { path, expLst, .. }
             if let Path::IDENT { name } = &**path
@@ -782,6 +790,14 @@ pub(crate) fn dae_exp_call(call: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut De
         }
         E::CALL { path, expLst, .. }
             if let Path::IDENT { name } = &**path
+                && name == "scalar"
+                && let Some([a]) = elems(expLst) =>
+        {
+            let arr = dae_exp_as_l_value(a, ctx, pre, d)?;
+            Ok(cat!("scalar_", exp_type_from_exp_array(a)?, "(&", &arr, ")"))
+        }
+        E::CALL { path, expLst, .. }
+            if let Path::IDENT { name } = &**path
                 && name == "transpose"
                 && let Some([a]) = elems(expLst) =>
         {
@@ -1090,17 +1106,6 @@ pub(crate) fn dae_exp_call(call: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut De
         {
             Ok("threadData".to_string())
         }
-        E::CALL { attr, expLst, .. } if let DAE::TailCall::TAIL { vars, .. } = &attr.tailCall => {
-            let mut post_exp = W::buffer();
-            let tail = text(|w| dae_exp_tail_call(w, expLst, vars, ctx, pre, &mut post_exp, d))?;
-            let res = txt!(
-                "/* Tail recursive call */\n",
-                &tail, &post_exp, "goto _tailrecursive;\n"
-                "/* TODO: Make sure any eventual dead code below is never generated */"
-            );
-            wr!(pre; &res);
-            Ok(String::new())
-        }
         E::CALL { attr, path, .. } => {
             let additional_outputs = if let T::T_TUPLE { types, .. } = &*attr.ty
                 && let ListNode::Cons { head: _, tail: ts } = &**types
@@ -1349,49 +1354,4 @@ pub(crate) fn function_reference_output_types(ty: &Ref<T>) -> Result<String> {
     } else {
         Ok(String::new())
     }
-}
-
-pub(crate) fn dae_exp_tail_call(
-    w: &mut W,
-    es: &List<Ref<E>>,
-    vs: &List<ArcStr>,
-    ctx: &Context,
-    pre: &mut W,
-    post_exp: &mut W,
-    d: &mut Decls,
-) -> Result<()> {
-    if let ListNode::Cons { head: e, tail: erest } = &**es {
-        if let ListNode::Cons { head: v, tail: vrest } = &**vs {
-            let exp = dae_exp(e, ctx, pre, d)?;
-            if let E::CREF { componentRef: cr, ty } = &**e
-                && let T::T_FUNCTION_REFERENCE_VAR { .. } = &**ty
-            {
-                // _x = _x needs no code.
-                if v.as_str() == U::cref_str(cr)?.as_str() {
-                    dae_exp_tail_call(w, erest, vrest, ctx, pre, post_exp, d)?;
-                } else {
-                    wr!(w;
-                        "_", System::unquoteIdentifier(v.clone()), " = ", &exp, ";\n",
-                        @dae_exp_tail_call(erest, vrest, ctx, pre, post_exp, d)
-                    );
-                }
-            } else {
-                // A later argument reads the variable, so it is assigned after all of them.
-                if Expression::anyExpHasCrefName(erest, v.clone())? {
-                    let tmp = temp_decl(&exp_type_from_exp_modelica(e)?, d)?;
-                    wr!(post_exp; "_", System::unquoteIdentifier(v.clone()), " = ", &tmp, ";\n");
-                    wr!(w; &tmp, " = ", &exp, ";\n", @dae_exp_tail_call(erest, vrest, ctx, pre, post_exp, d));
-                } else {
-                    let rest_text = text(|w| dae_exp_tail_call(w, erest, vrest, ctx, pre, post_exp, d))?;
-                    let v2 = cat!("_", System::unquoteIdentifier(v.clone()));
-                    if v2.as_str() == exp.as_str() {
-                        wr!(w; &rest_text);
-                    } else {
-                        wr!(w; &v2, " = ", &exp, ";\n", &rest_text);
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
 }

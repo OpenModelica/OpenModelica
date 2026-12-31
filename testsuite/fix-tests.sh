@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # usage: fix-tests.sh /path/to/file/containing/broken/tests.txt [extra runtests.pl flags]
 # should be run from trunk/testsuite
 # created by Martin Sjölund

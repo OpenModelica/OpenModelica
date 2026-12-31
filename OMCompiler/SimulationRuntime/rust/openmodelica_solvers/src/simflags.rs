@@ -520,9 +520,7 @@ pub fn is_solver_name(method: &str) -> bool {
 
 static CVODE_LINKED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(cfg!(sundials));
 
-/// Whether CVODE is linked, as the last [`check`] was told. A wasm FMU links the
-/// SUNDIALS driver only when it is exported with a SUNDIALS method, so
-/// `cfg(sundials)` alone does not say.
+/// Whether CVODE is linked, as the last [`check`] was told.
 pub fn cvode_linked() -> bool {
     CVODE_LINKED.load(core::sync::atomic::Ordering::Relaxed)
 }
@@ -1324,7 +1322,7 @@ pub fn sparse_thresholds(f: &SimFlags) -> SparseThresholds {
     }
 }
 
-/// C's `simulation_runtime.cpp` startup notices for the flags that move a solver
+/// C's `simulation_runtime.c` startup notices for the flags that move a solver
 /// constant, in its order. Rendered by the caller, which owns the run's log.
 pub fn notices(f: &SimFlags) -> Vec<(crate::omclog::LogType, String)> {
     let g = |v: f64| crate::format_g(v, 6);
@@ -1641,7 +1639,7 @@ fn int(flag: &str, v: &str) -> Result<i32, String> {
     v.parse().map_err(|_| format!("-{flag} needs an integer"))
 }
 
-/// C's `setLogTimeWindow` (`simulation_runtime.cpp`), messages included.
+/// C's `setLogTimeWindow` (`simulation_runtime.c`), messages included.
 fn lv_time_window(v: &str) -> Result<(f64, f64), String> {
     let bad = || format!("Simulation flag lv_time expects two real numbers, separated by a commas. Got: {v}");
     let (a, b) = v.split_once(',').ok_or_else(bad)?;
@@ -1865,6 +1863,13 @@ pub fn set_flags(f: SimFlags) {
     if f.lv_time.is_some() {
         crate::omclog::deactivate();
     }
+    store::set(f);
+}
+
+/// C's `solverInfo->solverNoEquidistantGrid = TRUE`.
+pub fn set_no_equidistant_grid() {
+    let mut f = store::get();
+    f.no_equidistant_grid = true;
     store::set(f);
 }
 

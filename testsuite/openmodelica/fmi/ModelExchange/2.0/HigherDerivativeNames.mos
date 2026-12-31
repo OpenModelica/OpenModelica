@@ -1,0 +1,35 @@
+// name: HigherDerivativeNames
+// keywords: FMI 2.0, export, derivative, structured names
+// status: correct
+// teardown_command: rm -rf HigherDerivativeNames.fmu HigherDerivativeNames.log HigherDerivativeNames.xml HigherDerivativeNames_FMU* HigherDerivativeNames_*.json
+//
+// FMI 2.0.5, section 2.2.9: the name of a second derivative is der(x,2).
+//
+
+loadString("
+model HigherDerivativeNames
+  Real r1, r2, v2, a2;
+  Real phi(start = 1, fixed = true), w(start = 0, fixed = true);
+equation
+  w = der(phi);
+  r1 = sin(phi);
+  r2 = r1 + 0.2*cos(phi);
+  v2 = der(r2);
+  a2 = der(v2);
+  der(w) = -phi - 0.1*a2;
+end HigherDerivativeNames;
+"); getErrorString();
+buildModelFMU(HigherDerivativeNames, version = "2.0", fmuType = "me"); getErrorString();
+system("unzip -cqq HigherDerivativeNames.fmu modelDescription.xml > HigherDerivativeNames.xml");
+{regexBool(readFile("HigherDerivativeNames.xml"), n) for n in {"name=\"der[(]phi[)]\"", "name=\"der[(]r1,2[)]\"", "der[(]der[(]"}};
+
+// Result:
+// true
+// ""
+// "HigherDerivativeNames.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// {true, true, false}
+// endResult

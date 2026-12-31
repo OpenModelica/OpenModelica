@@ -1,0 +1,45 @@
+// name:     LoadFileStandard
+// keywords: loadFile, getLanguageStandard, #7691
+// status:   correct
+// teardown_command: rm -rf MslOfTest
+//
+// loadFile sets the language standard of the Modelica Standard Library, like
+// loadModel, also if the name of the directory has no version.
+//
+
+mkdir("MslOfTest/Modelica 3.2.3");
+mkdir("MslOfTest/Modelica");
+writeFile("MslOfTest/Modelica 3.2.3/package.mo", "package Modelica annotation(version = \"3.2.3\"); end Modelica;");
+writeFile("MslOfTest/Modelica/package.mo", "package Modelica annotation(version = \"3.1\"); end Modelica;");
+
+setCommandLineOptions("--std=latest");
+loadFile("MslOfTest/Modelica 3.2.3/package.mo"); getErrorString();
+getLanguageStandard();
+
+setCommandLineOptions("--std=latest");
+loadFile("MslOfTest/Modelica/package.mo"); getErrorString();
+getLanguageStandard();
+
+// The standard of the user has priority.
+setCommandLineOptions("--std=3.4");
+loadFile("MslOfTest/Modelica 3.2.3/package.mo"); getErrorString();
+getLanguageStandard();
+
+// Result:
+// true
+// true
+// true
+// true
+// true
+// true
+// ""
+// "3.2"
+// true
+// true
+// ""
+// "3.1"
+// true
+// true
+// ""
+// "3.4"
+// endResult

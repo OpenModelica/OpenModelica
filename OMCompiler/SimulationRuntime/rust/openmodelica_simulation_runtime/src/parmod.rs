@@ -46,13 +46,18 @@ pub fn physical_cores() -> usize {
     cores.len()
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub fn physical_cores() -> usize {
+    let name = if cfg!(target_os = "macos") {
+        c"hw.physicalcpu"
+    } else {
+        c"kern.smp.cores"
+    };
     let mut cores: c_int = 0;
     let mut size = core::mem::size_of::<c_int>();
     let known = unsafe {
         libc::sysctlbyname(
-            c"hw.physicalcpu".as_ptr(),
+            name.as_ptr(),
             (&raw mut cores).cast(),
             &raw mut size,
             ptr::null_mut(),
@@ -90,7 +95,7 @@ pub fn physical_cores() -> usize {
     cores
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd", windows)))]
 pub fn physical_cores() -> usize {
     0
 }
@@ -100,7 +105,7 @@ type TaskFn = unsafe extern "C" fn(*mut DATA, *mut threadData_t);
 
 // `omc_init.c`, where `mmc_init` created it: the key external functions look
 // `threadData` up under when they were not passed it.
-#[cfg(any(unix, target_os = "wasi"))]
+#[cfg(unix)]
 unsafe extern "C" {
     static mmc_thread_data_key: libc::pthread_key_t;
 }
@@ -448,9 +453,10 @@ fn pool(main_td: *mut threadData_t) -> &'static Arc<Pool> {
         });
         let main = main_td as usize;
         let flags = openmodelica_solvers::simflags::flags();
+        let run = openmodelica_sim_meta::driver::run_flags();
         for w in 1..openmodelica_sim_meta::parmod::num_threads() as usize {
             let (p, f) = (Arc::clone(&pool), flags.clone());
-            std::thread::spawn(move || worker(p, f, main as *mut threadData_t, EVALUATING_THREAD_FLAGS + w));
+            std::thread::spawn(move || worker(p, f, run, main as *mut threadData_t, EVALUATING_THREAD_FLAGS + w));
         }
         pool
     })
@@ -470,7 +476,7 @@ fn thread_data_for(main: *mut threadData_t, flags_index: usize) -> *mut threadDa
             (*td).fmiComponent = (*main).fmiComponent;
             (*td).uriLookup = (*main).uriLookup;
         }
-        #[cfg(any(unix, target_os = "wasi"))]
+        #[cfg(unix)]
         libc::pthread_setspecific(mmc_thread_data_key, td as *const c_void);
         CURRENT_TD.set(td);
         set_flags_index(td, flags_index);
@@ -481,12 +487,14 @@ fn thread_data_for(main: *mut threadData_t, flags_index: usize) -> *mut threadDa
 fn worker(
     pool: Arc<Pool>,
     flags: openmodelica_solvers::simflags::SimFlags,
+    run: &'static openmodelica_sim_meta::driver::RunFlags,
     main_td: *mut threadData_t,
     flags_index: usize,
 ) {
     // The run's simflags and `-lv` mask live in a thread-local under `std`, so a
     // worker that did not copy them would solve its tasks under the defaults.
     openmodelica_solvers::simflags::set_flags(flags);
+    openmodelica_sim_meta::driver::share_run_flags(run);
     openmodelica_solvers::counters::use_thread_counters();
     let td = thread_data_for(main_td, flags_index);
     let mut seen = 0u64;

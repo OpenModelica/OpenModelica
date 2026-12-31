@@ -56,6 +56,7 @@ import ComponentReference;
 protected import ComponentReferenceBasics;
 import DAEDump;
 import DAEUtil;
+import ElementSource;
 import Error;
 import ErrorTypes;
 import Expression;
@@ -63,6 +64,7 @@ import Flags;
 import HashTable;
 import List;
 import MMath;
+import Matching;
 import StringUtil;
 import Types;
 import Util;
@@ -275,10 +277,15 @@ algorithm
             (eq, (derVars, _)) := BackendEquation.traverseExpsOfEquation(eq, getDerVars1, (derVars, BackendEquation.getForEquationIterIdent(eq)));
             lstEqs := eq :: lstEqs;
           end for;
+          if solverMethod == "" and not listEmpty(derVars) then
+            var := listGet(BackendVariable.getVar(listHead(derVars), syst.orderedVars), 1);
+            Error.addSourceMessageAndFail(Error.CLOCK_NO_SOLVERMETHOD,
+              {ComponentReferenceBasics.printComponentRefStr(listHead(derVars))}, ElementSource.getElementSourceFileInfo(var.source));
+          end if;
           // add all $DER.x as additional variables
           for derVar in derVars loop
             var := listGet(BackendVariable.getVar(derVar, syst.orderedVars), 1);
-            var := BackendDAE.VAR(ComponentReference.crefPrefixDer(derVar), BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), var.varType, NONE(), NONE(), var.arryDim, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+            var := BackendDAE.VAR(ComponentReference.crefPrefixDer(derVar), BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), var.varType, NONE(), NONE(), var.arryDim, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
             syst.orderedVars := BackendVariable.addVar(var, syst.orderedVars);
           end for;
           // add defining equations for $DER.x, depending on solverMethod
@@ -708,12 +715,14 @@ protected
   list<Integer> partLst,orderLst;
   BackendDAE.SubClock subClk1,subClk2;
   array<Integer> partitionParents;
+  array<list<Integer>> signalParents;
   array<Boolean> partitionParentsVisited;
   array<Boolean> partitionInterfacesClockVars;
 algorithm
   //build adjacency matrix for subclock partitions and dependency (parent) graph
   partAdjacency := arrayCreate(numPartitions,{});
   partitionParents := arrayCreate(numPartitions,-1);
+  signalParents := arrayCreate(numPartitions,{});
   partitionInterfacesClockVars := arrayCreate(numPartitions,false);
   for subPartEq in subPartitionInterfaceEqs loop
     //part1,subClk1 is the output of the sub partition interface function calls, this is used for ordering
@@ -728,6 +737,9 @@ algorithm
       partitionParents[part2] := -1;
     end if;
     partitionInterfacesClockVars[part1] := not (clockedVarsMask[var1] and clockedVarsMask[var2]);
+    if clockedVarsMask[var1] and clockedVarsMask[var2] then
+      arrayUpdate(signalParents, part1, part2::signalParents[part1]);
+    end if;
     //avoid mutually dependent parents that would result in stack overflow later on
     if partitionParents[part2] <> part1 then
       partitionParents[part1] := part2;
@@ -756,8 +768,53 @@ algorithm
       end if;
     end if;
   end while;
-  order := listArray(listReverse(orderLst));
+  order := listArray(sortBySignalFlow(listReverse(orderLst), signalParents, varPartMap, vars));
 end getSubPartitionAdjacency;
+
+protected function sortBySignalFlow
+  "A partition can only be evaluated after all partitions with signals it uses.
+  Keeps the order of the partitions otherwise."
+  input list<Integer> order;
+  input array<list<Integer>> parents;
+  input array<Integer> varPartMap;
+  input BackendDAE.Variables vars;
+  output list<Integer> sorted = {};
+protected
+  array<Integer> state = arrayCreate(arrayLength(parents), 0) "0: new, 1: active, 2: sorted";
+algorithm
+  for part in order loop
+    sorted := sortBySignalFlow1(part, parents, varPartMap, vars, state, sorted);
+  end for;
+  sorted := listReverse(sorted);
+end sortBySignalFlow;
+
+protected function sortBySignalFlow1
+  input Integer part;
+  input array<list<Integer>> parents;
+  input array<Integer> varPartMap;
+  input BackendDAE.Variables vars;
+  input array<Integer> state;
+  input output list<Integer> sorted;
+protected
+  list<String> names = {};
+algorithm
+  if state[part] == 0 then
+    arrayUpdate(state, part, 1);
+    for parent in listReverse(parents[part]) loop
+      sorted := sortBySignalFlow1(parent, parents, varPartMap, vars, state, sorted);
+    end for;
+    arrayUpdate(state, part, 2);
+    sorted := part::sorted;
+  elseif state[part] == 1 then
+    for var in arrayLength(varPartMap):-1:1 loop
+      if varPartMap[var] == part then
+        names := ComponentReferenceBasics.printComponentRefStr(BackendVariable.varCref(BackendVariable.getVarAt(vars, var)))::names;
+      end if;
+    end for;
+    Error.addMessage(Error.SUB_PARTITION_CYCLE, {stringDelimitList(names, ", ")});
+    fail();
+  end if;
+end sortBySignalFlow1;
 
 protected function getSubClockForClkConstructor
 "gets the corresponding subclock between 2 clock constructors
@@ -765,8 +822,15 @@ author: vwaurich 2017-06"
   input DAE.ClockKind refClock;
   input DAE.ClockKind clk;
   output BackendDAE.SubClock subClk;
+protected
+  DAE.ClockKind ref_clock, sub_clock;
+  Option<String> solver;
 algorithm
-  subClk := match(refClock,clk)
+  // the solver methods do not change the relation of the clocks
+  (ref_clock, _) := setSolverSubClock(refClock, BackendDAE.DEFAULT_SUBCLOCK);
+  (sub_clock, BackendDAE.SUBCLOCK(solver = solver)) := setSolverSubClock(clk, BackendDAE.DEFAULT_SUBCLOCK);
+
+  subClk := match(ref_clock, sub_clock)
     local
       Integer i1,i2,i3,i4;
       Real r1,r2;
@@ -784,6 +848,7 @@ algorithm
         Error.addInternalError(getInstanceName() + " failed.\n", sourceInfo());
       then fail();
   end match;
+  subClk := setSubClockSolver(subClk, solver);
 end getSubClockForClkConstructor;
 
 protected function setSolverSubClock
@@ -877,7 +942,7 @@ algorithm
 end findSubClocks;
 
 protected function computeAbsoluteSubClock
-"merges 2 subsequent sub clocks.
+"merges 2 subsequent sub clocks. The shift counts ticks of the base clock.
 author: vwaurich 2017-06"
   input BackendDAE.SubClock preClock;//the known subpartition clock
   input BackendDAE.SubClock subSeqClock; //the sub partitin clock which shall be determined
@@ -891,7 +956,7 @@ algorithm
     case(BackendDAE.SUBCLOCK(f1,s1,solver1), BackendDAE.SUBCLOCK(f2,s2,solver2))
       algorithm
         solver1 := mergeSolver(solver1,solver2);
-      then BackendDAE.SUBCLOCK(MMath.divRational(f1, f2), MMath.addRational(MMath.multRational(s1, f2), s2), solver1);
+      then BackendDAE.SUBCLOCK(MMath.divRational(f1, f2), MMath.addRational(s1, MMath.multRational(s2, f1)), solver1);
     case(BackendDAE.SUBCLOCK(_,_,_),BackendDAE.INFERED_SUBCLOCK())
       then subSeqClock;
     else
@@ -1313,7 +1378,7 @@ protected
 algorithm
   name := inVar.varName;
   chars := stringListStringChar(ComponentReference.crefStr(name));
-  if intGt(listLength(chars),9) then
+  if intGt(listLength(chars),8) then
     (chars1,chars2) := List.split(chars,8);
     if stringEq(stringDelimitList(chars1,""), BackendDAE.WHENCLK_PRREFIX) then
       idxOut := intMax(idxIn, stringInt(stringDelimitList(chars2,"")));
@@ -1322,7 +1387,7 @@ algorithm
 end findHighestWhenPrefixIdx;
 
 protected function replaceSampledClocks
-"Clock contructors inside samples are added as an additional equation in order to separate clocks and dynamic equations if they are still marked as BackendDAE.DYNAMIC_EQUATION.
+"Clock contructors inside samples are added as an additional equation in order to separate clocks and dynamic equations if they are not marked as BackendDAE.CLOCKED_EQUATION.
 author: vwaurich 2017-06"
   input BackendDAE.EquationArray eqsIn;
   input BackendDAE.Variables varsIn;
@@ -1345,44 +1410,23 @@ protected function replaceSampledClocks1
 "author: vwaurich 2017-06"
   input BackendDAE.Equation eqIn;
   input tuple<BackendDAE.Variables, Integer, list<BackendDAE.Equation>, list<BackendDAE.Var>> tplIn;
-  output BackendDAE.Equation eqOut;
-  output tuple<BackendDAE.Variables, Integer,  list<BackendDAE.Equation>, list<BackendDAE.Var>> tplOut;
+  output BackendDAE.Equation eqOut = eqIn;
+  output tuple<BackendDAE.Variables, Integer,  list<BackendDAE.Equation>, list<BackendDAE.Var>> tplOut = tplIn;
+protected
+  Integer suffixIdx, suffixIdx0;
+  BackendDAE.EquationKind kind = BackendEquation.equationKind(eqIn);
+  BackendDAE.Variables vars;
+  list<BackendDAE.Equation> newEqs;
+  list<BackendDAE.Var> newVars;
 algorithm
-  (eqOut, tplOut) := match(eqIn,tplIn)
-    local
-      Integer suffixIdx,suffixIdx0;
-      BackendDAE.EquationAttributes attr;
-      BackendDAE.Variables vars;
-      DAE.Exp e1,e2;
-      DAE.ElementSource source;
-      list<BackendDAE.Equation> newEqs;
-      list<BackendDAE.Var> newVars;
-      list<Integer> dimSize;
-      Option<Integer> recordSize;
-    case(BackendDAE.EQUATION(e1, e2, source, BackendDAE.EQUATION_ATTRIBUTES(kind=BackendDAE.DYNAMIC_EQUATION())),(vars, suffixIdx0, newEqs, newVars))
-      algorithm
-        (e1,(newEqs, newVars, suffixIdx)) := Expression.traverseExpTopDown(e1, replaceSampledClocks2, (newEqs, newVars, suffixIdx0));
-        (e2,(newEqs, newVars, suffixIdx)) := Expression.traverseExpTopDown(e2, replaceSampledClocks2, (newEqs, newVars, suffixIdx));
-        if intEq(suffixIdx-suffixIdx0, 1) then
-          attr := BackendEquation.defaultClockedEqAttr(suffixIdx0);
-        else
-          attr := BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC;
-        end if;
-      then (BackendDAE.EQUATION(e1,e2,source,attr),(vars, suffixIdx, newEqs, newVars));
-    case(BackendDAE.ARRAY_EQUATION(dimSize, e1, e2, source, BackendDAE.EQUATION_ATTRIBUTES(kind=BackendDAE.DYNAMIC_EQUATION()), recordSize),(vars, suffixIdx0, newEqs, newVars))
-      algorithm
-        (e1,(newEqs, newVars, suffixIdx)) := Expression.traverseExpTopDown(e1, replaceSampledClocks2, (newEqs, newVars, suffixIdx0));
-        (e2,(newEqs, newVars, suffixIdx)) := Expression.traverseExpTopDown(e2, replaceSampledClocks2, (newEqs, newVars, suffixIdx));
-        if intEq(suffixIdx - suffixIdx0, 1) then
-          attr := BackendEquation.defaultClockedEqAttr(suffixIdx0);
-        else
-          attr := BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC;
-        end if;
-      then (BackendDAE.ARRAY_EQUATION(dimSize, e1, e2, source, attr, recordSize), (vars, suffixIdx, newEqs, newVars));
-    else
-      algorithm
-      then (eqIn,tplIn);
-  end match;
+  if BackendEquation.isDynamicEqKind(kind) or BackendEquation.isBindingEqKind(kind) then
+    (vars, suffixIdx0, newEqs, newVars) := tplIn;
+    (eqOut, (newEqs, newVars, suffixIdx)) := BackendEquation.traverseExpsOfEquation(eqIn, function Expression.traverseExpTopDown(func = replaceSampledClocks2), (newEqs, newVars, suffixIdx0));
+    if suffixIdx - suffixIdx0 == 1 then
+      eqOut := BackendEquation.setEquationAttributes(eqOut, BackendEquation.defaultClockedEqAttr(suffixIdx0));
+    end if;
+    tplOut := (vars, suffixIdx, newEqs, newVars);
+  end if;
 end replaceSampledClocks1;
 
 protected function replaceSampledClocks2
@@ -1402,7 +1446,7 @@ algorithm
       BackendDAE.Var addVar;
       list<BackendDAE.Equation> newEqs;
       list<BackendDAE.Var> newVars;
-  case(DAE.CALL(path=Absyn.IDENT("sample"), expLst={varExp as DAE.CREF(_), clk as DAE.CLKCONST(_)}),(newEqs,newVars,suffixIdx))
+  case(DAE.CALL(path=Absyn.IDENT("sample"), expLst={varExp, clk as DAE.CLKCONST(_)}),(newEqs,newVars,suffixIdx))
     algorithm
       cr := DAE.CREF_IDENT(BackendDAE.WHENCLK_PRREFIX + intString(suffixIdx), DAE.T_CLOCK_DEFAULT, {});
       addVar := BackendVariable.makeVar(cr);
@@ -1577,7 +1621,7 @@ algorithm
   //build mapping between partitions and removed equations
   partRemEqMap := arrayCreate(numParts, {});
   if considerRemovedEqs then
-    for reqIdx in 1:arrayLength(partRemEqMap) loop
+    for reqIdx in 1:arrayLength(remEqPartMap) loop
       part := arrayGet(remEqPartMap,reqIdx);
       if part > 0 then
         arrayUpdate(partRemEqMap, part, listAppend(partRemEqMap[part], {reqIdx}));//array append list at idx
@@ -1623,7 +1667,7 @@ algorithm
       clk := arrayGet(subclocks,partIdx);
     end for;
     if not listEmpty(eqLst) or not listEmpty(remEqLst) then
-      (sys, _) := createEqSystem(listReverse(eqLst), listReverse(varLst), remEqLst, (true, true));
+      (sys, _) := createEqSystem(listReverse(eqLst), listReverse(varLst), listReverse(remEqLst), (true, true));
       //sys := BackendDAEUtil.sortEqnsDAEWork(sys,shared);
       sys.partitionKind := BackendDAE.CLOCKED_PARTITION(partitionOffset+part);
       subClksOut := clk::subClksOut;
@@ -1847,7 +1891,7 @@ protected function substGetPartition
 protected
   DAE.CallAttributes attrs;
 algorithm
-  attrs := DAE.CALL_ATTR(Expression.typeof(inExp), false, true, true, false, DAE.NO_INLINE(), DAE.NO_TAIL(), DAE.NoReturn.RETURNS);
+  attrs := DAE.CALL_ATTR(Expression.typeof(inExp), false, true, true, false, DAE.NO_INLINE());
   outExp := DAE.CALL(Absyn.IDENT("$getPart"), {inExp}, attrs);
 end substGetPartition;
 
@@ -2056,12 +2100,22 @@ protected function substitutePartitionOpExps
   input BackendDAE.Shared inShared;
   output BackendDAE.EqSystem outSyst = inSyst;
 protected
-  list<BackendDAE.Equation> newEqs = {};
+  list<BackendDAE.Equation> eqs, newEqs = {};
   list<BackendDAE.Var> newVars = {};
   Integer cnt = 1;
 algorithm
   for eq in BackendEquation.equationList(inSyst.orderedEqs) loop
     (eq, (newEqs, newVars, cnt, _)) := BackendEquation.traverseExpsOfEquation(eq, substitutePartitionOpExp, (newEqs, newVars, cnt, inShared));
+    newEqs := eq::newEqs;
+  end for;
+
+  // findBaseClockInterfaces only knows scalar equations of the form y = subSample(u, 2)
+  eqs := listReverse(newEqs);
+  newEqs := {};
+  for eq in eqs loop
+    if not isConversionEquation(eq) then
+      (eq, (newEqs, newVars, cnt)) := BackendEquation.traverseExpsOfEquation(eq, substituteConversions, (newEqs, newVars, cnt));
+    end if;
     newEqs := eq::newEqs;
   end for;
   outSyst.orderedEqs := BackendEquation.listEquation(listReverse(newEqs));
@@ -2105,6 +2159,83 @@ algorithm
     else (inExp, inTpl);
   end match;
 end substitutePartitionOpExp1;
+
+protected function isConversion
+  "true for the sub-clock conversion operators"
+  input DAE.Exp exp;
+  output Boolean b;
+algorithm
+  b := match exp
+    case DAE.CALL(path=Absyn.IDENT("subSample"), expLst=DAE.CREF()::_) then true;
+    case DAE.CALL(path=Absyn.IDENT("superSample"), expLst=DAE.CREF()::_) then true;
+    case DAE.CALL(path=Absyn.IDENT("shiftSample"), expLst=DAE.CREF()::_) then true;
+    case DAE.CALL(path=Absyn.IDENT("backSample"), expLst=DAE.CREF()::_) then true;
+    else false;
+  end match;
+end isConversion;
+
+protected function isConversionEquation
+  input BackendDAE.Equation eq;
+  output Boolean b;
+algorithm
+  b := match eq
+    case BackendDAE.EQUATION(exp=DAE.CREF()) then isConversion(eq.scalar);
+    else false;
+  end match;
+end isConversionEquation;
+
+protected function substituteConversions
+  input DAE.Exp inExp;
+  input tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> inTpl;
+  output DAE.Exp outExp;
+  output tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> outTpl;
+algorithm
+  (outExp, outTpl) := Expression.traverseExpBottomUp(inExp, substituteConversion, inTpl);
+end substituteConversions;
+
+protected function substituteConversion
+  "Replaces subSample(u, 2) by a new variable, for an array or a record by one for each element."
+  input DAE.Exp inExp;
+  input tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> inTpl;
+  output DAE.Exp outExp;
+  output tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> outTpl;
+protected
+  DAE.Exp arg;
+algorithm
+  if isConversion(inExp) then
+    DAE.CALL(expLst=arg::_) := inExp;
+    (arg, _) := Expression.extendArrExp(arg, false);
+    (outExp, outTpl) := Expression.traverseExpBottomUp(arg, function substituteConversionElement(conversion = inExp), inTpl);
+  else
+    outExp := inExp;
+    outTpl := inTpl;
+  end if;
+end substituteConversion;
+
+protected function substituteConversionElement
+  input DAE.Exp inExp;
+  input DAE.Exp conversion;
+  input tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> inTpl;
+  output DAE.Exp outExp;
+  output tuple<list<BackendDAE.Equation>,list<BackendDAE.Var>, Integer> outTpl;
+algorithm
+  (outExp, outTpl) := match (inExp, conversion)
+    local
+      Absyn.Path path;
+      list<DAE.Exp> args;
+      DAE.CallAttributes attr;
+      list<BackendDAE.Equation> eqs;
+      list<BackendDAE.Var> vars;
+      Integer cnt;
+    case (DAE.CREF(), DAE.CALL(path=path, expLst=_::args, attr=attr))
+      algorithm
+        attr.ty := inExp.ty;
+        (eqs, vars, cnt) := inTpl;
+        (args, eqs, vars, cnt) := substExp({DAE.CALL(path, inExp::args, attr)}, eqs, vars, cnt);
+      then (listHead(args), (eqs, vars, cnt));
+    else (inExp, inTpl);
+  end match;
+end substituteConversionElement;
 
 protected function substClock
   input DAE.ClockKind inClk;
@@ -2238,8 +2369,7 @@ algorithm
                   arryDim = {}, source = DAE.emptyElementSource,
                   values = DAEUtil.setProtectedAttr(DAEUtil.getEmptyVarAttr(inType), true), tearingSelectOption = SOME(BackendDAE.DEFAULT()),
                   hideResult = NONE(),
-                  comment = NONE(), connectorType = DAE.NON_CONNECTOR(),
-                  innerOuter = DAE.NOT_INNER_OUTER(), unreplaceable = false, initNonlinear = false, encrypted = false);
+                  comment = NONE(), connectorType = DAE.NON_CONNECTOR(), unreplaceable = false, initNonlinear = false, encrypted = false);
 end createVar;
 
 protected function createEqVarPair
@@ -2426,25 +2556,25 @@ algorithm
       list<BackendDAE.Equation> falseEqs, listEqs;
       BackendDAE.Equation eq;
       SourceInfo info;
+      list<BackendDAE.WhenOperator> ops;
     case BackendDAE.EQUATION(scalar = e) then isClockExp(e);
     case BackendDAE.ARRAY_EQUATION(right = e) then isClockExp(e);
     case BackendDAE.FOR_EQUATION(body = eq) then isClockEquation(eq);
     case BackendDAE.SOLVED_EQUATION(exp = e) then isClockExp(e);
     case BackendDAE.RESIDUAL_EQUATION(exp = e) then isClockExp(e);
     case BackendDAE.ALGORITHM() then false;
-    case BackendDAE.WHEN_EQUATION(whenEquation=BackendDAE.WHEN_STMTS(whenStmtLst={BackendDAE.ASSIGN(right=e)}))
+    case BackendDAE.WHEN_EQUATION(whenEquation=BackendDAE.WHEN_STMTS(whenStmtLst=ops))
       algorithm
-        if isClockExp(e) then
-          DAE.SOURCE(info = info) := BackendEquation.equationSource(inEq);
-          Error.addSourceMessageAndFail(Error.INVALID_CLOCK_EQUATION, {}, info);
-        end if;
-      then false;
-    case BackendDAE.WHEN_EQUATION(whenEquation=BackendDAE.WHEN_STMTS(whenStmtLst={BackendDAE.REINIT(value=e)}))
-      algorithm
-        if isClockExp(e) then
-          DAE.SOURCE(info = info) := BackendEquation.equationSource(inEq);
-          Error.addSourceMessageAndFail(Error.INVALID_CLOCK_EQUATION, {}, info);
-        end if;
+        for op in ops loop
+          if (match op
+                case BackendDAE.ASSIGN() then isClockExp(op.right);
+                case BackendDAE.REINIT() then isClockExp(op.value);
+                else false;
+              end match) then
+            DAE.SOURCE(info = info) := BackendEquation.equationSource(inEq);
+            Error.addSourceMessageAndFail(Error.INVALID_CLOCK_EQUATION, {}, info);
+          end if;
+        end for;
       then false;
     case BackendDAE.COMPLEX_EQUATION(right = e) then isClockExp(e);
     case BackendDAE.IF_EQUATION(eqnstrue = trueEqs, eqnsfalse = falseEqs)
@@ -2585,6 +2715,8 @@ algorithm
     case DAE.CREF(cr, _)
       algorithm
       then (setClockedPartition(SOME(expClocked), inPartition, NONE(), info), (cr, refClocked)::inRefs);
+    case _ guard Expression.isConst(inExp)
+      then (setClockedPartition(SOME(expClocked), inPartition, NONE(), info), inRefs);
     else
       algorithm
         Error.addInternalError(getInstanceName() + " failed.\n", sourceInfo());
@@ -2853,8 +2985,7 @@ protected
   BackendDAE.EquationArray arr, remArr;
   BackendDAE.Variables vars;
   Integer i1, i2;
-  String s1, s2, s3, s4;
-  list<String> crs;
+  String s3, s4;
   Boolean success, throwNoError;
 algorithm
   (success, throwNoError) := iTpl;
@@ -2866,12 +2997,8 @@ algorithm
 
   // Can this even be triggered? We check that all variables are defined somewhere, so everything should be balanced already?
   if i1 <> i2 and not throwNoError then
-    s1 := intString(i1);
-    s2 := intString(i2);
-    crs := List.mapMap(vl, BackendVariable.varCref, ComponentReferenceBasics.printComponentRefStr);
-    s3 := stringDelimitList(crs, "\n");
-    s4 := BackendDump.dumpEqnsStr(el);
-    Error.addSourceMessage(Error.IMBALANCED_EQUATIONS, {s1, s2, s3, s4}, Absyn.dummyInfo);
+    (s3, s4) := imbalancedPart(vars, arr, i2, i1);
+    Error.addSourceMessage(Error.IMBALANCED_EQUATIONS, {intString(i1), intString(i2), s3, s4}, Absyn.dummyInfo);
     fail();
   end if;
 
@@ -2879,6 +3006,35 @@ algorithm
   success := success and i1==i2;
   oTpl := (success, throwNoError);
 end createEqSystem;
+
+protected function imbalancedPart
+  "Lists the variables that are not determined and their equations, or the
+   equations that are too many and their variables."
+  input BackendDAE.Variables vars;
+  input BackendDAE.EquationArray eqs;
+  input Integer nVars;
+  input Integer nEqns;
+  output String varStr;
+  output String eqnStr;
+protected
+  BackendDAE.EqSystem syst;
+  BackendDAE.AdjacencyMatrix m, mT;
+  array<Integer> mapIncRowEqn;
+  array<Boolean> varMarks, eqnMarks;
+  list<Integer> eqns;
+algorithm
+  syst := BackendDAEUtil.createEqSystem(vars, eqs);
+  (_, m, mT, _, mapIncRowEqn) := BackendDAEUtil.getAdjacencyMatrixScalar(syst, BackendDAE.ABSOLUTE(), NONE(), false);
+  if nEqns > nVars then
+    (_, _, _, eqnMarks, varMarks) := Matching.RegularMatching(m, nVars, nEqns);
+  else
+    (_, _, _, varMarks, eqnMarks) := Matching.RegularMatching(mT, nEqns, nVars);
+  end if;
+  varStr := stringDelimitList(list(ComponentReferenceBasics.printComponentRefStr(BackendVariable.varCref(BackendVariable.getVarAt(vars, i)))
+    for i guard varMarks[i] in 1:nVars), "\n");
+  eqns := listReverse(List.uniqueIntN(list(mapIncRowEqn[i] for i guard eqnMarks[i] in 1:nEqns), BackendEquation.getNumberOfEquations(eqs)));
+  eqnStr := BackendDump.dumpEqnsStr(BackendEquation.getList(eqns, eqs));
+end imbalancedPart;
 
 protected function partitionEquations
   input BackendDAE.EquationArray arr;

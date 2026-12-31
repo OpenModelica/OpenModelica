@@ -292,6 +292,8 @@ pub(crate) fn record_declaration_full_header(w: &mut W, rec_decl: &RecordDeclara
             &cpy_func_name, ", sizeof(", &rec_name, "))\n"
             "#define ", &rec_name, "_array_alloc_copy(src,dst)  generic_array_alloc_copy(src, &dst, ",
             &cpy_func_name, ", sizeof(", &rec_name, "))\n"
+            "#define copy_", &rec_name, "_array(src,dst)  generic_array_alloc_copy(src, dst, ",
+            &cpy_func_name, ", sizeof(", &rec_name, "))\n"
             "#define ", &rec_name, "_array_get(src,ndims,...)   (*(", &rec_name,
             "*)(generic_array_get(&src, sizeof(", &rec_name, "), __VA_ARGS__)))\n"
             "#define ", &rec_name, "_array_get1(src,ndims,dim1) (((", &rec_name,
@@ -718,7 +720,9 @@ pub(crate) fn record_constructor_def(
         }
     })?;
     let var_inits = text(|w| {
-        for var in variables.iter() {
+        let members: Vec<_> = variables.iter().collect();
+        for k in U::record_init_order(variables)? {
+            let var = members[k];
             record_member_alloc_init(
                 w,
                 var,
@@ -729,6 +733,7 @@ pub(crate) fn record_constructor_def(
         Ok(())
     })?;
     wr!(w;
+        &l.aux, SNL,
         "void ", ctor_name, "_construct_p(threadData_t *threadData, void* v_ths ", &ctor_additional_inputs, ") {\n",
         in 2 {
             rec_name, "* ths = (", rec_name, "*)(v_ths);\n",

@@ -57,6 +57,7 @@ import BaseHashTable;
 import ComponentReference;
 import ComponentReferenceBasics;
 import DAEUtil;
+import Differentiate;
 import ExpandableArray;
 import Expression;
 protected import ExpressionBasics;
@@ -119,7 +120,8 @@ protected
   ExpandableArray<CSE_Equation> exarray "id -> (cse, call, dependencies)";
 
   Integer cseIndex = System.tmpTickIndex(Global.backendDAE_cseIndex);
-  Integer index;
+  Integer index, prevIndex;
+  list<DAE.ElementSource> sources "the sources of the equations with the calls, last call first";
 
   BackendDAE.Shared shared;
   AvlTreePathFunction.Tree functionTree;
@@ -175,7 +177,14 @@ algorithm
     (orderedEqs, _) := BackendEquation.traverseEquationArray_WithUpdate(orderedEqs, expandCallLets, functionTree);
 
     // Phase 1: Analysis
-    (HT, exarray, cseIndex, index, _) := BackendEquation.traverseEquationArray(orderedEqs, wrapFunctionCalls_analysis, (HT, exarray, cseIndex, index, functionTree));
+    sources := {};
+    for eq in BackendEquation.equationList(orderedEqs) loop
+      prevIndex := index;
+      (_, (HT, exarray, cseIndex, index, _)) := wrapFunctionCalls_analysis(eq, (HT, exarray, cseIndex, index, functionTree));
+      for i in prevIndex+1:index loop
+        sources := BackendEquation.equationSource(eq) :: sources;
+      end for;
+    end for;
 
     if Flags.isSet(Flags.DUMP_CSE_VERBOSE) then
       print("Hastable after analysis\n" + UNDERLINE + "\n");
@@ -207,7 +216,7 @@ algorithm
       end if;
 
       // Phase 4: Create CSE equations
-      (orderedEqs_new, orderedVars, globalKnownVars) := createCseEquations(exarray, orderedEqs_new, orderedVars, globalKnownVars, globalKnownVarHT, allowGlobalKnown);
+      (orderedEqs_new, orderedVars, globalKnownVars) := createCseEquations(exarray, sources, orderedEqs_new, orderedVars, globalKnownVars, globalKnownVarHT, allowGlobalKnown);
 
       syst.orderedEqs := orderedEqs_new;
       syst.orderedVars := orderedVars;
@@ -251,14 +260,16 @@ algorithm
 end wrapFunctionCalls;
 
 protected function VarToGlobalKnownVarHT
-" Adds all globalKnownVars with bindExp to globalKnownVarHT except inputs and nonfixed parameters"
+" Adds all globalKnownVars with bindExp to globalKnownVarHT except inputs and those that the initial system computes"
   input BackendDAE.Var inVar;
   input HashSet.HashSet inGlobalKnownVarHT;
   output BackendDAE.Var outVar = inVar;
   output HashSet.HashSet outGlobalKnownVarHT = inGlobalKnownVarHT;
 algorithm
   // To-Do: Move inputs to localKnownVars
-  if not BackendVariable.isInput(inVar) and not (BackendVariable.isParam(inVar) and not BackendVariable.varFixed(inVar)) and isSome(inVar.bindExp) then
+  if not BackendVariable.isInput(inVar) and
+     not ((BackendVariable.isParam(inVar) or BackendVariable.isVarAlg(inVar)) and not BackendVariable.varFixed(inVar)) and
+     isSome(inVar.bindExp) then
     outGlobalKnownVarHT := BaseHashSet.add(BackendVariable.varCref(inVar), inGlobalKnownVarHT);
   end if;
 end VarToGlobalKnownVarHT;
@@ -461,6 +472,7 @@ protected function createCseEquations
        -> store var in globalKnownVars (bindExp=call) and delete var from orderedVars
   author: ptaeuber"
   input ExpandableArray<CSE_Equation> exarray "id -> (cse, call, dependencies)";
+  input list<DAE.ElementSource> sources "last id first";
   input output BackendDAE.EquationArray orderedEqs "equations of the system";
   input output BackendDAE.Variables orderedVars;
   input output BackendDAE.Variables globalKnownVars;
@@ -473,6 +485,8 @@ protected
   BackendDAE.Var var;
   list<BackendDAE.Var> varList, delVars;
   Boolean isGlobalKnown, eqRedundant, add;
+  DAE.ElementSource source;
+  list<DAE.ElementSource> rest = sources;
 algorithm
   if Flags.isSet(Flags.DUMP_CSE_VERBOSE) then
     print("globalKnownVars:\n" + UNDERLINE + "\n");
@@ -481,12 +495,13 @@ algorithm
   end if;
   for i in ExpandableArray.getNumberOfElements(exarray):-1:1 loop
     add := true;
+    source :: rest := rest;
     CSE_EQUATION(cse=cse, call=call) := ExpandableArray.get(i, exarray);
     if Flags.isSet(Flags.DUMP_CSE_VERBOSE) then
       print("\n--> cse-equation: " + ExpressionBasics.printExpStr(cse) + " = " + ExpressionBasics.printExpStr(call) + "\n");
     end if;
 
-    eq := BackendEquation.generateEquation(cse, call);
+    eq := BackendEquation.generateEquation(cse, call, source);
     (globalKnownVarHT, globalKnownVars, orderedVars, eqRedundant, isGlobalKnown) := isEquationRedundant_flatten(eq, globalKnownVarHT, globalKnownVars, orderedVars, allowGlobalKnown);
 
     if debug then print("\ndebug 1 - eq redundant?\n"); end if;
@@ -534,7 +549,8 @@ algorithm
             var := BackendVariable.setVarFinal(var, true)   "make final so var is not changeable after compilation";
 
             // If it is a tuple, a record or an array (or record within tuple)
-            if intGt(listLength(varList), 1) or Expression.isTuple(cse) or Expression.isArrayType(Expression.typeof(cse)) then
+            if intGt(listLength(varList), 1) or Expression.isTuple(cse) or Expression.isArrayType(Expression.typeof(cse)) or
+               Expression.isRecordType(Expression.typeof(cse)) then
               if debug then print("\ndebug 11 - It is a tuple! Add it to tplExp\n"); end if;
               var.tplExp := SOME(cse);
             end if;
@@ -1088,7 +1104,8 @@ algorithm
     algorithm
       isRedundant := ExpressionBasics.expEqual(exp1, exp2);
       if not isRedundant then
-        isGlobalKnown := allowGlobalKnown and allArgsInGlobalKnownVars({exp2}, globalKnownVarHT);
+        // The code of a known variable cannot assign to an array of scalars, simplifyComplexFunction handles the equation
+        isGlobalKnown := allowGlobalKnown and not List.any(lhs, Expression.isArray) and allArgsInGlobalKnownVars({exp2}, globalKnownVarHT);
         if isGlobalKnown then
           for expMem in lhs loop
             // create variable with bind exp
@@ -1143,7 +1160,7 @@ algorithm
     //print(ExpressionBasics.printExpStr(l) + " ?= " + ExpressionBasics.printExpStr(r) + "\n");
     if not ExpressionBasics.expEqual(l, r) then
       // Left variable in globalKnownVarHT?
-      if BaseHashSet.has(Expression.expCref(r), globalKnownVarHT) then
+      if not Expression.isArray(l) and not Expression.isArray(r) and BaseHashSet.has(Expression.expCref(r), globalKnownVarHT) then
         // create variable with bind exp
         {var} := createVarsForExp(l, {});
         var := BackendVariable.setBindExp(var, SOME(r));
@@ -1325,6 +1342,8 @@ algorithm
   outB := match inCall
     local
       Absyn.Path path;
+    // the calls can use the iterators
+    case DAE.REDUCTION() then true;
     case DAE.ASUB() then true;
     case DAE.CALL(path=Absyn.IDENT("$_round")) then true;
     case DAE.CALL(path=Absyn.IDENT("$getPart")) then true;
@@ -2195,8 +2214,10 @@ algorithm
       varExp1 := BackendVariable.varExp(var1);
       varExp2 := BackendVariable.varExp(var2);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs1) := eq1;
+      true := hasOneSolution(lhs, rhs1, varExp1, vars);
       (rhs1, _) := ExpressionSolve.solve(lhs, rhs1, varExp1);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs2) := eq2;
+      true := hasOneSolution(lhs, rhs2, varExp2, vars);
       (rhs2, _) := ExpressionSolve.solve(lhs, rhs2, varExp2);
       true := ExpressionBasics.expEqual(rhs1, rhs2);
          //print("rhs1 " +ExpressionBasics.printExpStr(rhs1)+"\n");
@@ -2230,6 +2251,7 @@ algorithm
     list<Integer> varIdcs1, varIdcs2, sharedVarIdcs, eqIdcs;
     list<Integer> loop1;
     list<list<Integer>> loops;
+    Boolean b;
     BackendDAE.Equation eq1, eq2;
     BackendDAE.Var var1, var2;
     DAE.Exp varExp1, varExp2, lhs, rhs1, rhs2;
@@ -2259,10 +2281,12 @@ algorithm
           varExp1 := BackendVariable.varExp(var1);
           varExp2 := BackendVariable.varExp(var2);
           BackendDAE.EQUATION(exp=lhs, scalar=rhs1) := eq1;
+          b := hasOneSolution(lhs, rhs1, varExp1, vars);
           (rhs1, _) := ExpressionSolve.solve(lhs, rhs1, varExp1);
           BackendDAE.EQUATION(exp=lhs, scalar=rhs2) := eq2;
+          b := b and hasOneSolution(lhs, rhs2, varExp2, vars);
           (rhs2, _) := ExpressionSolve.solve(lhs, rhs2, varExp2);
-          if ExpressionBasics.expEqual(rhs1, rhs2) then
+          if b and ExpressionBasics.expEqual(rhs1, rhs2) then
                //print("rhs1 " +ExpressionBasics.printExpStr(rhs1)+"\n");
                //print("rhs2 " +ExpressionBasics.printExpStr(rhs2)+"\n");
                //print("is equal\n");
@@ -2307,6 +2331,7 @@ algorithm
       DAE.Exp varExp_remain, varExp_alias, lhs1,rhs1,lhs2,rhs2,varExp,exp;
       DAE.ComponentRef cref;
       list<BackendDAE.Equation> eqLst;
+      Boolean oneSolution;
   case({}, syst as BackendDAE.EQSYSTEM())
     algorithm
     then (BackendDAEUtil.clearEqSyst(syst));
@@ -2364,17 +2389,18 @@ case (SHORTCUT_CSE(eqIdcs={eqIdx1, eqIdx2}, sharedVar=sharedVar)::rest, syst as 
       true := hasAlgebraicOperationsOnly(lhs2);
       true := hasAlgebraicOperationsOnly(rhs2);
 
+      oneSolution := hasOneSolution(lhs1, rhs1, varExp, vars) and hasOneSolution(lhs2, rhs2, varExp, vars);
       (rhs1, _) := ExpressionSolve.solve(lhs1, rhs1, varExp);
       (lhs1, _) := ExpressionSolve.solve(lhs2, rhs2, varExp);
 
-      (_,lhs1,rhs1) := cancelExpressions(lhs1,rhs1);
+      (lhs1,rhs1) := cancelExpressions(lhs1,rhs1,vars);
       lhs1 := ExpressionSimplify.simplify(lhs1);
       rhs1 := ExpressionSimplify.simplify(rhs1);
       n := listLength(Expression.getAllCrefs(Expression.expSub(lhs1,rhs1)));
         //print("n1 "+intString(n1)+"\n");
         //print("n2 "+intString(n2)+"\n");
 
-      if n <= 2 then
+      if oneSolution and n <= 2 then
           //print("FROM "+BackendDump.equationString(eq1)+"\n");
           //print("AND  "+BackendDump.equationString(eq2)+"\n");
         eqNew := BackendDAE.EQUATION(lhs1,rhs1,DAE.emptyElementSource,BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC);
@@ -2389,6 +2415,38 @@ case (SHORTCUT_CSE(eqIdcs={eqIdx1, eqIdx2}, sharedVar=sharedVar)::rest, syst as 
   end match;
 end commonSubExpressionUpdate;
 
+
+protected function hasOneSolution
+  "Whether the equation is linear in the variable, and the coefficient does not
+   depend on other unknowns. x*(y - 1) = 0 has other solutions than y = 1."
+  input DAE.Exp lhs;
+  input DAE.Exp rhs;
+  input DAE.Exp varExp;
+  input BackendDAE.Variables vars;
+  output Boolean b;
+protected
+  DAE.Exp residual, coefficient;
+  Real exponent;
+algorithm
+  residual := if Expression.isZero(lhs) then rhs elseif Expression.isZero(rhs) then lhs else Expression.expSub(lhs, rhs);
+  // c*f^n = 0 has the solution of f = 0
+  residual := match list(f for f guard hasUnknowns(f, vars) in Expression.factors(residual))
+    case {DAE.BINARY(exp1 = coefficient, operator = DAE.POW(), exp2 = DAE.RCONST(exponent))} guard exponent > 0.0 then coefficient;
+    else residual;
+  end match;
+  try
+    coefficient := Differentiate.differentiateExpSolve(residual, Expression.expCref(varExp), NONE());
+    b := not hasUnknowns(ExpressionSimplify.simplify(coefficient), vars);
+  else
+    b := false;
+  end try;
+end hasOneSolution;
+
+protected function hasUnknowns
+  input DAE.Exp exp;
+  input BackendDAE.Variables vars;
+  output Boolean b = List.any(Expression.getAllCrefs(exp), function BackendVariable.existsVar(inVariables = vars, skipDiscrete = false));
+end hasUnknowns;
 
 protected function hasAlgebraicOperationsOnly"checks if the expression contains algebraic operations only. (no realtions, ifs, etc.)
 author:Waurich TUD 05-2016"
@@ -2418,31 +2476,23 @@ algorithm
 end hasAlgebraicOperationsOnly;
 
 
-protected function cancelExpressions"checks if factors on each side of an equation can be cancelled
-author: Waurich TUD 2016-05"
-  input DAE.Exp e1In;//lhs
-  input DAE.Exp e2In;//rhs
-  output Boolean canceled = false;
-  output DAE.Exp e1Out = e1In;
-  output DAE.Exp e2Out = e2In;
+protected function cancelExpressions
+  "Cancels a factor that both sides of an equation have. A factor that is an unknown
+   stays, because it can be zero: -x = x has the solution x = 0."
+  input output DAE.Exp lhs;
+  input output DAE.Exp rhs;
+  input BackendDAE.Variables vars;
 protected
-  list<DAE.Exp> topLevelFactors1, topLevelFactors2;
+  list<DAE.Exp> factors;
+  DAE.Exp factor;
 algorithm
-  topLevelFactors1 := getTopLevelFactors(e1In,{});
-    //print("topLevelFactors1 "+ExpressionDump.printExpListStr(topLevelFactors1)+"\n");
-  topLevelFactors2 := getTopLevelFactors(e2In,{});
-    //print("topLevelFactors2 "+ExpressionDump.printExpListStr(topLevelFactors2)+"\n");
-  if not listEmpty(topLevelFactors1) and not listEmpty(topLevelFactors1) then
-    topLevelFactors1 := List.intersectionOnTrue(topLevelFactors1,topLevelFactors2,ExpressionBasics.expEqual);
-    if listLength(topLevelFactors1) == 1 then
-      e1Out := Expression.expDiv(e1In,listHead(topLevelFactors1));
-      e1Out := ExpressionSimplify.simplify(e1Out);
-      e2Out := Expression.expDiv(e2In,listHead(topLevelFactors2));
-      e2Out := ExpressionSimplify.simplify(e2Out);
-          //print("e1Out "+ExpressionDump.printExpListStr({e1Out})+"\n");
-          //print("e2Out "+ExpressionDump.printExpListStr({e2Out})+"\n");
-      canceled := true;
-    end if;
+  factors := List.intersectionOnTrue(getTopLevelFactors(lhs, {}), getTopLevelFactors(rhs, {}), ExpressionBasics.expEqual);
+  factors := list(f for f guard not BackendVariable.existsVar(Expression.expCref(f), vars, false) in factors);
+
+  if List.hasOneElement(factors) then
+    factor := listHead(factors);
+    lhs := ExpressionSimplify.simplify(Expression.expDiv(lhs, factor));
+    rhs := ExpressionSimplify.simplify(Expression.expDiv(rhs, factor));
   end if;
 end cancelExpressions;
 

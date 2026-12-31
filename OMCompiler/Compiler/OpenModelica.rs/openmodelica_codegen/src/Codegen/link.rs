@@ -3,8 +3,10 @@
 //! library `<model>.so`, `.dylib` or `.dll`, and copies the launcher
 //! `omc_launcher` to `<model>`, which runs its `omcDllMain`. A shared library
 //! needs no start files. On Linux and macOS it needs no C library at link time;
-//! on Windows lld makes the import libraries of the C runtime from the DLLs that
-//! omc has loaded. A model with C sources is left to the makefile.
+//! on FreeBSD it links the C library of the system, or the loader would bind the
+//! oldest version of each function; on Windows lld makes the import libraries of
+//! the C runtime from the DLLs that omc has loaded. A model with C sources is left
+//! to the makefile.
 //!
 //! The translation writes the arguments of lld to `<model>.lld.rsp`; omc and
 //! OMEdit run `<lld> -flavor <flavor> @<model>.lld.rsp` with the lld of
@@ -15,12 +17,17 @@ use std::path::{Path, PathBuf};
 use super::fmu_link::def_file;
 
 /// The lld that cmake/OMCLLVM.cmake installs: next to the DLLs in `bin` on
-/// Windows, else next to `omc_launcher`, out of the way of a system lld.
+/// Windows, else next to `omc_launcher`, out of the way of a system lld. Without
+/// it on FreeBSD, the one of the base system.
 pub(super) fn installed_lld(home: &str) -> String {
     if cfg!(windows) {
         format!("{home}/bin/lld.exe")
     } else {
-        format!("{home}/lib/{}/omc/lld", openmodelica_util::Autoconf::triple)
+        let lld = format!("{home}/lib/{}/omc/lld", openmodelica_util::Autoconf::triple);
+        if cfg!(target_os = "freebsd") && !Path::new(&lld).exists() {
+            return "/usr/bin/ld.lld".to_string();
+        }
+        lld
     }
 }
 
@@ -112,6 +119,7 @@ pub(super) fn link_model(prefix: &str, work_dir: &str, log: &str) -> Linked {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Os {
     Linux,
+    FreeBsd,
     MacOs,
     Windows,
 }
@@ -119,7 +127,7 @@ enum Os {
 impl Os {
     fn flavor(self) -> &'static str {
         match self {
-            Os::Linux => "gnu",
+            Os::Linux | Os::FreeBsd => "gnu",
             Os::MacOs => "darwin",
             Os::Windows => "link",
         }
@@ -139,6 +147,7 @@ impl Install {
     fn find() -> Option<Install> {
         let os = match () {
             _ if cfg!(target_os = "linux") => Os::Linux,
+            _ if cfg!(target_os = "freebsd") => Os::FreeBsd,
             _ if cfg!(target_os = "macos") => Os::MacOs,
             _ if cfg!(windows) => Os::Windows,
             _ => return None,
@@ -165,8 +174,8 @@ struct Host {
     install: Install,
     /// `std::env::consts::ARCH`
     arch: &'static str,
-    /// Linux: the directories of the system libraries. Windows: the import libraries
-    /// of the C runtime.
+    /// Linux and FreeBSD: the directories of the system libraries. Windows: the import
+    /// libraries of the C runtime.
     system: Vec<String>,
 }
 
@@ -175,7 +184,7 @@ impl Host {
         let install = Install::find()?;
         let arch = std::env::consts::ARCH;
         let system = match install.os {
-            Os::Linux => linux_library_dirs(),
+            Os::Linux | Os::FreeBsd => elf_library_dirs(),
             Os::MacOs => Vec::new(),
             Os::Windows => import_libs(&install.lld, &c_runtime_dlls()?, machine(arch))?,
         };
@@ -186,7 +195,7 @@ impl Host {
         let Install { os, home, lib_dir, .. } = &self.install;
         let p = &inputs.prefix;
         let mut args: Vec<String> = match os {
-            Os::Linux => [
+            Os::Linux | Os::FreeBsd => [
                 "-shared",
                 "--eh-frame-hdr",
                 "-z",
@@ -248,11 +257,16 @@ impl Host {
         match (os, inputs.cxx) {
             (_, false) => {}
             (Os::Linux, true) => args.extend(["-l:libstdc++.so.6".into(), "-l:libgcc_s.so.1".into()]),
+            (Os::FreeBsd, true) => args.extend(["-l:libc++.so.1".into(), "-l:libcxxrt.so.1".into()]),
             (Os::MacOs, true) => args.push("-lc++".into()),
             (Os::Windows, true) => return None,
         }
         match os {
             Os::Linux => args.extend(self.system.iter().map(|d| format!("-L{d}"))),
+            Os::FreeBsd => {
+                args.extend(self.system.iter().map(|d| format!("-L{d}")));
+                args.extend(["-l:libm.so.5".into(), "-l:libc.so.7".into()]);
+            }
             Os::MacOs => args.push("-L/usr/local/lib".into()),
             Os::Windows => {
                 // _fltused, the stack cookie and __chkstk of the static C
@@ -279,7 +293,9 @@ impl Host {
         let exists = |file: String| Path::new(&format!("{lib_dir}/{file}")).exists();
         match (self.install.os, flag.strip_prefix("-l")) {
             (_, None) if Path::new(flag).is_absolute() && Path::new(flag).is_file() => Some(flag.into()),
-            (Os::Linux, Some(name)) if exists(format!("lib{name}.so")) || exists(format!("lib{name}.a")) => {
+            (Os::Linux | Os::FreeBsd, Some(name))
+                if exists(format!("lib{name}.so")) || exists(format!("lib{name}.a")) =>
+            {
                 Some(flag.into())
             }
             (Os::MacOs, Some(name)) if exists(format!("lib{name}.dylib")) || exists(format!("lib{name}.a")) => {
@@ -385,9 +401,9 @@ fn machine(arch: &str) -> &'static str {
     if arch == "aarch64" { "arm64" } else { "x64" }
 }
 
-/// Where a C compiler driver on Linux looks for the libraries of external
+/// Where a C compiler driver on Linux or FreeBSD looks for the libraries of external
 /// functions: the directory of the C library, and the standard directories.
-pub(super) fn linux_library_dirs() -> Vec<String> {
+pub(super) fn elf_library_dirs() -> Vec<String> {
     let mut dirs = c_library_dirs();
     dirs.extend(["/usr/local/lib", "/usr/lib", "/lib"].map(str::to_string));
     dirs

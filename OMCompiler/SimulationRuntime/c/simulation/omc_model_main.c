@@ -27,9 +27,9 @@
 
 /* The part of a generated model that is the same for every model: the
  * simulation loop of perform_simulation.c.inc and the body of the generated
- * main(). A model whose code is not C calls omc_model_main() from its main()
- * and names omc_performSimulation and omc_updateContinuousSystem in its
- * callbacks. */
+ * main(). A model whose code is not C calls omc_model_main() from its main(),
+ * or omc_model_session_start() if its host continues the run in steps, and
+ * names omc_performSimulation and omc_updateContinuousSystem in its callbacks. */
 
 #include "../openmodelica.h"
 #include "../openmodelica_func.h"
@@ -42,6 +42,7 @@
 #include "options.h"
 #include "solver/model_help.h"
 #include "solver/events.h"
+#include "solver/solver_main.h"
 #include "arrayIndex.h"
 
 #define prefixedName_performSimulation omc_performSimulation
@@ -54,16 +55,25 @@ void omc_updateContinuousSystem(DATA *data, threadData_t *threadData)
   omc_loop_updateContinuousSystem(data, threadData);
 }
 
-static int rml_execution_failed(void)
-{
-  fflush(NULL);
-  fprintf(stderr, "Execution failed!\n");
-  fflush(NULL);
-  return 1;
-}
+/* A run of a model, from its setup to its exit code. */
+typedef struct MODEL_RUN {
+  int argc;
+  char **argv;
+  void (*setupDataStruc)(DATA*, threadData_t*);
+  void (*parmodInit)(DATA*, threadData_t*, size_t);
+  void (*parmodDone)(void);
 
-int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadData_t*), int daeMode, int measureTime,
-                   void (*parmodInit)(DATA*, threadData_t*, size_t), void (*parmodDone)(void))
+  DATA data;
+  MODEL_DATA modelData;
+  SIMULATION_INFO simInfo;
+  threadData_t threadData;
+  SIMULATION_RUN simulation;
+  modelica_boolean started;
+  int exitCode;
+} MODEL_RUN;
+
+static void initModelRun(MODEL_RUN *run, int argc, char **argv, void (*setupDataStruc)(DATA*, threadData_t*), int daeMode, int measureTime,
+                         void (*parmodInit)(DATA*, threadData_t*, size_t), void (*parmodDone)(void))
 {
   /*
     Set the error functions to be used for simulation.
@@ -76,49 +86,127 @@ int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadDa
   omc_assert_warning = omc_assert_warning_simulation;
   omc_terminate = omc_terminate_simulation;
 
-  int res;
-  DATA data;
-  MODEL_DATA modelData;
-  SIMULATION_INFO simInfo;
-  data.modelData = &modelData;
-  data.simulationInfo = &simInfo;
+  memset(run, 0, sizeof(*run));
+  run->argc = argc;
+  run->argv = argv;
+  run->setupDataStruc = setupDataStruc;
+  run->parmodInit = parmodInit;
+  run->parmodDone = parmodDone;
+  run->data.modelData = &run->modelData;
+  run->data.simulationInfo = &run->simInfo;
   measure_time_flag = measureTime;
   compiledInDAEMode = daeMode;
   OMC_INIT(0);
   omc_alloc_interface.init();
+}
+
+/* Both return TRUE while the simulation runs; then run->exitCode is set. */
+static modelica_boolean startModel(MODEL_RUN *run)
+{
+  DATA *data = &run->data;
+  threadData_t *threadData = &run->threadData;
+
+  run->started = TRUE;
+  run->setupDataStruc(data, threadData);
+  run->exitCode = _main_initRuntimeAndSimulation(run->argc, run->argv, data, threadData);
+  if (run->exitCode) {
+    return FALSE;
+  }
+  if (omc_flag[FLAG_MOO_OPTIMIZATION]) {
+    run->exitCode = _main_OptimizationRuntime(run->argc, run->argv, data, threadData);
+    return FALSE;
+  }
+  if (run->parmodInit) {
+    int numThreads = omc_flag[FLAG_PARMODNUMTHREADS] ? atoi(omc_flagValue[FLAG_PARMODNUMTHREADS]) : 0;
+    run->parmodInit(data, threadData, numThreads);
+  }
+  run->exitCode = startSimulationRun(&run->simulation, run->argc, run->argv, data, threadData);
+  return !run->exitCode;
+}
+
+static modelica_boolean advanceModel(MODEL_RUN *run, double budget)
+{
+  if (advanceSimulationRun(&run->simulation, &run->data, &run->threadData, budget)) {
+    return TRUE;
+  }
+  run->exitCode = run->simulation.retVal;
+  return FALSE;
+}
+
+static int rml_execution_failed(void)
+{
+  fflush(NULL);
+  fprintf(stderr, "Execution failed!\n");
+  fflush(NULL);
+  return 1;
+}
+
+/* Start the run, or continue it for budget seconds. */
+static modelica_boolean stepModel(MODEL_RUN *run, double budget)
+{
+  threadData_t *threadData = &run->threadData;
+  modelica_boolean running;
+
+  run->exitCode = 1;
   {
-    OMC_TRY_TOP()
+    OMC_TRY_TOP_INTERNAL()
 
     OMC_TRY_STACK()
 
-    setupDataStruc(&data, threadData);
-    res = _main_initRuntimeAndSimulation(argc, argv, &data, threadData);
-    if(res == 0) {
-      if (omc_flag[FLAG_MOO_OPTIMIZATION]) {
-        res = _main_OptimizationRuntime(argc, argv, &data, threadData);
-      } else {
-        if (parmodInit) {
-          int numThreads = omc_flag[FLAG_PARMODNUMTHREADS] ? atoi(omc_flagValue[FLAG_PARMODNUMTHREADS]) : 0;
-          parmodInit(&data, threadData, numThreads);
-        }
-        res = _main_SimulationRuntime(argc, argv, &data, threadData);
-      }
-    }
+    running = run->started ? advanceModel(run, budget) : startModel(run);
 
     OMC_ELSE()
     rml_execution_failed();
     fprintf(stderr, "Stack overflow detected and was not caught.\nSend us a bug report at https://trac.openmodelica.org/OpenModelica/newticket\n    Include the following trace:\n");
     printStacktraceMessages();
     fflush(NULL);
-    return 1;
+    return FALSE;
     OMC_CATCH_STACK()
 
-    OMC_CATCH_TOP(return rml_execution_failed());
+    OMC_CATCH_TOP(rml_execution_failed(); return FALSE);
   }
 
-  if (parmodDone) {
-    parmodDone();
+  if (running) {
+    return TRUE;
+  }
+  if (run->parmodDone) {
+    run->parmodDone();
   }
   fflush(NULL);
-  return res;
+  return FALSE;
+}
+
+int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadData_t*), int daeMode, int measureTime,
+                   void (*parmodInit)(DATA*, threadData_t*, size_t), void (*parmodDone)(void))
+{
+  MODEL_RUN run;
+
+  initModelRun(&run, argc, argv, setupDataStruc, daeMode, measureTime, parmodInit, parmodDone);
+  while (stepModel(&run, INFINITY)) {}
+  return run.exitCode;
+}
+
+static MODEL_RUN session;
+static int sessionStatus = -1;
+
+static int stepSession(double budget)
+{
+  if (stepModel(&session, budget)) {
+    sessionStatus = 0;
+  } else {
+    sessionStatus = session.exitCode ? -1 : terminationTerminate ? 2 : 1;
+  }
+  return sessionStatus;
+}
+
+int omc_model_session_start(int argc, char **argv, void (*setupDataStruc)(DATA*, threadData_t*), int daeMode, int measureTime,
+                            void (*parmodInit)(DATA*, threadData_t*, size_t), void (*parmodDone)(void))
+{
+  initModelRun(&session, argc, argv, setupDataStruc, daeMode, measureTime, parmodInit, parmodDone);
+  return stepSession(INFINITY);
+}
+
+int omc_model_session_advance(double budgetMs)
+{
+  return sessionStatus ? sessionStatus : stepSession(1e-3 * budgetMs);
 }

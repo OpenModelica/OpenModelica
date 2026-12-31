@@ -17,25 +17,25 @@ getErrorString();
 // Result:
 // true
 // ""
-// ... found client : TwoTanksExample.Requirements.LiquidLevel
-// ... found client : TwoTanksExample.Requirements.Volume_of_a_tank
 // ... found client : TwoTanksExample.Design.Components.Source
-// ... infer binding TwoTanksExample.Design.Components.Source     TwoTanksExample.Design.TwoTanksDesign
-// ... found provider TwoTanksExample.Scenarios.Overflow
-// ... found instance provider TwoTanksExample.Design.TwoTanksDesign
-// **** Applying modifier twoTanksDesign1
-// ... infer binding TwoTanksExample.Requirements.Volume_of_a_tank     TwoTanksExample.Requirements.Volume_of_a_tank
-// ... found provider TwoTanksExample.Design.Components.Tank
-// ... found provider TwoTanksExample.Design.Components.Tank
-// ... found instance provider TwoTanksExample.Requirements.Volume_of_a_tank
-// **** Applying modifier volume_of_a_tank1_autogen_bind_0
-// **** Applying modifier volume_of_a_tank1_autogen_bind_1
+// ... found client : TwoTanksExample.Requirements.Volume_of_a_tank
+// ... found client : TwoTanksExample.Requirements.LiquidLevel
 // ... infer binding TwoTanksExample.Requirements.LiquidLevel     TwoTanksExample.Requirements.LiquidLevel
 // ... found provider TwoTanksExample.Design.Components.Tank
 // ... found provider TwoTanksExample.Design.Components.Tank
 // ... found instance provider TwoTanksExample.Requirements.LiquidLevel
 // **** Applying modifier liquidLevel1_autogen_bind_0
 // **** Applying modifier liquidLevel1_autogen_bind_1
+// ... infer binding TwoTanksExample.Requirements.Volume_of_a_tank     TwoTanksExample.Requirements.Volume_of_a_tank
+// ... found provider TwoTanksExample.Design.Components.Tank
+// ... found provider TwoTanksExample.Design.Components.Tank
+// ... found instance provider TwoTanksExample.Requirements.Volume_of_a_tank
+// **** Applying modifier volume_of_a_tank1_autogen_bind_0
+// **** Applying modifier volume_of_a_tank1_autogen_bind_1
+// ... infer binding TwoTanksExample.Design.Components.Source     TwoTanksExample.Design.TwoTanksDesign
+// ... found provider TwoTanksExample.Scenarios.Overflow
+// ... found instance provider TwoTanksExample.Design.TwoTanksDesign
+// **** Applying modifier twoTanksDesign1
 // model UDVModel1
 //   TwoTanksExample.Design.TwoTanksDesign twoTanksDesign1(source.flowLevel = overflow1.flowLevel) annotation(
 //     Placement(visible = true, transformation(origin = {42, -28}, extent = {{-10, -10}, {10, 10}}, rotation = 0)));

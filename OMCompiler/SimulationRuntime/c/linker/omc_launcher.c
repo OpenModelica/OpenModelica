@@ -89,6 +89,9 @@ int wmain(int argc, wchar_t **wargv)
 #include <mach-o/dyld.h>
 #define OMC_LIB_EXT ".dylib"
 #else
+#if defined(__FreeBSD__)
+#include <sys/auxv.h>
+#endif
 #define OMC_LIB_EXT ".so"
 #endif
 
@@ -98,6 +101,8 @@ int main(int argc, char **argv)
 #if defined(__APPLE__)
   uint32_t size = sizeof exe;
   int found = _NSGetExecutablePath(exe, &size) == 0;
+#elif defined(__FreeBSD__)
+  int found = elf_aux_info(AT_EXECPATH, exe, sizeof exe) == 0;
 #else
   ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
   int found = n > 0;

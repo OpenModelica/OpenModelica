@@ -41,6 +41,82 @@ pub static mut steadyStateTol: f64 = 1e-3;
 #[unsafe(no_mangle)]
 pub static mut tolZC: f64 = 0.0;
 
+/// What the globals `tolZC`, `terminationTerminate`, `TermMsg` and `TermInfo` hold for
+/// the one model of an executable. Each FMU instance has its own.
+pub struct RunState {
+    pub data: *mut DATA,
+    pub zc_tol: f64,
+    pub terminate: c_int,
+    pub term_msg: *mut c_char,
+    pub term_info: FILE_INFO,
+    /// See `NLS_FAIL_SLOT`.
+    pub nls_fail: i32,
+}
+
+impl RunState {
+    #[cfg(feature = "fmi")]
+    pub fn new(data: *mut DATA) -> RunState {
+        RunState {
+            data,
+            zc_tol: 0.0,
+            terminate: 0,
+            term_msg: ptr::null_mut(),
+            term_info: FILE_INFO::dummy(),
+            nls_fail: 0,
+        }
+    }
+}
+
+impl Drop for RunState {
+    fn drop(&mut self) {
+        let this: *mut RunState = self;
+        if RUN_STATE.get() == this {
+            RUN_STATE.set(ptr::null_mut());
+        }
+        unsafe { libc::free(self.term_msg as *mut c_void) };
+    }
+}
+
+std::thread_local! {
+    /// The state of the FMU instance that this thread evaluates; null for the globals.
+    pub static RUN_STATE: core::cell::Cell<*mut RunState> = const { core::cell::Cell::new(ptr::null_mut()) };
+}
+
+pub fn zc_tol_slot() -> *mut f64 {
+    match RUN_STATE.get() {
+        s if s.is_null() => &raw mut tolZC,
+        s => unsafe { &raw mut (*s).zc_tol },
+    }
+}
+
+pub fn terminate_slot() -> *mut c_int {
+    match RUN_STATE.get() {
+        s if s.is_null() => &raw mut terminationTerminate,
+        s => unsafe { &raw mut (*s).terminate },
+    }
+}
+
+pub fn term_msg_slot() -> *mut *mut c_char {
+    match RUN_STATE.get() {
+        s if s.is_null() => &raw mut TermMsg,
+        s => unsafe { &raw mut (*s).term_msg },
+    }
+}
+
+pub fn term_info_slot() -> *mut FILE_INFO {
+    match RUN_STATE.get() {
+        s if s.is_null() => &raw mut TermInfo,
+        s => unsafe { &raw mut (*s).term_info },
+    }
+}
+
+pub fn nls_fail_slot() -> *mut i32 {
+    match RUN_STATE.get() {
+        s if s.is_null() => &raw mut crate::nls::NLS_FAIL_SLOT,
+        s => unsafe { &raw mut (*s).nls_fail },
+    }
+}
+
 /// `simulation_runtime.h`: a fired `terminate(...)`, its message and position.
 #[unsafe(no_mangle)]
 pub static mut terminationTerminate: c_int = 0;
@@ -159,7 +235,7 @@ unsafe extern "C" {
     );
 }
 
-#[cfg(any(unix, target_os = "wasi"))]
+#[cfg(unix)]
 unsafe extern "C" {
     static mmc_thread_data_key: libc::pthread_key_t;
 }
@@ -169,7 +245,7 @@ unsafe extern "C" {
 #[unsafe(no_mangle)]
 pub extern "C" fn omr_thread_data() -> *mut threadData_t {
     let td = crate::parmod::current_thread_data();
-    #[cfg(any(unix, target_os = "wasi"))]
+    #[cfg(unix)]
     if td.is_null() {
         return unsafe { libc::pthread_getspecific(mmc_thread_data_key) as *mut threadData_t };
     }
@@ -252,12 +328,11 @@ pub extern "C" fn omr_terminate_report(info: *const FILE_INFO, text: *const c_ch
 fn set_term_msg(info: FILE_INFO, text: &str) {
     let c = std::ffi::CString::new(text).unwrap_or_default();
     unsafe {
-        if !TermMsg.is_null() {
-            libc::free(TermMsg as *mut c_void);
-        }
-        TermMsg = libc::strdup(c.as_ptr());
-        TermInfo = info;
-        terminationTerminate = 1;
+        let msg = term_msg_slot();
+        libc::free(*msg as *mut c_void);
+        *msg = libc::strdup(c.as_ptr());
+        *term_info_slot() = info;
+        *terminate_slot() = 1;
     }
 }
 
@@ -334,7 +409,7 @@ pub extern "C" fn GreaterEq(a: f64, b: f64) -> c_int {
 }
 
 fn zc_eps(a: f64, b: f64, a_nominal: f64, b_nominal: f64) -> f64 {
-    (unsafe { tolZC }) * (a.abs().max(b.abs()) + a_nominal.abs().max(b_nominal.abs()))
+    (unsafe { *zc_tol_slot() }) * (a.abs().max(b.abs()) + a_nominal.abs().max(b_nominal.abs()))
 }
 
 #[unsafe(no_mangle)]
@@ -514,6 +589,10 @@ unsafe extern "C" {
     // every `infoStreamPrint` the generated model and the remaining C runtime make.
     static mut omc_useStream: [c_int; openmodelica_sim_meta::omclog::N_STREAMS];
     static mut omc_showAllWarnings: c_int;
+    // For the calling thread only.
+    fn deactivateLogging();
+    fn reactivateLogging();
+    fn setAssertLogging(active: c_int);
 }
 
 // C's `setGlobalVerboseLevel`, which was in the replaced `libSimulationRuntimeC`:
@@ -547,8 +626,10 @@ static mut MESSAGE_NEXT: Option<MessageFn> = None;
 #[cfg(feature = "fmi")]
 pub fn keep_held_assert_messages() {
     unsafe {
-        if messageFunction as usize != held_assert_message as usize {
-            MESSAGE_NEXT = Some(messageFunction);
+        // Read once: another thread can do the same.
+        let next = messageFunction;
+        if next as usize != held_assert_message as usize {
+            MESSAGE_NEXT = Some(next);
             messageFunction = held_assert_message;
         }
     }
@@ -618,7 +699,7 @@ impl QuietSystem {
         let quiet = log_active == 0;
         if quiet {
             omclog::deactivate();
-            publish_log_streams();
+            unsafe { deactivateLogging() };
         }
         QuietSystem(quiet)
     }
@@ -628,15 +709,14 @@ impl Drop for QuietSystem {
     fn drop(&mut self) {
         if self.0 {
             omclog::reactivate();
-            publish_log_streams();
+            unsafe { reactivateLogging() };
         }
     }
 }
 
-/// C's `omc_useStream[OMC_LOG_ASSERT]`, which the generated code's held-assert
-/// note is printed under.
+/// Whether this thread prints the generated code's held-assert note.
 pub fn set_c_assert_stream(on: bool) {
-    unsafe { omc_useStream[openmodelica_sim_meta::omclog::ASSERT as usize] = on as c_int };
+    unsafe { setAssertLogging(on as c_int) };
 }
 
 pub fn publish_log_streams() {
@@ -1411,12 +1491,16 @@ pub fn initialize_static_ls_data(
     }
 }
 
-/// C's `EVAL_DAG` (`eval_dep.c`): which equation solves each variable, and which
-/// equations each one reads from. Only the runtime looks inside it, so it is a
-/// Rust value behind `modelData->dag` / `JACOBIAN.dag`.
+/// C's `EVAL_DAG` (`eval_dep.h`): constant arrays of the generated code. Only the
+/// runtime looks inside it.
 pub struct EvalDag {
-    map_var_to_eq: Vec<usize>,
-    eq_dep: Vec<Vec<usize>>,
+    n_eqns: usize,
+    row_eq: *const c_int,
+    dep_index: *const c_int,
+    eq_dep: *const c_int,
+    state_index: *const c_int,
+    state_eq: *const c_int,
+    cost: *const c_int,
 }
 
 /// C's `EVAL_SELECTION`, which the generated `functionODE` reads `n` and `idx` of.
@@ -1427,88 +1511,127 @@ pub struct EVAL_SELECTION {
     pub dag: *mut c_void,
 }
 
-const NO_INDEX: usize = usize::MAX;
-
-/// `buildVarNameHashTable` + the two passes `buildEvalDAG_ODE`/`_Jac` share.
-fn build_eval_dag(md: *mut MODEL_DATA, n_vars: usize, n_eqns: usize, ixs: *const usize) -> *mut c_void {
-    use std::collections::HashMap;
-    use std::collections::hash_map::Entry;
-    let md = unsafe { &mut *md };
-    // name -> (variable index, solving equation), the first variable of a name.
-    let mut table: HashMap<&core::ffi::CStr, (usize, usize)> = HashMap::new();
-    for i in 0..md.nVariablesReal.max(0) as usize {
-        let info = unsafe { &(*md.realVarsData.add(i)).info };
-        let name = unsafe { core::ffi::CStr::from_ptr(info.name) };
-        let var = if info.id >= 1000 {
-            (info.id - 1000) as usize
-        } else {
-            NO_INDEX
-        };
-        if let Entry::Vacant(v) = table.entry(name) {
-            v.insert((var, NO_INDEX));
-        }
-    }
-    let ixs = unsafe { core::slice::from_raw_parts(ixs, n_eqns) };
-    let cstrs = |p: *const *const c_char, n: c_int| -> Vec<&'static core::ffi::CStr> {
-        (0..n.max(0) as usize)
-            .map(|j| unsafe { core::ffi::CStr::from_ptr(*p.add(j)) })
-            .collect()
-    };
-    let mut map_var_to_eq = vec![NO_INDEX; n_vars];
-    for (i, &ix) in ixs.iter().enumerate() {
-        let eq = crate::equation_info::modelInfoGetEquation(&mut md.modelDataXml, ix);
-        for name in cstrs(eq.vars, eq.numVar) {
-            let Some(entry) = table.get_mut(name) else { continue };
-            if entry.0 == NO_INDEX {
-                continue;
-            }
-            if entry.1 != NO_INDEX {
-                omclog::error!(
-                    omclog::STDOUT,
-                    true,
-                    "Variable {} is solved in more than one equation.",
-                    name.to_string_lossy(),
-                );
-                omclog::error!(omclog::STDOUT, false, "originally solved in {}, now in {}", entry.1, i);
-                omclog::close(omclog::STDOUT);
-            } else {
-                entry.1 = i;
-            }
-            if entry.0 < n_vars {
-                map_var_to_eq[entry.0] = i;
-            }
-        }
-    }
-    let eq_dep = ixs
-        .iter()
-        .map(|&ix| {
-            let eq = crate::equation_info::modelInfoGetEquation(&mut md.modelDataXml, ix);
-            cstrs(eq.varsUsed, eq.numVarUsed)
-                .iter()
-                .map(|u| table.get(u).map_or(NO_INDEX, |e| e.1))
-                .collect()
-        })
-        .collect();
-    Box::into_raw(Box::new(EvalDag { map_var_to_eq, eq_dep })) as *mut c_void
-}
-
 #[unsafe(no_mangle)]
-pub extern "C" fn buildEvalDAG_ODE(modelData: *mut MODEL_DATA, nEqns: usize, ixs: *const usize) {
-    let n_vars = unsafe { (*modelData).nVariablesReal.max(0) as usize };
-    let dag = build_eval_dag(modelData, n_vars, nEqns, ixs);
-    unsafe { (*modelData).dag = dag };
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn buildEvalDAG_Jac(
-    jacobian: *mut JACOBIAN,
-    modelData: *mut MODEL_DATA,
+pub extern "C" fn allocEvalDAG(
     nEqns: usize,
-    ixs: *const usize,
-) {
-    let n_vars = unsafe { (*jacobian).sizeRows + (*jacobian).sizeTmpVars };
-    let dag = build_eval_dag(modelData, n_vars, nEqns, ixs);
-    unsafe { (*jacobian).dag = dag };
+    rowEq: *const c_int,
+    depIndex: *const c_int,
+    eqDep: *const c_int,
+    stateIndex: *const c_int,
+    stateEq: *const c_int,
+    cost: *const c_int,
+) -> *mut c_void {
+    Box::into_raw(Box::new(EvalDag {
+        n_eqns: nEqns,
+        row_eq: rowEq,
+        dep_index: depIndex,
+        eq_dep: eqDep,
+        state_index: stateIndex,
+        state_eq: stateEq,
+        cost,
+    })) as *mut c_void
+}
+
+/// C's `ODE_COLORS` (`jacobian_util.c`): the equations of `functionODE` that depend
+/// on the states of each color, and the variables at the point of the Jacobian.
+pub struct OdeColors {
+    selections: Vec<(EVAL_SELECTION, Vec<usize>)>,
+    real_vars: Vec<f64>,
+    integer_vars: Vec<modelica_integer>,
+    boolean_vars: Vec<modelica_boolean>,
+}
+
+impl OdeColors {
+    /// C's `allocOdeColors`. `None`: all equations are evaluated for each color.
+    pub fn new(md: &MODEL_DATA, colors: &[Vec<u32>]) -> Option<Self> {
+        let count = |n: core::ffi::c_long| n.max(0) as usize;
+        let (reals, integers, booleans) = (
+            count(md.nVariablesReal),
+            count(md.nVariablesInteger),
+            count(md.nVariablesBoolean),
+        );
+        let copy_cost = 0.3 * reals as f64 + 0.1 * (integers + booleans) as f64;
+        Some(OdeColors {
+            selections: state_selections(md.dag, colors, copy_cost)?,
+            real_vars: vec![0.0; reals],
+            integer_vars: vec![0; integers],
+            boolean_vars: vec![0; booleans],
+        })
+    }
+
+    pub fn save(&mut self, vars: &SIMULATION_DATA) {
+        unsafe {
+            core::ptr::copy_nonoverlapping(vars.realVars, self.real_vars.as_mut_ptr(), self.real_vars.len());
+            core::ptr::copy_nonoverlapping(
+                vars.integerVars,
+                self.integer_vars.as_mut_ptr(),
+                self.integer_vars.len(),
+            );
+            core::ptr::copy_nonoverlapping(
+                vars.booleanVars,
+                self.boolean_vars.as_mut_ptr(),
+                self.boolean_vars.len(),
+            );
+        }
+    }
+
+    pub fn restore(&self, vars: &mut SIMULATION_DATA) {
+        unsafe {
+            core::ptr::copy_nonoverlapping(self.real_vars.as_ptr(), vars.realVars, self.real_vars.len());
+            core::ptr::copy_nonoverlapping(self.integer_vars.as_ptr(), vars.integerVars, self.integer_vars.len());
+            core::ptr::copy_nonoverlapping(self.boolean_vars.as_ptr(), vars.booleanVars, self.boolean_vars.len());
+        }
+    }
+
+    pub fn selection(&mut self, color: usize) -> *mut c_void {
+        &mut self.selections[color].0 as *mut EVAL_SELECTION as *mut c_void
+    }
+}
+
+/// C's `allocStateSelections` (`eval_dep.c`).
+fn state_selections(
+    dag: *mut c_void,
+    groups: &[Vec<u32>],
+    extra_cost: f64,
+) -> Option<Vec<(EVAL_SELECTION, Vec<usize>)>> {
+    let d = unsafe { (dag as *const EvalDag).as_ref()? };
+    if d.state_index.is_null() {
+        return None;
+    }
+    let at = |values: *const c_int, i: usize| unsafe { *values.add(i) };
+    const CALL_COST: f64 = 40.0;
+    let all: f64 = (0..d.n_eqns).map(|i| at(d.cost, i) as f64).sum();
+    let mut selected = 0.0;
+    let mut select = vec![false; d.n_eqns];
+    let mut selections = Vec::with_capacity(groups.len());
+    for states in groups {
+        select.fill(false);
+        for &state in states {
+            for j in at(d.state_index, state as usize)..at(d.state_index, state as usize + 1) {
+                select[at(d.state_eq, j as usize) as usize] = true;
+            }
+        }
+        let mut idx = Vec::new();
+        for i in 0..d.n_eqns {
+            select[i] |=
+                (at(d.dep_index, i)..at(d.dep_index, i + 1)).any(|j| select[at(d.eq_dep, j as usize) as usize]);
+            if select[i] {
+                idx.push(i);
+                selected += CALL_COST + 1.5 * at(d.cost, i) as f64;
+            }
+        }
+        selected += extra_cost;
+        if selected > 0.8 * groups.len() as f64 * all {
+            return None;
+        }
+        let sel = EVAL_SELECTION {
+            n: idx.len(),
+            idx: idx.as_mut_ptr(),
+            dag,
+        };
+        selections.push((sel, idx));
+    }
+    Some(selections)
 }
 
 /// A selection over `modelData->dag`: C's `allocEvalSelection` with the DAG's
@@ -1522,7 +1645,7 @@ pub struct EvalSelection {
 impl EvalSelection {
     pub fn new(dag: *mut c_void) -> Option<Self> {
         let d = unsafe { (dag as *const EvalDag).as_ref()? };
-        let mut idx = vec![0usize; d.eq_dep.len()];
+        let mut idx = vec![0usize; d.n_eqns];
         let sel = Box::new(EVAL_SELECTION {
             n: 0,
             idx: idx.as_mut_ptr(),
@@ -1531,28 +1654,26 @@ impl EvalSelection {
         Some(EvalSelection {
             sel,
             idx,
-            select: vec![false; d.eq_dep.len()],
+            select: vec![false; d.n_eqns],
         })
     }
 
-    /// C's `updateEvalSelection`: the equations solving the derivatives of
-    /// `fast` (the state indices), then everything they depend on
-    /// (`activateEvalDependencies`).
-    pub fn select_states(&mut self, fast: &[usize], n_states: usize) {
+    /// C's `selectRows`: the equations that calculate the derivatives of these
+    /// states and all that they need.
+    pub fn select_rows(&mut self, rows: &[usize]) {
         let dag = unsafe { &*(self.sel.dag as *const EvalDag) };
+        let at = |values: *const c_int, i: usize| unsafe { *values.add(i) };
         self.select.fill(false);
-        for &k in fast {
-            let eq = dag.map_var_to_eq.get(k + n_states).copied().unwrap_or(NO_INDEX);
-            if eq != NO_INDEX {
-                self.select[eq] = true;
+        for &row in rows {
+            let eq = at(dag.row_eq, row);
+            if eq >= 0 {
+                self.select[eq as usize] = true;
             }
         }
-        for i in (0..dag.eq_dep.len()).rev() {
+        for i in (0..dag.n_eqns).rev() {
             if self.select[i] {
-                for &dep in &dag.eq_dep[i] {
-                    if dep != NO_INDEX {
-                        self.select[dep] = true;
-                    }
+                for j in at(dag.dep_index, i)..at(dag.dep_index, i + 1) {
+                    self.select[at(dag.eq_dep, j as usize) as usize] = true;
                 }
             }
         }
@@ -1815,23 +1936,4 @@ pub extern "C" fn getNominalSignFromScalarIdx(
         |a| &a.nominalSign,
         1.0,
     )
-}
-
-/// `modelDataXml.fileName` as C's `populateModelInfo` sets it: `name` in the
-/// resources of an FMU, whose runtime set `resourcesDir` before the model's
-/// setup, else `name` itself.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn omc_model_info_file(md: *mut MODEL_DATA, name: *const c_char) {
-    unsafe {
-        let md = &mut *md;
-        let strdup = omc_alloc_interface_rc.malloc_strdup.expect("omc_alloc_interface_rc");
-        md.modelDataXml.fileName = if md.resourcesDir.is_null() {
-            strdup(name)
-        } else {
-            let dir = core::ffi::CStr::from_ptr(md.resourcesDir).to_string_lossy();
-            let name = core::ffi::CStr::from_ptr(name).to_string_lossy();
-            let path = std::ffi::CString::new(format!("{dir}/{name}")).unwrap_or_default();
-            strdup(path.as_ptr())
-        } as *const c_char;
-    }
 }

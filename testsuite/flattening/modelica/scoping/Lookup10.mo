@@ -37,4 +37,7 @@ end Lookup10;
 //   constant Integer i = 4;
 //   constant Integer n_of_surf_orient_def = 4;
 // end Lookup10;
+// [flattening/modelica/scoping/Lookup10.mo:13:3-13:33:writable] Warning: The kind of the base class is not allowed: package icons extends model universals.icon_folder.
+// [flattening/modelica/scoping/Lookup10.mo:25:7-25:17:writable] Warning: The kind of the base class is not allowed: class surf_orient_alias_def extends model t1.
+//
 // endResult

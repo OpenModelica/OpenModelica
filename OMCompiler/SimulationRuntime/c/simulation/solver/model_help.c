@@ -87,7 +87,7 @@ double homTauMin = 1e-4;
 double homTauStart = 0.2;
 int homBacktraceStrategy = 1;
 
-static double tolZC;
+static OMC_THREAD_LOCAL double tolZC;
 
 /*!
  * @brief Update discrete system with event iteration.
@@ -650,6 +650,9 @@ void printZeroCrossings(DATA *data, int stream)
 int printCurrentStatesVector(int logLevel, double* states, DATA* data, double time)
 {
   int i;
+
+  if (!OMC_ACTIVE_STREAM(logLevel)) return 0;
+
   infoStreamPrint(logLevel, 1, "states at time=%g", time);
   for(i=0;i<data->modelData->nStates;++i)
   {
@@ -674,6 +677,9 @@ int printCurrentStatesVector(int logLevel, double* states, DATA* data, double ti
 int printVector(int logLevel, const char* name,  double* vec, int n, double time)
 {
   int i;
+
+  if (!OMC_ACTIVE_STREAM(logLevel)) return 0;
+
   infoStreamPrint(logLevel, 1, "%s at time=%g", name, time);
   for(i=0; i<n; ++i)
   {
@@ -1052,6 +1058,140 @@ void restoreOldValues(DATA *data)
 #endif
 }
 
+/* Copies between the words of an FMU state and the data of the simulation. */
+typedef struct {
+  double *out;
+  const double *in;
+  size_t k;
+} STATE_WORDS;
+
+static void copyWord(STATE_WORDS *s, void *value, size_t size)
+{
+  if (s->out) {
+    s->out[s->k] = 0;
+    memcpy(&s->out[s->k], value, size);
+  } else if (s->in) {
+    memcpy(value, &s->in[s->k], size);
+  }
+  s->k++;
+}
+
+#define COPY_WORD(s, x) copyWord(s, &(x), sizeof(x))
+
+static void copyClockStats(STATE_WORDS *s, CLOCK_STATS *stats)
+{
+  COPY_WORD(s, stats->previousInterval);
+  COPY_WORD(s, stats->count);
+  COPY_WORD(s, stats->lastActivationTime);
+}
+
+static void copyEventState(DATA *data, STATE_WORDS *s)
+{
+  MODEL_DATA *mData = data->modelData;
+  SIMULATION_INFO *sInfo = data->simulationInfo;
+  long i, j;
+
+  for (i = 0; i < mData->nVariablesReal; i++) COPY_WORD(s, sInfo->realVarsPre[i]);
+  for (i = 0; i < mData->nVariablesInteger; i++) COPY_WORD(s, sInfo->integerVarsPre[i]);
+  for (i = 0; i < mData->nVariablesBoolean; i++) COPY_WORD(s, sInfo->booleanVarsPre[i]);
+  for (i = 0; i < mData->nRelations; i++) {
+    COPY_WORD(s, sInfo->relations[i]);
+    COPY_WORD(s, sInfo->relationsPre[i]);
+    COPY_WORD(s, sInfo->storedRelations[i]);
+  }
+  for (i = 0; i < mData->nZeroCrossings; i++) {
+    COPY_WORD(s, sInfo->zeroCrossings[i]);
+    COPY_WORD(s, sInfo->zeroCrossingsPre[i]);
+  }
+  for (i = 0; i < mData->nMathEvents; i++) COPY_WORD(s, sInfo->mathEventsValuePre[i]);
+
+  COPY_WORD(s, sInfo->nextSampleEvent);
+  for (i = 0; i < mData->nSamples; i++) {
+    COPY_WORD(s, mData->samplesInfo[i].start);
+    COPY_WORD(s, mData->samplesInfo[i].interval);
+    COPY_WORD(s, sInfo->nextSampleTimes[i]);
+    COPY_WORD(s, sInfo->samples[i]);
+  }
+  for (i = 0; i < mData->nBaseClocks; i++) {
+    BASECLOCK_DATA *clock = &sInfo->baseClocks[i];
+    COPY_WORD(s, clock->intervalCounter);
+    COPY_WORD(s, clock->interval);
+    copyClockStats(s, &clock->stats);
+    for (j = 0; j < clock->nSubClocks; j++) {
+      copyClockStats(s, &clock->subClocks[j].stats);
+    }
+  }
+}
+
+/**
+ * @brief Write the state of the events: pre values, relations, zero crossings, sample times and clocks.
+ *
+ * @param data    Runtime data struct.
+ * @param out     Array for the words, NULL to only count them.
+ * @return        Number of words.
+ */
+size_t eventStateWords(DATA *data, double *out)
+{
+  LIST *timers = data->simulationInfo->intvlTimers;
+  STATE_WORDS s = {out, NULL, 0};
+  LIST_NODE *it;
+
+  copyEventState(data, &s);
+  if (out) out[s.k] = timers ? listLen(timers) : 0;
+  s.k++;
+  for (it = timers ? listFirstNode(timers) : NULL; it; it = listNextNode(it)) {
+    SYNC_TIMER timer = *(SYNC_TIMER*) listNodeData(it);
+    COPY_WORD(&s, timer.base_idx);
+    COPY_WORD(&s, timer.sub_idx);
+    COPY_WORD(&s, timer.type);
+    COPY_WORD(&s, timer.activationTime);
+  }
+  return s.k;
+}
+
+/**
+ * @brief Inverse of eventStateWords. The variables have to be restored before.
+ *
+ * @param data    Runtime data struct.
+ * @param w       Words eventStateWords wrote.
+ * @param len     Number of words available.
+ * @param apply   0 to only check the words.
+ * @return        Number of words read, or -1 if they are not what eventStateWords wrote.
+ */
+long setEventStateWords(DATA *data, const double *w, size_t len, int apply)
+{
+  LIST *timers = data->simulationInfo->intvlTimers;
+  STATE_WORDS s = {NULL, NULL, 0};
+  size_t i, nTimers;
+
+  copyEventState(data, &s);
+  if (s.k >= len || !(w[s.k] >= 0 && w[s.k] <= (len - s.k - 1) / 4)) return -1;
+  nTimers = (size_t) w[s.k];
+  if (nTimers > 0 && !timers) return -1;
+  if (!apply) return (long) (s.k + 1 + 4*nTimers);
+
+  s.in = w;
+  s.k = 0;
+  copyEventState(data, &s);
+  s.k++;
+  if (timers) listClear(timers);
+  for (i = 0; i < nTimers; i++) {
+    SYNC_TIMER timer;
+    COPY_WORD(&s, timer.base_idx);
+    COPY_WORD(&s, timer.sub_idx);
+    COPY_WORD(&s, timer.type);
+    COPY_WORD(&s, timer.activationTime);
+    listPushBack(timers, &timer);
+  }
+#if !defined(OMC_NVAR_STRING) || OMC_NVAR_STRING>0
+  omc_string_slots_store(data->simulationInfo->stringVarsPre, data->localData[0]->stringVars, data->modelData->nVariablesString);
+#endif
+#if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0
+  cleanUpOldValueListAfterEvent(data, data->localData[0]->timeValue);
+#endif
+  return (long) s.k;
+}
+
 /*! \fn storePreValues
  *
  *  This function copies all the values into their pre-values.
@@ -1143,24 +1283,41 @@ int getNextSampleTimeFMU(DATA *data, double *nextSampleEvent)
 
 /*! \fn updateNextSampleEvent
  *
- *  Sets nextSampleEvent to the earliest of the next sample times and the next
- *  time a relation on time switches.
+ *  Sets nextSampleEvent to the earliest of the next sample times, the next
+ *  time a relation on time switches and the next change of an external input.
+ *  Times that are equal except for rounding (10*0.001 and 1/100) are one event,
+ *  at the latest of them.
  */
 void updateNextSampleEvent(DATA *data, threadData_t *threadData)
 {
   long i;
-  double next = DBL_MAX;
+  double next = DBL_MAX, last, t = DBL_MAX;
+  const EXTERNAL_INPUT *input = &data->simulationInfo->external_input;
+  const double inputEvent = input->active ? input->nextEventTime : DBL_MAX;
 
   for(i=0; i<data->modelData->nSamples; ++i) {
     next = fmin(next, data->simulationInfo->nextSampleTimes[i]);
   }
   if (data->callback->function_nextTimeEvent) {
-    double t = data->callback->function_nextTimeEvent(data, threadData);
+    t = data->callback->function_nextTimeEvent(data, threadData);
     /* As in the Rust driver, a simulation schedules no relation event at or
        after stopTime: `time > stopTime` switches after the run. */
-    if (!data->simulationInfo->useStopTime || t < data->simulationInfo->stopTime) {
-      next = fmin(next, t);
+    if (data->simulationInfo->useStopTime && t >= data->simulationInfo->stopTime) {
+      t = DBL_MAX;
     }
+  }
+  next = fmin(next, fmin(t, inputEvent));
+  last = next + fmax(SAMPLE_EPS, 4 * DBL_EPSILON * fabs(next));
+  for(i=0; i<data->modelData->nSamples; ++i) {
+    if (data->simulationInfo->nextSampleTimes[i] <= last) {
+      next = fmax(next, data->simulationInfo->nextSampleTimes[i]);
+    }
+  }
+  if (t <= last) {
+    next = fmax(next, t);
+  }
+  if (inputEvent <= last) {
+    next = fmax(next, inputEvent);
   }
   data->simulationInfo->nextSampleEvent = next;
 }
@@ -1730,9 +1887,6 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
   memset(data->simulationInfo->analyticJacobians, 0, data->modelData->nJacobians*sizeof(JACOBIAN));
   data->simulationInfo->odeJacobian = NULL;
 
-  data->modelData->modelDataXml.functionNames = NULL;
-  data->modelData->modelDataXml.equationInfo = NULL;
-
   /* buffer for external objects */
   data->simulationInfo->extObjs = NULL;
   data->simulationInfo->extObjs = (void**) calloc(data->modelData->nExtObjs, sizeof(void*));
@@ -1785,6 +1939,14 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
     // TODO: Calculate how big ringbuffer should be for each delay expression
     // can be estimated by lower bound delayMax/stepSize
     data->simulationInfo->delayStructure[i] = allocRingBuffer(1024, sizeof(TIME_AND_VALUE));
+  }
+  data->simulationInfo->delayPhase = DELAY_CONTINUOUS;
+  data->simulationInfo->delayEvents = (DELAY_EVENT*)malloc(data->modelData->nDelayExpressions * sizeof(DELAY_EVENT));
+  assertStreamReturn(threadData, 0 == data->modelData->nDelayExpressions || 0 != data->simulationInfo->delayEvents, , "out of memory");
+  for(i=0; i<data->modelData->nDelayExpressions; i++)
+  {
+    data->simulationInfo->delayEvents[i].time = DBL_MAX;
+    data->simulationInfo->delayEvents[i].delayTime = -1;
   }
 #endif
 
@@ -1924,6 +2086,7 @@ void deInitializeDataStruc(DATA *data)
 
 #if !defined(OMC_NDELAY_EXPRESSIONS) || OMC_NDELAY_EXPRESSIONS>0
   free(data->simulationInfo->delayStructure);
+  free(data->simulationInfo->delayEvents);
 #endif
 
 #if !defined(OMC_NO_STATESELECTION)
@@ -1950,7 +2113,7 @@ void deInitializeDataStruc(DATA *data)
   omc_rc_release((void*) data->simulationInfo->outputFormat);
   omc_rc_release((void*) data->simulationInfo->variableFilter);
   omc_rc_release((void*) data->simulationInfo->OPENMODELICAHOME);
-  omc_rc_release((void*) data->modelData->resultFileName);
+  free(data->modelData->resultFileName);
   data->simulationInfo->solverMethod = NULL;
   data->simulationInfo->outputFormat = NULL;
   data->simulationInfo->variableFilter = NULL;
@@ -1968,8 +2131,11 @@ void deInitializeDataStruc(DATA *data)
 void setZCtol(double relativeTol)
 {
   /* lochel: force tolZC > 0 */
-  tolZC = TOL_HYSTERESIS_ZEROCROSSINGS * fmax(relativeTol, MINIMAL_STEP_SIZE);
-  infoStreamPrint(OMC_LOG_EVENTS_V, 0, "Set tolerance for zero-crossing hysteresis to: %e", tolZC);
+  double tol = TOL_HYSTERESIS_ZEROCROSSINGS * fmax(relativeTol, MINIMAL_STEP_SIZE);
+  if (tol != tolZC) {
+    tolZC = tol;
+    infoStreamPrint(OMC_LOG_EVENTS_V, 0, "Set tolerance for zero-crossing hysteresis to: %e", tolZC);
+  }
 }
 
 /* TODO: fix this */
@@ -2193,4 +2359,36 @@ void syncTimerListCopy(void* dest, const void* src) {
 
 
 int measure_time_flag=0;
+
+static modelica_boolean solverTimerRuns = FALSE;
+
+/**
+ * @brief Start the timer of the integrator without its callbacks.
+ */
+void startSolverTimer(void)
+{
+  if (measure_time_flag)
+  {
+    rt_tick(SIM_TIMER_SOLVER);
+    solverTimerRuns = TRUE;
+  }
+}
+
+/**
+ * @brief Stop the timer of the integrator.
+ *
+ * @return modelica_boolean   Whether it was running. A callback that runs inside
+ *                            another one or in the event handling must not start it.
+ */
+modelica_boolean stopSolverTimer(void)
+{
+  const modelica_boolean running = solverTimerRuns;
+  if (running)
+  {
+    rt_accumulate(SIM_TIMER_SOLVER);
+    solverTimerRuns = FALSE;
+  }
+  return running;
+}
+
 int measure_system_time=0;

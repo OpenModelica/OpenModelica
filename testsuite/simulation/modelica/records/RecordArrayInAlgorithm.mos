@@ -1,0 +1,84 @@
+// name: RecordArrayInAlgorithm
+// keywords: record, array, algorithm
+// status: correct
+//
+// Assignments of record arrays and of their elements in the algorithm of a
+// model.
+//
+
+loadString("
+model RecordArrayInAlgorithm
+  record R
+    Real x;
+    Real v[2];
+  end R;
+
+  Complex a[2];
+  Complex b[2];
+  Complex c;
+  R r[2];
+  R s;
+  Integer i;
+algorithm
+  a := {Complex(time, 1), Complex(2, time)};
+  b := a;
+  b[1] := a[2];
+  i := if time > 0.5 then 2 else 1;
+  c := a[i];
+  for k in 1:2 loop
+    r[k] := R(k*time, {k, 2*k});
+  end for;
+  s := r[i];
+end RecordArrayInAlgorithm;
+
+model SubscriptOfItself
+  record R
+    Integer k;
+    Real y;
+  end R;
+  R a[3](k = {3, 1, 2}, y = {10, 20, 30});
+  R r(k(start = 1, fixed = true), y(start = 0, fixed = true));
+algorithm
+  when sample(0.1, 0.5) then
+    r := a[pre(r.k)];
+    r := a[r.k];
+  end when;
+end SubscriptOfItself;
+"); getErrorString();
+simulate(RecordArrayInAlgorithm); getErrorString();
+{val(a[1].re, 0.75), val(a[1].im, 0.75), val(a[2].re, 0.75), val(a[2].im, 0.75)};
+{val(b[1].re, 0.75), val(b[1].im, 0.75), val(b[2].re, 0.75), val(b[2].im, 0.75)};
+{val(c.re, 0.25), val(c.im, 0.25), val(c.re, 0.75), val(c.im, 0.75)};
+{val(s.x, 0.25), val(s.v[1], 0.25), val(s.v[2], 0.25)};
+{val(s.x, 0.75), val(s.v[1], 0.75), val(s.v[2], 0.75)};
+
+simulate(SubscriptOfItself, stopTime = 0.2); getErrorString();
+{val(r.k, 0.2), val(r.y, 0.2)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordArrayInAlgorithm_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordArrayInAlgorithm', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Notification: Automatically loaded package Complex 4.1.0 due to usage.
+// "
+// {0.75, 1.0, 2.0, 0.75}
+// {2.0, 0.75, 2.0, 0.75}
+// {0.25, 1.0, 2.0, 0.75}
+// {0.25, 1.0, 2.0}
+// {1.5, 2.0, 4.0}
+// record SimulationResult
+//     resultFile = "SubscriptOfItself_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.2, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SubscriptOfItself', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {2.0, 30.0}
+// endResult

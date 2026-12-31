@@ -97,7 +97,7 @@ fn names(
 /// C's report lookup: the `displayUnit` and comment of the real variable of that
 /// name.
 fn attrs(md: &MODEL_DATA, name: &str) -> (String, String) {
-    for i in 0..md.nVariablesReal.max(0) as usize {
+    for i in 0..md.nVariablesRealArray.max(0) as usize {
         let v = unsafe { &*md.realVarsData.add(i) };
         if cstr(v.info.name) == name {
             return (

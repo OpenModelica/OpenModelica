@@ -1,0 +1,62 @@
+// name:     UnitCheck29
+// keywords: unit check, function call
+// status:   correct
+//
+// The result of a function has a unit, also inside of an expression.
+// See issue #8179.
+//
+
+loadString("
+package UnitCheck29
+  function cp
+    input Real T(unit = \"K\");
+    output Real cp(unit = \"J/(kg.K)\");
+  algorithm
+    cp := 1000 + 0.1*T;
+  end cp;
+
+  function noUnit
+    input Real x;
+    output Real y;
+  algorithm
+    y := x;
+  end noUnit;
+
+  model Consistent
+    Real h(unit = \"J/kg\");
+    parameter Real T(unit = \"K\") = 300;
+  equation
+    h = cp(T)*T + noUnit(T)*T;
+  end Consistent;
+
+  model Inconsistent
+    Real h(unit = \"J/kg\");
+    parameter Real T(unit = \"K\") = 300;
+  equation
+    h = cp(T)/T;
+  end Inconsistent;
+end UnitCheck29;
+"); getErrorString();
+
+setCommandLineOptions("--unitChecking"); getErrorString();
+checkModel(UnitCheck29.Consistent); getErrorString();
+checkModel(UnitCheck29.Inconsistent); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "Check of UnitCheck29.Consistent completed successfully.
+// The model is globally balanced with 1 equation(s) and variable(s).
+// 1 of these are trivial equation(s)."
+// ""
+// "Check of UnitCheck29.Inconsistent completed successfully with 2 warning(s).
+// The model is globally balanced with 1 equation(s) and variable(s).
+// 1 of these are trivial equation(s)."
+// "[<interactive>:28:5-28:16:writable] Warning: The following equation is INCONSISTENT due to specified unit information: h = UnitCheck29.cp(T)/T
+// Warning: The units of following sub-expressions need to be equal:
+// - sub-expression \"UnitCheck29.cp(T)/T\" has unit \"m2.s-2.K-2\"
+// - sub-expression \"h\" has unit \"J/kg\"
+// "
+// endResult

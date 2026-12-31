@@ -972,6 +972,10 @@ Den lokala kopian och dess synkroniseringsstatus tas bort. Ingenting i molnet p�
         <source>Specify the indexes below to connect to the parts of the connectors.</source>
         <translation>Ange indexen nedan för att ansluta till delarna av kopplingarna.</translation>
     </message>
+    <message>
+        <source>The size of &lt;b&gt;%1&lt;/b&gt; is not known, so the number of connections can not be set. Select one element or declare &lt;b&gt;%1&lt;/b&gt; with a size.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>CreateModelDialog</name>
@@ -3420,6 +3424,12 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
         <translation>Plattformar</translation>
     </message>
     <message>
+        <source>Note: With the target language cranelift, the FMU contains only the native binaries of the selected platforms.
+With wasm-jit, it also contains the WebAssembly binary, and a platform is optional.
+With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Comma separated list of additional platforms</source>
         <translation>Kommaseparerad lista med ytterligare plattformar</translation>
     </message>
@@ -3464,14 +3474,6 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
 and is exported as FMI 3.0 (fmi-ls-wasm).</source>
         <translation>Obs! Inga plattformsspecifika binärfiler kan skapas här; FMU:n innehåller bara WebAssembly-binärfilen
 och exporteras som FMI 3.0 (fmi-ls-wasm).</translation>
-    </message>
-    <message>
-        <source>Note: The FMU always contains the WebAssembly binary.
-The listed platforms have a precompiled FMU driver and are added as native binaries.
-With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
-        <translation>Obs! FMU:n innehåller alltid WebAssembly-binärfilen.
-De listade plattformarna har en förkompilerad FMU-drivrutin och läggs till som plattformsspecifika binärfiler.
-Om ingen plattform är vald exporteras FMU:n som FMI 3.0 (fmi-ls-wasm).</translation>
     </message>
     <message>
         <source>Note: The simulation code targets cranelift and llvm build the FMU for every platform without a C compiler.
@@ -7311,10 +7313,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
         <translation>Är du säker på att du vill rensa listan över senaste modeller?</translation>
     </message>
     <message>
-        <source>OMSens is not supported on macOS</source>
-        <translation>OMSens stöds inte i macOS</translation>
-    </message>
-    <message>
         <source>Loads the compiled model</source>
         <translation>Laddar in den kompilerade modellen</translation>
     </message>
@@ -8348,6 +8346,13 @@ Ange vilken Python-tolk som har omuq installerat i Verktyg &gt; Alternativ &gt; 
     </message>
 </context>
 <context>
+    <name>OutputPlainTextEdit</name>
+    <message>
+        <source>Wrap Lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>Parameter</name>
     <message>
         <source>Edit</source>
@@ -9130,6 +9135,10 @@ Ange värdet 0 om du inte vill ha någon fördröjning.</translation>
         <translation>Intervall:</translation>
     </message>
     <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida, cvode and gbode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>C/C++ Compiler Flags (Optional):</source>
         <translation>C/C++-kompilatorflaggor (frivillig):</translation>
     </message>
@@ -9188,10 +9197,6 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
     <message>
         <source>Specifies the embedded server port.</source>
         <translation>Anger porten för den inbäddade servern.</translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation>Aktiverar omstart av integreringsmetoden efter en händelse, används av metoderna: dassl, ida</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -9302,12 +9307,12 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
         <translation>Nollställesökning</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>Omstart efter händelse</translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, gbode</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Initial Step Size:</source>
@@ -10234,6 +10239,14 @@ Variabilitet: %4</translation>
     <message>
         <source>Open debugger for the equation</source>
         <translation>Öppnar debuggern för ekvationen</translation>
+    </message>
+    <message>
+        <source>Show all variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removes the filter of the variables</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>No plot window is active for plotting. Please select a plot window or open a new one.</source>

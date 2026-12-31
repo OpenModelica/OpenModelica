@@ -1,0 +1,80 @@
+// name:     FmuOutputs
+// keywords: FMI 2.0 3.0 export outputs ModelStructure NewBackend
+// status:   correct
+// teardown_command: rm -rf FmuOutputs_* FmuOutputs.log index.html
+//
+// ModelStructure must have all variables with causality="output", also the
+// discrete Real variables and the variables that are an alias. A derivative is
+// not an output.
+
+loadString("
+model FmuOutputs
+  input Real u;
+  Real x(start = 1, fixed = true);
+  output Real o1 = x + 1;
+  output Real o2 = -o1;
+  output Real o3 = x;
+  output Real xo(start = 2, fixed = true);
+  discrete output Real d(start = 0, fixed = true);
+  output Integer i(start = 0, fixed = true);
+  output Boolean b = x > 0.5;
+  output Boolean nb = not b;
+equation
+  der(x) = u - x;
+  der(xo) = -xo;
+  when time > 0.4 then
+    d = x;
+    i = pre(i) + 1;
+  end when;
+end FmuOutputs;
+"); getErrorString();
+
+buildModelFMU(FmuOutputs, version = "2.0", fmuType = "me", fileNamePrefix = "FmuOutputs_old2"); getErrorString();
+buildModelFMU(FmuOutputs, version = "3.0", fmuType = "me", fileNamePrefix = "FmuOutputs_old3"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+buildModelFMU(FmuOutputs, version = "2.0", fmuType = "me", fileNamePrefix = "FmuOutputs_new2"); getErrorString();
+buildModelFMU(FmuOutputs, version = "3.0", fmuType = "me", fileNamePrefix = "FmuOutputs_new3"); getErrorString();
+
+system("python3 FmuOutputs.py FmuOutputs_old2.fmu FmuOutputs_old2.txt"); readFile("FmuOutputs_old2.txt");
+system("python3 FmuOutputs.py FmuOutputs_old3.fmu FmuOutputs_old3.txt"); readFile("FmuOutputs_old3.txt");
+system("python3 FmuOutputs.py FmuOutputs_new2.fmu FmuOutputs_new2.txt"); readFile("FmuOutputs_new2.txt");
+system("python3 FmuOutputs.py FmuOutputs_new3.fmu FmuOutputs_new3.txt"); readFile("FmuOutputs_new3.txt");
+
+// Result:
+// true
+// ""
+// "FmuOutputs_old2.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// "FmuOutputs_old3.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// true
+// ""
+// "FmuOutputs_new2.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// "FmuOutputs_new3.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// "outputs: b d i nb o1 o2 o3 xo
+// missing:
+// "
+// 0
+// "outputs: b d i nb o1 o2 o3 xo
+// missing:
+// "
+// 0
+// "outputs: b d i nb o1 o2 o3 xo
+// missing:
+// "
+// 0
+// "outputs: b d i nb o1 o2 o3 xo
+// missing:
+// "
+// endResult

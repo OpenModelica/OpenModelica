@@ -27,8 +27,8 @@ pub fn write_c_file(path: &str, text: &str) -> Result<()> {
         .map_err(|_| "cannot write a generated file")
 }
 
-/// Defines `OMC_FILE` as the file's own name, and puts `#line` before each line
-/// between the markers `/*#modelicaLine [...]*/` and `/*#endModelicaLine*/`.
+/// Puts `#line` before each line between the markers `/*#modelicaLine [...]*/`
+/// and `/*#endModelicaLine*/`, and one after them that continues with the file `name`.
 pub(crate) fn convert_lines(text: &str, name: &str) -> String {
     let mut out = String::with_capacity(text.len() + text.len() / 8);
     let name = if cfg!(windows) {
@@ -41,12 +41,7 @@ pub(crate) fn convert_lines(text: &str, name: &str) -> String {
     } else {
         &name
     };
-    let _ = write!(
-        out,
-        "#ifdef OMC_BASE_FILE\n  #define OMC_FILE OMC_BASE_FILE\n#else\n  #define OMC_FILE \"{name}\"\n#endif\n"
-    );
-    // The number of the next line, after the 5 lines above.
-    let mut line_no: u64 = 6;
+    let mut line_no: u64 = 1;
     let mut region: Option<(String, u64)> = None;
     let mut rest = text;
     while let Some(nl) = rest.find('\n') {
@@ -63,8 +58,8 @@ pub(crate) fn convert_lines(text: &str, name: &str) -> String {
             ));
         } else if is_end_marker(line) {
             if region.take().is_some() {
-                let _ = writeln!(out, "#line {line_no} OMC_FILE");
                 line_no += 1;
+                let _ = writeln!(out, "#line {line_no} \"{name}\"");
             }
         } else {
             if let Some((file, n)) = &region {
@@ -84,39 +79,27 @@ pub(crate) fn convert_lines(text: &str, name: &str) -> String {
 /// marker line, returning `(file, lineStart)`. The file has a
 /// drive letter on Windows. The numbers may be empty.
 fn modelica_line_marker(line: &str) -> Option<(&str, u64)> {
-    fn split_digits(s: &str) -> (&str, &str) {
-        let end = s.bytes().take_while(u8::is_ascii_digit).count();
-        s.split_at(end)
+    fn rsplit_digits(s: &str, sep: char) -> Option<(&str, &str)> {
+        let (head, digits) = s.rsplit_once(sep)?;
+        digits.bytes().all(|b| b.is_ascii_digit()).then_some((head, digits))
     }
     let s = line.trim_start_matches(' ');
     let s = s.strip_prefix("/*#modelicaLine ")?;
     let s = s.get(1..)?;
-    let (file, s) = if cfg!(windows) {
-        let drive_end = s.char_indices().nth(1).map(|(i, _)| i)?;
-        let rest = s.get(drive_end..)?;
-        if !rest.starts_with(":/") {
+    let s = s.strip_suffix("*/")?;
+    let s = &s[..s.char_indices().next_back()?.0];
+    // The location suffix is matched from the right so that the file
+    // may itself contain colons.
+    let (s, _) = rsplit_digits(s, ':')?;
+    let (s, _) = rsplit_digits(s, '-')?;
+    let (s, _) = rsplit_digits(s, ':')?;
+    let (file, line_digits) = rsplit_digits(s, ':')?;
+    let line_no = line_digits.parse::<u64>().unwrap_or(0);
+    if cfg!(windows) {
+        let drive_end = file.char_indices().nth(1).map(|(i, _)| i)?;
+        if !file[drive_end..].starts_with(":/") {
             return None;
         }
-        let after_colon = drive_end + 1;
-        let path_len = s[after_colon..].find(':')?;
-        s.split_at(after_colon + path_len)
-    } else {
-        let path_len = s.find(':')?;
-        s.split_at(path_len)
-    };
-    let s = s.strip_prefix(':')?;
-    let (line_digits, s) = split_digits(s);
-    let line_no = line_digits.parse::<u64>().unwrap_or(0);
-    let s = s.strip_prefix(':')?;
-    let (_, s) = split_digits(s);
-    let s = s.strip_prefix('-')?;
-    let (_, s) = split_digits(s);
-    let s = s.strip_prefix(':')?;
-    let (_, s) = split_digits(s);
-    let mut chars = s.chars();
-    chars.next()?;
-    if chars.as_str() != "*/" {
-        return None;
     }
     Some((file, line_no))
 }

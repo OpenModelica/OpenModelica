@@ -1,0 +1,37 @@
+// name: UnreadErrors
+// keywords: script error message
+// status: correct
+// teardown_command: rm -rf UnreadErrors_tmp*
+//
+// A script prints the errors that it did not read with getErrorString() to
+// stderr. #10043
+
+echo(false);
+omc := "\"" + getInstallationDirectoryPath() + "/bin/omc\" ";
+echo(true);
+writeFile("UnreadErrors_tmp1.mos", "noSuchFunction();\nprint(\"end\\n\");\n");
+writeFile("UnreadErrors_tmp2.mos", "noSuchFunction();\ngetErrorString();\n");
+system(omc + "UnreadErrors_tmp1.mos 2> UnreadErrors_tmp1.err > UnreadErrors_tmp1.out");
+system(omc + "UnreadErrors_tmp2.mos 2> UnreadErrors_tmp2.err > UnreadErrors_tmp2.out");
+system(omc + "--cmd=\"noSuchFunction()\" 2> UnreadErrors_tmp3.err > UnreadErrors_tmp3.out");
+regexBool(readFile("UnreadErrors_tmp1.out"), "end");
+regexBool(readFile("UnreadErrors_tmp1.out"), "Error");
+regexBool(readFile("UnreadErrors_tmp1.err"), "Error: Function noSuchFunction not found in scope <top>");
+regexBool(readFile("UnreadErrors_tmp2.out"), "Error: Function noSuchFunction not found in scope <top>");
+readFile("UnreadErrors_tmp2.err");
+regexBool(readFile("UnreadErrors_tmp3.err"), "Error: Function noSuchFunction not found in scope <top>");
+
+// Result:
+// true
+// true
+// true
+// 0
+// 0
+// 0
+// true
+// false
+// true
+// true
+// ""
+// true
+// endResult

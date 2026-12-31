@@ -779,6 +779,7 @@ protected
     if found then
       UnorderedSet.add(name, walk.names);
       foundNode(n, walk);
+      walkUsedImport(name, c, walk);
       setFound(FOUND_NODE(n), walk);
 
       if InstNode.isClass(n) then
@@ -812,6 +813,75 @@ protected
       end if;
     end for;
   end findElement2;
+
+  function walkUsedImport
+    "Walks the path of the import that a name was found through. The classes in
+     the path may only inherit the imported element."
+    input String name;
+    input InstNode cls;
+    input Walk walk;
+  protected
+    Absyn.Path path;
+    String key;
+  algorithm
+    if isRecording(walk) then
+      return;
+    end if;
+
+    for e in SCodeUtil.getClassElements(InstNode.definition(cls)) loop
+      path := importedPath(name, e);
+
+      if AbsynUtil.pathIsQual(path) then
+        key := "import " + AbsynUtil.pathString(path);
+
+        if not UnorderedSet.contains(key, walk.walked) then
+          UnorderedSet.add(key, walk.walked);
+          walkPath(Absyn.Path.FULLYQUALIFIED(path), cls, walk);
+        end if;
+      end if;
+    end for;
+  end walkUsedImport;
+
+  function importedPath
+    "Returns the path of the element that an import makes visible under the given
+     name, or only the name if it doesn't."
+    input String name;
+    input SCode.Element element;
+    output Absyn.Path path = Absyn.IDENT(name);
+  algorithm
+    path := match element
+      local
+        Absyn.Path imp_path;
+        String imp_name;
+        list<Absyn.GroupImport> groups;
+
+      case SCode.IMPORT(imp = Absyn.Import.QUAL_IMPORT(path = imp_path))
+        guard AbsynUtil.pathLastIdent(imp_path) == name
+        then imp_path;
+
+      case SCode.IMPORT(imp = Absyn.Import.NAMED_IMPORT(name = imp_name, path = imp_path))
+        guard imp_name == name
+        then imp_path;
+
+      case SCode.IMPORT(imp = Absyn.Import.GROUP_IMPORT(prefix = imp_path, groups = groups))
+        algorithm
+          for g in groups loop
+            path := match g
+              case Absyn.GroupImport.GROUP_IMPORT_NAME()
+                guard g.name == name
+                then AbsynUtil.joinPaths(imp_path, Absyn.IDENT(g.name));
+              case Absyn.GroupImport.GROUP_IMPORT_RENAME()
+                guard g.rename == name
+                then AbsynUtil.joinPaths(imp_path, Absyn.IDENT(g.name));
+              else path;
+            end match;
+          end for;
+        then
+          path;
+
+      else path;
+    end match;
+  end importedPath;
 
   function foundComponent
     "Records a component declared in the given class, and walks it if it's
@@ -1588,7 +1658,7 @@ protected
         then
           ();
 
-      // The other imports are only walked for their uses.
+      // The other imports are only walked for their uses, or when a name is found through them, see walkUsedImport.
       case SCode.IMPORT()
         guard isRecording(walk)
         algorithm

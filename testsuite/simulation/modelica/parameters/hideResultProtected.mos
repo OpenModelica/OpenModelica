@@ -1,0 +1,61 @@
+// name:      hideResultProtected
+// keywords:  protected, hide result, annotation
+// status:    correct
+// teardown_command: rm -rf hideResultProtected_* hideResultProtected hideResultProtected.exe hideResultProtected.log hideResultProtected.makefile output.log
+//
+// MLS 3.7, section 18.7: a protected variable with HideResult = false is a
+// part of the simulation result.
+
+loadString("
+model hideResultProtected
+  model Sub
+    Real y = 2*time;
+  protected
+    Real z = 3*time annotation(HideResult = false);
+    Real w = 4*time;
+  end Sub;
+  Sub sub;
+  Real a = time;
+protected
+  Real shown = time + 1 annotation(HideResult = false);
+  Real hidden = time + 2 annotation(HideResult = true);
+  Real notShown = time + 3;
+  parameter Real p = 4 annotation(HideResult = false);
+end hideResultProtected;
+"); getErrorString();
+simulate(hideResultProtected); getErrorString();
+readSimulationResultVars("hideResultProtected_res.mat"); getErrorString();
+{val(shown, 1.0), val(p, 0.0), val(sub.z, 1.0)};
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(hideResultProtected, fileNamePrefix="hideResultProtected_NB"); getErrorString();
+readSimulationResultVars("hideResultProtected_NB_res.mat"); getErrorString();
+{val(shown, 1.0), val(p, 0.0), val(sub.z, 1.0)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "hideResultProtected_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'hideResultProtected', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {"a", "p", "shown", "sub.y", "sub.z", "time"}
+// ""
+// {2.0, 4.0, 3.0}
+// true
+// ""
+// record SimulationResult
+//     resultFile = "hideResultProtected_NB_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'hideResultProtected_NB', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {"a", "p", "shown", "sub.y", "sub.z", "time"}
+// ""
+// {2.0, 4.0, 3.0}
+// endResult

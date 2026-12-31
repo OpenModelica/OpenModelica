@@ -16,6 +16,8 @@ testDAE10.mos \
 testDAEModeFileSplit_Issue4851.mos \
 testDAEModeNominal.mos \
 testDAEModeEventJacobianProbe.mos \
+testDAEModeNewPivots.mos \
+testDAEModeInitialStep.mos \
 testDAEModeNoResiduals.mos \
 testDAEModeVariableIndex.mos \
 illegalDerInput.mos \
@@ -23,7 +25,11 @@ testDAEModeSolverMethod.mos \
 testDAEModeTimeEventTinyStep.mos \
 testDAEModeStateSetAndDummyStates.mos \
 testDAEModeCSEInit.mos \
+testDAEModeReinit.mos \
+testDAEModeColorStages.mos \
+testDAEModeDelayedJumps.mos \
 sharedAsserts.mos \
+daeModeAsserts.mos \
 
 # Dependency files that are not .mo .mos or Makefile
 # Add them here or they will be cleaned.

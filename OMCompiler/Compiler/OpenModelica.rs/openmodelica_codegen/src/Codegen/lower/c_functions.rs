@@ -9,8 +9,9 @@ pub(crate) struct NativeFn {
     pub(super) return_level: u32,
     /// The generated functions a call can reach.
     pub(super) functions: Arc<HashMap<String, c_runtime::CFunction>>,
-    /// The array locals on the stack: their sizes and the local with their data.
-    pub(super) stack_arrays: HashMap<u32, (Vec<i32>, u32)>,
+    /// The array locals on the stack or of constants: their sizes and the local
+    /// with their data.
+    pub(super) fixed_arrays: HashMap<u32, (Vec<i32>, u32)>,
 }
 
 pub(crate) struct NativeFunction {
@@ -64,15 +65,12 @@ pub(super) fn variable(
             if c_arrays::record_array(t).is_some() {
                 arrays.push(c_arrays::CSlot::array(slot));
             }
+            if let Some((elem, _)) = c_arrays::struct_record_array(t) {
+                arrays.push(c_arrays::record_array_slot(slot, t, elem)?);
+            }
             if c_records::struct_record(t).is_some() {
                 arrays.push(c_records::slot(t, slot)?);
             }
-            locals.insert(name.to_string(), (slot, t.clone()));
-            Ok(vec![slot])
-        }
-        None if let Some((elem, _)) = c_arrays::struct_record_array(t) => {
-            let slot = alloc(VTy::Ptr);
-            arrays.push(c_arrays::record_array_slot(slot, t, elem)?);
             locals.insert(name.to_string(), (slot, t.clone()));
             Ok(vec![slot])
         }
@@ -105,8 +103,7 @@ fn compile_native_constructor(
         .into_iter()
         .map(|v| var_name_ty(v))
         .collect::<Result<Vec<_>>>()?;
-    let input = |t: &SigTy| c_runtime::c_value(t) || c_arrays::struct_record_array(t).is_some();
-    if !ins.iter().all(|(_, t)| input(t) && *t != SigTy::Ptr) {
+    if !ins.iter().all(|(_, t)| c_runtime::c_value(t)) {
         return Err(NOT_LOWERED);
     }
     let mut c_name = String::from("omc_");
@@ -136,7 +133,7 @@ fn compile_native_constructor(
         ctx.emit(I::I32Add);
         ctx.emit(I::LocalSet(dst));
         match t {
-            SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str => {
+            SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str | SigTy::Ptr => {
                 ctx.emit(I::LocalGet(dst));
                 ctx.emit(I::LocalGet(input));
                 ctx.emit(c_runtime::scalar_store(t.vty(), 0));
@@ -149,10 +146,7 @@ fn compile_native_constructor(
             _ => {
                 let size = c_records::layout(t).map_or(c_arrays::base_array_size(), |l| l.size);
                 c_records::copy_bytes(&mut ctx, input, dst, size);
-                match c_arrays::value_array(t).is_some()
-                    || c_arrays::record_array(t).is_some()
-                    || c_arrays::struct_record_array(t).is_some()
-                {
+                match c_arrays::base_array_type(t) {
                     true => {
                         ctx.emit(I::LocalGet(dst));
                         ctx.emit(c_arrays::call("omc_array_retain", &[c_arrays::A::P], None));
@@ -200,11 +194,7 @@ pub(crate) fn compile_native_function(
         .into_iter()
         .map(|v| var_name_ty(v))
         .collect::<Result<Vec<_>>>()?;
-    if let Some((_, t)) = ins
-        .iter()
-        .find(|(_, t)| !c_runtime::c_param(t))
-        .or_else(|| outs.iter().find(|(_, t)| !c_runtime::c_value(t)))
-    {
+    if let Some((_, t)) = ins.iter().chain(&outs).find(|(_, t)| !c_runtime::c_value(t)) {
         note_type(t);
         return Err(NOT_LOWERED);
     }
@@ -275,7 +265,7 @@ pub(crate) fn compile_native_function(
     ctx.native_fn = Some(NativeFn {
         return_level: ctx.ctrl_depth,
         functions: functions.clone(),
-        stack_arrays: HashMap::default(),
+        fixed_arrays: HashMap::default(),
     });
     ctx.c_slots = arrays;
     // C's `varInitLocal`, in the order of the declarations.
@@ -284,6 +274,7 @@ pub(crate) fn compile_native_function(
         written = None;
     }
     let mut done = Vec::new();
+    let mut borrowed = HashSet::default();
     for v in &**variableDeclarations {
         let (n, t) = var_name_ty(v)?;
         match ctx.locals.get(&n) {
@@ -291,11 +282,15 @@ pub(crate) fn compile_native_function(
                 let slot = *slot;
                 let output = outs.iter().any(|(o, _)| *o == n);
                 let borrow = written.as_ref().is_some_and(|w| !w.contains(n.as_str())) && !output;
-                c_arrays::init_var(&mut ctx, v, slot, borrow, !output)?;
+                if borrow && c_arrays::borrow_literal(&mut ctx, v, slot) {
+                    borrowed.insert(slot);
+                } else {
+                    c_arrays::init_var(&mut ctx, v, slot, !output)?;
+                }
             }
             Some((slot, _)) if c_arrays::record_array(&t).is_some() || c_arrays::struct_record_array(&t).is_some() => {
                 let slot = *slot;
-                c_arrays::init_record_array(&mut ctx, v, slot)?;
+                c_arrays::init_record_array(&mut ctx, v, slot, None)?;
             }
             Some((slot, _)) if c_records::struct_record(&t).is_some() => {
                 let slot = *slot;
@@ -304,11 +299,12 @@ pub(crate) fn compile_native_function(
             _ => init_var(&mut ctx, v, &mut done, body)?,
         }
     }
+    ctx.c_slots.retain(|s| !borrowed.contains(&s.local));
     compile_stmts(&mut ctx, body)?;
     ctx.emit(I::End);
     // `_return:`
     for (k, ptr) in out_ptrs.iter().enumerate() {
-        if c_arrays::value_array(&out_tys[k + 1]).is_some() || c_arrays::record_array(&out_tys[k + 1]).is_some() {
+        if c_arrays::base_array_type(&out_tys[k + 1]) {
             c_arrays::store_output(&mut ctx, out_vals[k + 1][0], *ptr, &out_tys[k + 1])?;
             continue;
         }
@@ -328,9 +324,7 @@ pub(crate) fn compile_native_function(
         ctx.emit(I::End);
     }
     match (out_tys.first(), dest) {
-        (Some(t), true) if c_arrays::value_array(t).is_some() || c_arrays::record_array(t).is_some() => {
-            c_arrays::move_to(&mut ctx, out_vals[0][0], 0)
-        }
+        (Some(t), true) if c_arrays::base_array_type(t) => c_arrays::move_to(&mut ctx, out_vals[0][0], 0),
         (Some(t), true) if c_records::struct_record(t).is_some() => c_records::move_to(&mut ctx, t, out_vals[0][0], 0)?,
         (Some(t), true) => c_runtime::store_value(&mut ctx, 0, t, &out_vals[0]),
         (Some(t), false) => {
@@ -371,10 +365,7 @@ pub(crate) fn compile_native_function(
 }
 
 fn input_size(t: &SigTy) -> Option<u32> {
-    if c_arrays::value_array(t).is_some()
-        || c_arrays::record_array(t).is_some()
-        || c_arrays::struct_record_array(t).is_some()
-    {
+    if c_arrays::base_array_type(t) {
         return Some(c_arrays::base_array_size());
     }
     c_records::struct_record(t)?;
@@ -505,8 +496,7 @@ fn written_vars(stmts: &List<metamodelica::Ref<DAE::Statement>>, out: &mut HashS
         | S::STMT_TERMINATE { .. }
         | S::STMT_NORETCALL { .. }
         | S::STMT_RETURN { .. }
-        | S::STMT_BREAK { .. }
-        | S::STMT_CONTINUE { .. } => true,
+        | S::STMT_BREAK { .. } => true,
         _ => false,
     })
 }

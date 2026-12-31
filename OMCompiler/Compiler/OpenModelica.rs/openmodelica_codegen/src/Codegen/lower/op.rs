@@ -94,6 +94,35 @@ impl CFn {
     }
 }
 
+/// `x * y + z` with one rounding if the CPU can, with the signs of `x * y` and
+/// `z`. The operands are `[x, y, z]`, or `[z, x, y]`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct MulAdd {
+    pub(crate) addend_first: bool,
+    pub(crate) neg_product: bool,
+    pub(crate) neg_addend: bool,
+}
+
+/// The `base_array_t` of a constant array, which owns nothing.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CArray {
+    pub(crate) ndims: u32,
+    /// The block of the sizes, which starts with its reference count.
+    pub(crate) sizes: Arc<[u8]>,
+    pub(crate) data: Arc<[u8]>,
+}
+
+impl CArray {
+    /// The addresses in the struct: their offset, the constant bytes that they
+    /// point into, and where.
+    pub(crate) fn addresses(&self) -> [(u32, &Arc<[u8]>, u32); 2] {
+        [
+            (c_arrays::dim_size_off(), &self.sizes, c_layout::ptr_size()),
+            (c_arrays::data_off(), &self.data, 0),
+        ]
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Op {
     Wasm(we::Instruction<'static>),
@@ -111,12 +140,15 @@ pub(crate) enum Op {
     CInts(Arc<[i32]>),
     /// Push the address of constant bytes, aligned to 8.
     CConst(Arc<[u8]>),
+    /// Push the address of a constant `base_array_t`.
+    CArray(Arc<CArray>),
     /// Push the address of a variable of the C runtime.
     CSymbol(&'static str),
     /// Push the address of the constant with this name.
     CNamed(Arc<str>),
     /// `[address, index]` to `address + index * scale`.
     PtrIndex(u32),
+    F64MulAdd(MulAdd),
     /// Push a C `long`.
     CLong(i32),
     /// Push a C `size_t`.

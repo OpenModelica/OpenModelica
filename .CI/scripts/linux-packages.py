@@ -185,6 +185,9 @@ def system_needs(root, machine, provided):
     missing = []
     for rel in tree_paths(root):
         path = os.path.join(root, rel)
+        # The FMU libraries for FreeBSD, which is not always in the ELF header.
+        if re.match(r'(.*/)?lib/[^/]*-freebsd/', rel):
+            continue
         if os.path.islink(path) or not os.path.isfile(path) or elf_machine(path) != machine:
             continue
         for soname, versions in elf_needs(path).items():

@@ -15,7 +15,6 @@ end HelloFMI20World;
 
 buildModelFMU(HelloFMI20World, version="2.0"); getErrorString();
 importFMU("HelloFMI20World.fmu"); getErrorString();
-setCommandLineOptions("--allowNonStandardModelica=reinitInAlgorithms"); getErrorString();
 loadFile("HelloFMI20World_me_FMU.mo"); getErrorString();
 simulate(HelloFMI20World_me_FMU); getErrorString();
 
@@ -31,8 +30,6 @@ val(x, 1);  // 7.3945
 // Notification: Finished FMU for platform 'static' (1/1).
 // "
 // "HelloFMI20World_me_FMU.mo"
-// ""
-// true
 // ""
 // true
 // ""

@@ -2,8 +2,8 @@
 # links against under `--simCodeTarget=C+Rust`. The generated sources are byte for
 # byte the ones `--simCodeTarget=C` produces; only the runtime behind them differs.
 #
-# Nothing here re-implements a driver or an integrator: those, the event handling
-# and the result writers are the same crates the `wasm-jit` target runs
+# Nothing here implements a driver or an integrator: those, the event handling
+# and the result writers are crates of their own, which omc runs an FMU with
 # (`openmodelica_sim_meta`, `openmodelica_solvers`, `openmodelica_mat_writer`).
 # What this crate adds is the C ABI: mirrors of `simulation_data.h` (src/abi.rs),
 # the region map that lays the driver's flat `SimData` over `DATA`'s own arrays
@@ -32,14 +32,14 @@ default = ["standalone", "system-lapack", "faer"]
 # has no system LAPACK. A native FMU turns it off -- 2.5 MB of the binary -- and
 # falls back to the ports; a model wanting the routines only faer serves
 # (`dggev`, `dhgeqz`, `dtrevc`) links the system LAPACK instead.
-faer = ["openmodelica_lapack/faer-backend", "openmodelica_nls/faer", "openmodelica_sim_meta/faer"]
+faer = ["openmodelica_lapack/faer-backend", "openmodelica_nls/faer"]
 # The `d*_` Fortran ABI for the model's own `external "FORTRAN 77"` LAPACK calls
 # (`Modelica.Math.Matrices.*`). An executable leaves those to the system
 # liblapack -- defining them here would collide with it -- but an FMU has to carry
 # them, as a C FMU carries f2c's `dgesv`.
 fmu-lapack = ["openmodelica_lapack/fortran-abi"]
-# The FMI component: the state machine `openmodelica_fmi3_wasm` also serves the
-# wasm FMU with, driven here over `CEngine`. It replaces the C
+# The FMI interface: the state machine of `openmodelica_fmi3_wasm`, driven here
+# over `CEngine`. It replaces the C
 # `fmi-export/fmu2_model_interface.c`, whose Co-Simulation offers only Euler and
 # CVODE where this one has the whole solver set.
 fmi = ["dep:openmodelica_fmi3_wasm", "dep:openmodelica_fmi_state_machine"]
@@ -47,15 +47,8 @@ fmi = ["dep:openmodelica_fmi3_wasm", "dep:openmodelica_fmi_state_machine"]
 # does: a source-code FMU's own manifest names it, so its build needs no
 # environment.
 fmu-runtime = ["fmi"]
-# The fmi-ls-wasm component interfaces over that API: the wasm FMU.
-fmi-wit = ["fmi", "dep:wit-bindgen"]
-# wasm32 for a native omc: `optimize()` with omc's Ipopt.
-ipopt-host = ["openmodelica_sim_meta/ipopt-host"]
-# The executable links `-llapack`; an FMU and the wasm runtime link none and keep
-# the port.
+# The executable links `-llapack`; an FMU links none and keeps the port.
 system-lapack = ["openmodelica_nls/system-lapack"]
-# The wasm-jit runtime module's: `omc_lapack` imports instead.
-host-lapack = ["openmodelica_nls/host-lapack"]
 # The simulation executable's half: the `_main_*` entry points, the result file,
 # `-variableFilter`, `-iif` and `-saveInitialGuess_system`. An FMU has none of
 # them -- the importer owns the run -- and without it the Arrow, regex and
@@ -108,7 +101,6 @@ openmodelica_fmi3_wasm = { path = "../../../Compiler/OpenModelica.rs/openmodelic
   "cs",
 ], optional = true }
 openmodelica_fmi_state_machine = { path = "../../../Compiler/OpenModelica.rs/openmodelica_fmi_state_machine", optional = true }
-wit-bindgen = { version = "0.63", default-features = false, features = ["macros", "realloc"], optional = true }
 
 [build-dependencies]
 # Compiles src/shim.c -- the setjmp/longjmp and printf-varargs half of the ABI.

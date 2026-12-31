@@ -84,7 +84,9 @@ pub(crate) fn pick_up_model_data(
 
     data.sv0 = (0..data.dim.nx).map(|i| data.v0[i] * data.bounds.scal_f[i]).collect();
     data.snapshot = read_snapshot(&mut data);
-    print_some_model_infos(&mut data);
+    if omclog::active(omclog::STDOUT) {
+        print_some_model_infos(&mut data);
+    }
     if let Some(err) = data.model.err {
         return Err(err);
     }
@@ -592,6 +594,15 @@ pub(crate) fn allocate_der_struct(data: &mut OptData) -> Result<()> {
         data.opt.jac_c.is_some(),
         data.opt.jac_d.is_some(),
     ];
+    if !data.s.matrix[2] && data.dim.nx > 0 {
+        omclog::error!(
+            omclog::STDOUT,
+            false,
+            "The optimization needs symbolic Jacobians, but the compiler could not generate them. \
+             See the messages of the compiler.",
+        );
+        return Err(super::OPTIMIZATION_FAILED);
+    }
     data.s.j[0] = flags_bool((n_j + 1) * nv);
     data.s.j[1] = flags_bool(n_j2 * nv);
     data.s.j[2] = flags_bool(ncf * nv);
@@ -1030,7 +1041,7 @@ fn initial_guess_sim(data: &mut OptData, o: i32) -> Result<i32> {
         .iter()
         .map(|&i| data.names.get(i as usize).map(String::as_str).unwrap_or(""))
         .collect();
-    let mut ext = crate::extinput::ExtInputHook::load_reals(&opt.inputs, &input_names, data.model.layout.real_off);
+    let mut ext = crate::extinput::ExtInputHook::load_reals(&opt.inputs, &input_names, data.model.layout.real_off)?;
     // The file drives the inputs for the guess only; the Ipopt iterations take
     // theirs from `vopt`.
     let _armed = ext.as_mut().map(crate::extinput::arm);

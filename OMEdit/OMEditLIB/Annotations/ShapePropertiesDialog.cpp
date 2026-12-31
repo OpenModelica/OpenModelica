@@ -880,7 +880,7 @@ bool ShapePropertiesDialog::applyShapeProperties()
           mpShapeAnnotation->setImageSource(imageByteArray.toBase64());
         }
       }
-      mpShapeAnnotation->setImage(mpPreviewImageLabel->pixmap(Qt::ReturnByValue).toImage());
+      mpBitmapAnnotation->loadImage();
     } else {
       /* find the class to create a relative path */
       MainWindow *pMainWindow = MainWindow::instance();
@@ -893,7 +893,7 @@ bool ShapePropertiesDialog::applyShapeProperties()
       QString relativeImagePath = classDirectory.relativeFilePath(mpFileTextBox->text());
       mpShapeAnnotation->setFileName(QString("modelica://").append(pLibraryTreeItem->getNameStructure()).append("/").append(relativeImagePath));
       mpShapeAnnotation->setImageSource("");
-      mpShapeAnnotation->setImage(mpPreviewImageLabel->pixmap(Qt::ReturnByValue).toImage());
+      mpBitmapAnnotation->loadImage();
     }
   }
 

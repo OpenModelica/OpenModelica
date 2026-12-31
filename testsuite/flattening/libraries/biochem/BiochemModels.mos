@@ -72,16 +72,20 @@ checkModel(BioChem.Examples.GlucoseInsulinModel.Utilities.Reactions.GlucoseUptak
 // - sub-expression \"0.002 + vgph.m[2].c\" has unit \"mol/l\"
 // - sub-expression \"vgph.m[1].c/vgph.bamp\" has unit \"Mmol.m-6\"
 // "
-// "Check of BioChem.Examples.CircadianOscillator.Container completed successfully.
+// "Check of BioChem.Examples.CircadianOscillator.Container completed successfully with 4 warning(s).
 // The model is globally balanced with 252 equation(s) and variable(s).
 // 180 of these are trivial equation(s)."
-// ""
-// "Check of BioChem.Examples.CircadianOscillator.Nucleus completed successfully.
+// "[BioChem 1.1.3/Examples/CircadianOscillator.mo:51:5-52:83:writable] Warning: Connecting two signal sources while connecting nucleus.y3_node.V to cytoplasm.y3_node.V.
+// [BioChem 1.1.3/Examples/CircadianOscillator.mo:49:5-50:82:writable] Warning: Connecting two signal sources while connecting cytoplasm.y2_node.V to nucleus.y2_node.V.
+// [BioChem 1.1.3/Examples/CircadianOscillator.mo:47:5-48:82:writable] Warning: Connecting two signal sources while connecting nucleus.y6_node.V to cytoplasm.y6_node.V.
+// [BioChem 1.1.3/Examples/CircadianOscillator.mo:45:5-46:83:writable] Warning: Connecting two signal sources while connecting cytoplasm.y5_node.V to nucleus.y5_node.V.
+// "
+// "Check of BioChem.Examples.CircadianOscillator.Nucleus completed with 1 error(s).
 // The model has 99 equation(s) and 101 variables(s).
 // 70 of these are trivial equation(s).
 // Error: The model has 2 equation(s) too few."
 // ""
-// "Check of BioChem.Examples.CircadianOscillator.Cytoplasm completed successfully.
+// "Check of BioChem.Examples.CircadianOscillator.Cytoplasm completed with 1 error(s).
 // The model has 142 equation(s) and 144 variables(s).
 // 100 of these are trivial equation(s).
 // Error: The model has 2 equation(s) too few."
@@ -90,19 +94,32 @@ checkModel(BioChem.Examples.GlucoseInsulinModel.Utilities.Reactions.GlucoseUptak
 // The model is globally balanced with 148 equation(s) and variable(s).
 // 101 of these are trivial equation(s)."
 // ""
-// "Check of BioChem.Examples.CaOscillations.Cytosol completed successfully.
+// "Check of BioChem.Examples.CaOscillations.Cytosol completed successfully with 1 warning(s).
 // The model is globally balanced with 60 equation(s) and variable(s).
 // 44 of these are trivial equation(s)."
-// ""
-// "Check of BioChem.Examples.CaOscillations.Endoplasmic_Reticulum completed successfully.
+// "[BioChem 1.1.3/Examples/CaOscillations.mo:66:5-67:164:writable] Warning: Connecting two signal sources while connecting Ca_Cyt.n1.V to endoplasmicReticulum.Ca_Cyt_node.V.
+// "
+// "Check of BioChem.Examples.CaOscillations.Endoplasmic_Reticulum completed with 1 error(s).
 // The model has 37 equation(s) and 38 variables(s).
 // 26 of these are trivial equation(s).
 // Error: The model has 1 equation(s) too few."
 // ""
-// "Check of BioChem.Examples.GlucoseInsulinModel.GlucoseInsulinModel completed successfully with 6 warning(s).
+// "Check of BioChem.Examples.GlucoseInsulinModel.GlucoseInsulinModel completed successfully with 18 warning(s).
 // The model is globally balanced with 687 equation(s) and variable(s).
 // 532 of these are trivial equation(s)."
-// "[BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:277:9-277:29:writable] Warning: The following equation is INCONSISTENT due to specified unit information: PlasmaInsulin.i_signal = PlasmaInsulin.i_p/PlasmaInsulin.V_I
+// "[BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:233:9-234:98:writable] Warning: Connecting two signal sources while connecting BetaCell.S_calc.n1.V to BetaCell.S_connector.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:227:9-228:66:writable] Warning: Connecting two signal sources while connecting BetaCell.I_po_connector.V to BetaCell.I_po_signal.n1.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:429:9-430:65:writable] Warning: Connecting two signal sources while connecting EndogenousGlucoseProduction.EGP_calc.n1.V to EndogenousGlucoseProduction.EGP_connector.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:368:9-369:107:writable] Warning: Connecting two signal sources while connecting LiverInsulin.I_l.n1.V to LiverInsulin.I_connector.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:272:9-273:65:writable] Warning: Connecting two signal sources while connecting PlasmaInsulin.I_p.n1.V to PlasmaInsulin.I_connector.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:270:9-271:95:writable] Warning: Connecting two signal sources while connecting PlasmaInsulin.I_p_signal.n1.V to PlasmaInsulin.I_p_connector.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:268:9-269:66:writable] Warning: Connecting two signal sources while connecting PlasmaInsulin.I_signal.n1.V to PlasmaInsulin.I_signal_connector.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:334:9-335:67:writable] Warning: Connecting two signal sources while connecting PlasmaGlucose.G_signal.n1.V to PlasmaGlucose.G_signal_connector.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:332:9-333:80:writable] Warning: Connecting two signal sources while connecting PlasmaGlucose.G_p_signal.n1.V to PlasmaGlucose.G_p_connector.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:330:9-331:64:writable] Warning: Connecting two signal sources while connecting PlasmaGlucose.G_p.n1.V to PlasmaGlucose.G_connector.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:510:9-511:65:writable] Warning: Connecting two signal sources while connecting TissueGlucose.G_t.n1.V to TissueGlucose.G_connector.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:148:9-149:65:writable] Warning: Connecting two signal sources while connecting GastroIntestinalTract.Ra_calc.n1.V to GastroIntestinalTract.Ra_connector.V.
+// [BioChem 1.1.3/Examples/GlucoseInsulinModel.mo:277:9-277:29:writable] Warning: The following equation is INCONSISTENT due to specified unit information: PlasmaInsulin.i_signal = PlasmaInsulin.i_p/PlasmaInsulin.V_I
 // Warning: The units of following sub-expressions need to be equal:
 // - sub-expression \"PlasmaInsulin.i_p/PlasmaInsulin.V_I\" has unit \"Mmol.m-6\"
 // - sub-expression \"PlasmaInsulin.i_signal\" has unit \"mol/l\"

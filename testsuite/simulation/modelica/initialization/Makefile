@@ -4,6 +4,8 @@ TESTFILES = \
 array_algorithm.mos \
 boundParameterExpUnfixed.mos \
 bug_2207.mos \
+FixedStartParameterAlias.mos \
+IntegerRedundantStart.mos \
 bug_2263.mos \
 bug_2504.mos \
 bug_2566.mos \
@@ -36,7 +38,10 @@ gaspropreties.mos \
 homotopy1.mos \
 homotopy2.mos \
 homotopy3.mos \
+homotopyAdaptiveEnd.mos \
 homotopyDisjoint.mos \
+homotopyJacobian.mos \
+HomotopyFallback.mos \
 homotopy4.mos \
 homotopy4_solver.mos \
 homotopy5.mos \
@@ -48,14 +53,18 @@ initStartValueCycle.mos \
 initStartValueCycle2.mos \
 OpenIPSL_AC8B_total.mos \
 initial_equation.mos \
+DiscreteRealSystem.mos \
 InitialArrayEquationRows.mos \
 InitialBindingPriority.mos \
+OverrideAliasStart.mos \
+OverdeterminedParameters.mos \
 parameters.mos \
 parameterWithoutBinding.mos \
 pre1.mos \
 pre2.mos \
 pre3.mos \
 RecursiveTearingLambda0.mos \
+RedundantRounding.mos \
 TearingTieStartValue.mos \
 setNumberOfInitLambda.mos \
 scaling1.mos \
@@ -77,6 +86,7 @@ underdeterminedTest5.mos \
 underdeterminedTest6.mos \
 unfixedParameter1.mos \
 unfixedParameter2.mos \
+unfixedParameterMinMax.mos \
 autoFixed.mos \
 OverdeterminedInitialization.Electrical.Test3PhaseSystemsFullInitial.mos \
 OverdeterminedInitialization.Fluid.DynamicPipeInitialValues.mos \

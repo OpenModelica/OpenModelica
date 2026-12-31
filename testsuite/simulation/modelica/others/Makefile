@@ -2,7 +2,6 @@ TEST = ../../../rtest -v
 
 TESTFILES = \
 world.mos \
-InfoJsonNotParsed.mos \
 noemit.mos \
 resultFileFlag.mos \
 resultFileFlagRealTime.mos \
@@ -29,6 +28,7 @@ CombiTable1DBug.mos \
 CombiTimeTableTest.mos \
 CombiTimeTableTimeScale.mos \
 ComplexAlgebraicLoop.mos \
+CsvInputDiscrete.mos \
 ComplexFun.mos \
 DiscreteVectorStateSpace.mos \
 Elevator.mos \
@@ -90,6 +90,7 @@ Ticket5129.mos \
 ResultFileArrow.mos \
 ResultFileArrowTimeAlias.mos \
 StateDerivativeAliases.mos \
+FilterSimulationResultsCsvParameter.mos \
 FilterSimulationResultsCsvTime.mos \
 DiffSimulationResultsAlgorithm.mos \
 DiffSimulationResultsOneRow.mos \
@@ -98,7 +99,9 @@ FilterSimulationResultsRemoveDescription.mos \
 ResultFileEnumeration.mos \
 ResultFileEnumerationInitXml.mos \
 VariableFilter.mos \
+VariableFilterAlias.mos \
 CsvParameterAlias.mos \
+UnknownResultFormat.mos \
 ValResultFormats.mos \
 WhenReinitAlgorithm.mos \
 WhenStatement4.mos \

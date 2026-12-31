@@ -40,5 +40,6 @@ getErrorString();
 //   der(b) = 0.0;
 // end p.C;
 // "
-// ""
+// "[<interactive>:8:7-8:20:writable] Warning: The kind of the base class is not allowed: model A extends package types.
+// "
 // endResult

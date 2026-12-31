@@ -9,6 +9,10 @@ if(WIN32)
 else()
   target_sources(ParModelicaAuto PRIVATE pm_posix_timer.cpp)
 endif()
+if(MSVC)
+  # The data of the runtime comes from SimulationRuntimeC.dll.
+  target_compile_definitions(ParModelicaAuto PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN IMPORT_INTO)
+endif()
 
 
 target_link_libraries(ParModelicaAuto PUBLIC omc::simrt::runtime)

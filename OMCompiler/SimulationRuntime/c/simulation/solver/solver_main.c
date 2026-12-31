@@ -43,6 +43,7 @@
 #include "events.h"
 #include "util/varinfo.h"
 #include "util/omc_strdup.h"
+#include "simulation/arrayIndex.h"
 #include "model_help.h"
 #include "simulation/solver/epsilon.h"
 #include "simulation/solver/external_input.h"
@@ -68,6 +69,7 @@
 #include <string.h>
 #include <errno.h>
 #include <float.h>
+#include <limits.h>
 
 double** work_states;
 
@@ -122,7 +124,9 @@ int solver_main_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverIn
       data->simulationInfo->solverSteps = solverInfo->solverStats.nStepsTaken + solverInfo->solverStatsTmp.nStepsTaken;
     return retVal;
   case S_GBODE:
+    startSolverTimer();
     retVal = gbode_main(data, threadData, solverInfo);
+    stopSolverTimer();
     if(omc_flag[FLAG_SOLVER_STEPS])
       data->simulationInfo->solverSteps = solverInfo->solverStats.nStepsTaken + solverInfo->solverStatsTmp.nStepsTaken;
     return retVal;
@@ -159,6 +163,8 @@ int initializeSolverData(DATA* data, threadData_t *threadData, SOLVER_INFO* solv
   solverInfo->sampleEvents = 0;
   resetSolverStats(&solverInfo->solverStats);
   resetSolverStats(&solverInfo->solverStatsTmp);
+  solverInfo->pace = (SOLVER_PACE) {.time = data->simulationInfo->startTime};
+  solverInfo->loop = (SIMULATION_LOOP) {.budget = INFINITY};
 
   switch (solverInfo->solverMethod)
   {
@@ -331,7 +337,7 @@ int initializeModel(DATA* data, threadData_t *threadData, const char* init_initM
 
   /* read input vars */
   data->callback->input_function_init(data, threadData);
-  externalInputUpdate(data);
+  externalInputEvent(data);
   data->callback->input_function_updateStartValues(data, threadData);
   data->callback->input_function(data, threadData);
 
@@ -526,37 +532,75 @@ int finishSimulation(DATA* data, threadData_t *threadData, SOLVER_INFO* solverIn
   return retValue;
 }
 
-/*! \fn solver_main
+/* The number of steps from the step size. One step if the number is too large, as with
+ * a step size of 0. */
+void setNumberOfSteps(SIMULATION_INFO* simInfo)
+{
+  const double steps = round((simInfo->stopTime - simInfo->startTime)/simInfo->stepSize);
+  if (isnan(steps)) {
+    simInfo->numSteps = 0;
+  } else {
+    simInfo->numSteps = fabs(steps) < INT_MAX ? (modelica_integer) steps : 1;
+  }
+}
+
+/* Frees what solver_main_start allocated; retVal is the result of the simulation. */
+static void solver_main_end(DATA* data, threadData_t *threadData, SIMULATION_RUN* run, int retVal)
+{
+  if (data->real_time_sync.enabled) {
+    int tMaxLate=0;
+    const char *unit = prettyPrintNanoSec(data->real_time_sync.maxLate, &tMaxLate);
+    infoStreamPrint(OMC_LOG_RT, 0, "Maximum real-time latency was (positive=missed dealine, negative is slack): %d %s", tMaxLate, unit);
+  }
+#if !defined(OMC_MINIMAL_RUNTIME)
+  embedded_server_deinit(data->embeddedServerState);
+  embedded_server_unload_functions(run->embeddedServerLibrary);
+#endif
+  if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); }
+
+  /*  free external input data */
+  externalInputFree(data);
+
+  /* free SolverInfo memory */
+  freeSolverData(data, &run->solverInfo);
+
+  if (!retVal)
+    infoStreamPrint(OMC_LOG_SUCCESS, 0, "The simulation finished successfully.");
+
+  run->retVal = retVal;
+}
+
+/*! \fn solver_main_start
  *
  *  \param [ref] [data]
- *  \param [in]  [pInitMethod] user defined initialization method
- *  \param [in]  [pOptiMethod] user defined optimization method
- *  \param [in]  [pInitFile] extra argument for initialization-method "file"
- *  \param [in]  [initTime] extra argument for initialization-method "file"
+ *  \param [ref] [run]
+ *  \param [in]  [init_initMethod] user defined initialization method
+ *  \param [in]  [init_file] extra argument for initialization-method "file"
+ *  \param [in]  [init_time] extra argument for initialization-method "file"
  *  \param [in]  [solverID] selects the ode solver
- *  \param [in]  [outputVariablesAtEnd] ???
  *
- *  This is the main function of the solver, it performs the simulation.
+ *  Initializes the solver and the model. Afterwards run->integrating is set if
+ *  there is something to integrate, which solver_main_advance does. Otherwise
+ *  the simulation is over and run->retVal is its result.
  */
-int solver_main(DATA* data, threadData_t *threadData, const char* init_initMethod, const char* init_file,
-    double init_time, int solverID, const char* outputVariablesAtEnd, const char *argv_0)
+void solver_main_start(DATA* data, threadData_t *threadData, SIMULATION_RUN* run, const char* init_initMethod,
+    const char* init_file, double init_time, int solverID, const char *argv_0)
 {
-  int i;
-  int retVal = 1, initSolverInfo = 0;
-  unsigned int ui;
-  SOLVER_INFO solverInfo;
+  int retVal;
+  SOLVER_INFO *solverInfo = &run->solverInfo;
   SIMULATION_INFO *simInfo = data->simulationInfo;
-  void *dllHandle=NULL;
 
-  solverInfo.solverMethod = solverID;
+  run->embeddedServerLibrary = NULL;
+  solverInfo->solverMethod = solverID;
 
   /* do some solver specific checks */
-  switch(solverInfo.solverMethod)
+  switch(solverInfo->solverMethod)
   {
 #ifndef OMC_HAVE_IPOPT
   case S_OPTIMIZATION:
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Ipopt is needed but not available.");
-    return 1;
+    run->retVal = 1;
+    return;
 #endif
   default:
     break;
@@ -573,7 +617,7 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
   if ((simInfo->stepSize < simInfo->minStepSize) && (simInfo->stopTime > simInfo->startTime)){
     warningStreamPrint(OMC_LOG_STDOUT, 0, "The step-size %g is too small. Adjust the step-size to %g.", simInfo->stepSize, simInfo->minStepSize);
     simInfo->stepSize = simInfo->minStepSize;
-    simInfo->numSteps = round((simInfo->stopTime - simInfo->startTime)/simInfo->stepSize);
+    setNumberOfSteps(simInfo);
   }
   /* Check step size is not larger then stopTime-startTime, up to 6 decimals
    * Ignored when linearizing model */
@@ -593,8 +637,7 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
   /* For the DAEmode we need to initialize solverData before the initialization,
    * since the solver is used to obtain consistent values also via updateDiscreteSystem
    */
-  retVal = initializeSolverData(data, threadData, &solverInfo);
-  initSolverInfo = 1;
+  retVal = initializeSolverData(data, threadData, solverInfo);
 
   /* initialize all parts of the model */
   if (0 == retVal){
@@ -604,18 +647,18 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
 
   /* the nominal values are only final now */
   if (0 == retVal){
-    retVal = updateSolverNominals(data, threadData, &solverInfo);
+    retVal = updateSolverNominals(data, threadData, solverInfo);
   }
 
 #if !defined(OMC_MINIMAL_RUNTIME)
-  dllHandle = embedded_server_load_functions(omc_flagValue[FLAG_EMBEDDED_SERVER]);
+  run->embeddedServerLibrary = embedded_server_load_functions(omc_flagValue[FLAG_EMBEDDED_SERVER]);
   if (OMC_ERROR_RAISED()) {
     retVal = -1;
   }
   omc_real_time_sync_init(threadData, data);
   int port = 4841;
   /* If an embedded server is specified */
-  if (dllHandle != NULL) {
+  if (run->embeddedServerLibrary != NULL) {
     if (omc_flag[FLAG_EMBEDDED_SERVER_PORT]) {
       port = atoi(omc_flagValue[FLAG_EMBEDDED_SERVER_PORT]);
       /* In case of a bad conversion, don't spawn a server on port 0...*/
@@ -624,79 +667,63 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
       }
     }
   }
-  data->embeddedServerState = embedded_server_init(data, data->localData[0]->timeValue, solverInfo.currentStepSize, argv_0, omc_real_time_sync_update, port);
+  data->embeddedServerState = embedded_server_init(data, data->localData[0]->timeValue, solverInfo->currentStepSize, argv_0, omc_real_time_sync_update, port);
   /* If an embedded server is specified */
-  if (dllHandle != NULL) {
+  if (run->embeddedServerLibrary != NULL) {
     infoStreamPrint(OMC_LOG_STDOUT, 0, "The embedded server is initialized.");
   }
   wait_for_step(data->embeddedServerState);
 #endif
-  if(0 == retVal) {
-    retVal = -1;
-    /* if the model has no time changing variables skip the main loop*/
-    if(data->modelData->nVariablesReal == 0    &&
-       data->modelData->nVariablesInteger == 0 &&
-       data->modelData->nVariablesBoolean == 0 &&
-       data->modelData->nVariablesString == 0 ) {
-      /* prevent emit if noeventemit flag is used */
-      if (!(omc_flag[FLAG_NOEVENTEMIT])) {
-        sim_result.emit(&sim_result, data, threadData);
-      }
-
-      infoStreamPrint(OMC_LOG_SOLVER, 0, "The model has no time changing variables, no integration will be performed.");
-      solverInfo.currentTime = simInfo->stopTime;
-      data->localData[0]->timeValue = simInfo->stopTime;
-      overwriteOldSimulationData(data);
-      retVal = finishSimulation(data, threadData, &solverInfo, outputVariablesAtEnd);
-    } else {
-      /* starts the simulation main loop - standard solver interface */
-      if(omc_flag[FLAG_SOLVER_STEPS])
-        data->simulationInfo->solverSteps = 0;
-      if(solverInfo.solverMethod != S_OPTIMIZATION) {
-        sim_result.emit(&sim_result,data,threadData);
-      }
-
-      /* overwrite the whole ring-buffer with initialized values */
-      overwriteOldSimulationData(data);
-
-      /* store all values for non-dassl event search */
-      storeOldValues(data);
-
-      infoStreamPrint(OMC_LOG_SOLVER, 0, "Start numerical solver from %g to %g", simInfo->startTime, simInfo->stopTime);
-      retVal = data->callback->performSimulation(data, threadData, &solverInfo);
-      omc_alloc_interface.collect_a_little();
-      /* terminate the simulation, unless an error ended it */
-      if (!OMC_ERROR_FATAL()) {
-        finishSimulation(data, threadData, &solverInfo, outputVariablesAtEnd);
-      }
-      omc_alloc_interface.collect_a_little();
-    }
+  if(0 != retVal) {
+    solver_main_end(data, threadData, run, retVal);
+    return;
   }
 
-  if (data->real_time_sync.enabled) {
-    int tMaxLate=0;
-    const char *unit = prettyPrintNanoSec(data->real_time_sync.maxLate, &tMaxLate);
-    infoStreamPrint(OMC_LOG_RT, 0, "Maximum real-time latency was (positive=missed dealine, negative is slack): %d %s", tMaxLate, unit);
-  }
-#if !defined(OMC_MINIMAL_RUNTIME)
-  embedded_server_deinit(data->embeddedServerState);
-  embedded_server_unload_functions(dllHandle);
-#endif
-  if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); }
-
-  /*  free external input data */
-  externalInputFree(data);
-
-  /* free SolverInfo memory */
-  if (initSolverInfo)
-  {
-    freeSolverData(data, &solverInfo);
+  /* starts the simulation main loop - standard solver interface */
+  if(omc_flag[FLAG_SOLVER_STEPS])
+    data->simulationInfo->solverSteps = 0;
+  if(solverInfo->solverMethod != S_OPTIMIZATION) {
+    sim_result.emit(&sim_result,data,threadData);
   }
 
-  if (!retVal)
-    infoStreamPrint(OMC_LOG_SUCCESS, 0, "The simulation finished successfully.");
+  /* overwrite the whole ring-buffer with initialized values */
+  overwriteOldSimulationData(data);
 
-  return retVal;
+  /* store all values for non-dassl event search */
+  storeOldValues(data);
+
+  infoStreamPrint(OMC_LOG_SOLVER, 0, "Start numerical solver from %g to %g", simInfo->startTime, simInfo->stopTime);
+  run->integrating = TRUE;
+}
+
+/*! \fn solver_main_advance
+ *
+ *  \param [ref] [data]
+ *  \param [ref] [run]
+ *  \param [in]  [budget] seconds after which it returns between two steps
+ *
+ *  Integrates until the budget is spent or the simulation is over; then
+ *  run->integrating is not set anymore and run->retVal is the result.
+ */
+void solver_main_advance(DATA* data, threadData_t *threadData, SIMULATION_RUN* run, double budget)
+{
+  int retVal;
+
+  /* also if an external function jumps out of the loop */
+  run->integrating = FALSE;
+  run->solverInfo.loop.budget = budget;
+  retVal = data->callback->performSimulation(data, threadData, &run->solverInfo);
+  if (run->solverInfo.loop.paused) {
+    run->integrating = TRUE;
+    return;
+  }
+  omc_alloc_interface.collect_a_little();
+  /* terminate the simulation, unless an error ended it */
+  if (!OMC_ERROR_FATAL()) {
+    finishSimulation(data, threadData, &run->solverInfo, run->outputVariablesAtEnd);
+  }
+  omc_alloc_interface.collect_a_little();
+  solver_main_end(data, threadData, run, retVal);
 }
 
 /***************************************    EULER_EXP     *********************************/
@@ -742,78 +769,91 @@ static int ipopt_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverI
 }
 #endif
 
+/**
+ * @brief Find an element of an array variable by its name in the result file.
+ *
+ * @param name                Name to find.
+ * @param variable            Name of the array variable.
+ * @param dimension           Dimensions of the array variable.
+ * @param isStateDerivative   The name of an element is `der(x[1])`, not `der(x)[1]`.
+ * @return long               Index of the element, 0 for a scalar variable, -1 if there is none.
+ */
+static long findElement(const char *name, const char *variable, const DIMENSION_INFO *dimension, modelica_boolean isStateDerivative)
+{
+  const size_t length = strlen(name), variableLength = strlen(variable);
+  long element = -1;
+  size_t i;
+  char *elementName;
+
+  if (dimension->numberOfDimensions == 0) {
+    return strcmp(name, variable) == 0 ? 0 : -1;
+  }
+  if (length <= variableLength || strncmp(name, variable, variableLength - 1) != 0) {
+    return -1;
+  }
+  elementName = (char*) mmc_check_out_of_memory(malloc(length + 1));
+  for (i = 0; i < dimension->scalar_length && element < 0; i++) {
+    if ((size_t) printArrayElementName(elementName, length + 1, variable, dimension, i, isStateDerivative) == length
+        && strcmp(name, elementName) == 0) {
+      element = i;
+    }
+  }
+  free(elementName);
+  return element;
+}
+
+#define IS_STATE_DERIVATIVE(i) (mData->nStatesArray <= (i) && (i) < 2 * mData->nStatesArray)
+
+/* PRINT(value, negate) for the variable, parameter or alias `name` of one type.
+ * An alias of time has no variable or parameter behind it. */
+#define WRITE_OUTPUT_VAR(TYPE, type, PRINT) \
+  for (i = 0; i < mData->nVariables##TYPE##Array; i++) { \
+    k = findElement(name, mData->type##VarsData[i].info.name, &mData->type##VarsData[i].dimension, IS_STATE_DERIVATIVE(i)); \
+    if (k >= 0) PRINT(local->type##Vars[sInfo->type##VarsIndex[i] + k], FALSE); \
+  } \
+  for (i = 0; i < mData->nParameters##TYPE##Array; i++) { \
+    k = findElement(name, mData->type##ParameterData[i].info.name, &mData->type##ParameterData[i].dimension, FALSE); \
+    if (k >= 0) PRINT(sInfo->type##Parameter[sInfo->type##ParamsIndex[i] + k], FALSE); \
+  } \
+  for (i = 0; i < mData->nAlias##TYPE##Array; i++) { \
+    const DATA_ALIAS *a = &mData->type##Alias[i]; \
+    if (a->aliasType == ALIAS_TYPE_VARIABLE) { \
+      k = findElement(name, a->info.name, &mData->type##VarsData[a->nameID].dimension, IS_STATE_DERIVATIVE(a->nameID)); \
+      if (k >= 0) PRINT(local->type##Vars[sInfo->type##VarsIndex[a->nameID] + k], a->negate); \
+    } else if (a->aliasType == ALIAS_TYPE_PARAMETER) { \
+      k = findElement(name, a->info.name, &mData->type##ParameterData[a->nameID].dimension, FALSE); \
+      if (k >= 0) PRINT(sInfo->type##Parameter[sInfo->type##ParamsIndex[a->nameID] + k], a->negate); \
+    } \
+  }
+
+#define PRINT_REAL(value, negate) fprintf(stdout, ",%s=%.20g", name, (negate) ? -(value) : (value))
+#define PRINT_INTEGER(value, negate) fprintf(stdout, ",%s=" OMC_INT_FORMAT, name, (negate) ? -(value) : (value))
+#define PRINT_BOOLEAN(value, negate) fprintf(stdout, ",%s=%i", name, (negate) ? !(value) : (value))
+#define PRINT_STRING(value, negate) fprintf(stdout, ",%s=\"%s\"", name, omc_string_data(value))
+
 static void writeOutputVars(char* names, DATA* data)
 {
-  int i = 0;
-  char *p = NULL;
-  /* fix names to contain | instead of , for splitting */
+  const MODEL_DATA *mData = data->modelData;
+  const SIMULATION_INFO *sInfo = data->simulationInfo;
+  const SIMULATION_DATA *local = data->localData[0];
+  long i, k;
+  char *name;
+
+  /* separate the names with ! in place of the commas outside of subscripts */
   parseVariableStr(names);
-  p = strtok(names, "!");
 
-  fprintf(stdout, "time=%.20g", data->localData[0]->timeValue);
+  fprintf(stdout, "time=%.20g", local->timeValue);
 
-  while(p)
+  for (name = strtok(names, "!"); name; name = strtok(NULL, "!"))
   {
-    for(i = 0; i < data->modelData->nVariablesReal; i++)
-      if(!strcmp(p, data->modelData->realVarsData[i].info.name))
-        fprintf(stdout, ",%s=%.20g", p, (data->localData[0])->realVars[i]);
-    for(i = 0; i < data->modelData->nVariablesInteger; i++)
-      if(!strcmp(p, data->modelData->integerVarsData[i].info.name))
-        fprintf(stdout, ",%s=" OMC_INT_FORMAT, p, (data->localData[0])->integerVars[i]);
-    for(i = 0; i < data->modelData->nVariablesBoolean; i++)
-      if(!strcmp(p, data->modelData->booleanVarsData[i].info.name))
-        fprintf(stdout, ",%s=%i", p, (data->localData[0])->booleanVars[i]);
-    for(i = 0; i < data->modelData->nVariablesString; i++)
-      if(!strcmp(p, data->modelData->stringVarsData[i].info.name))
-        fprintf(stdout, ",%s=\"%s\"", p, omc_string_data((data->localData[0])->stringVars[i]));
-
-    for(i = 0; i < data->modelData->nAliasReal; i++)
-      if(!strcmp(p, data->modelData->realAlias[i].info.name))
-      {
-       if(data->modelData->realAlias[i].negate)
-         fprintf(stdout, ",%s=%.20g", p, -(data->localData[0])->realVars[data->modelData->realAlias[i].nameID]);
-       else
-         fprintf(stdout, ",%s=%.20g", p, (data->localData[0])->realVars[data->modelData->realAlias[i].nameID]);
-      }
-    for(i = 0; i < data->modelData->nAliasInteger; i++)
-      if(!strcmp(p, data->modelData->integerAlias[i].info.name))
-      {
-        if(data->modelData->integerAlias[i].negate)
-          fprintf(stdout, ",%s=" OMC_INT_FORMAT, p, -(data->localData[0])->integerVars[data->modelData->integerAlias[i].nameID]);
-        else
-          fprintf(stdout, ",%s=" OMC_INT_FORMAT, p, (data->localData[0])->integerVars[data->modelData->integerAlias[i].nameID]);
-      }
-    for(i = 0; i < data->modelData->nAliasBoolean; i++)
-      if(!strcmp(p, data->modelData->booleanAlias[i].info.name))
-      {
-        if(data->modelData->booleanAlias[i].negate)
-          fprintf(stdout, ",%s=%i", p, -(data->localData[0])->booleanVars[data->modelData->booleanAlias[i].nameID]);
-        else
-          fprintf(stdout, ",%s=%i", p, (data->localData[0])->booleanVars[data->modelData->booleanAlias[i].nameID]);
-      }
-    for(i = 0; i < data->modelData->nAliasString; i++)
-      if(!strcmp(p, data->modelData->stringAlias[i].info.name))
-        fprintf(stdout, ",%s=\"%s\"", p, omc_string_data((data->localData[0])->stringVars[data->modelData->stringAlias[i].nameID]));
-
-    /* parameters */
-    for(i = 0; i < data->modelData->nParametersReal; i++)
-      if(!strcmp(p, data->modelData->realParameterData[i].info.name))
-        fprintf(stdout, ",%s=%.20g", p, data->simulationInfo->realParameter[i]);
-
-    for(i = 0; i < data->modelData->nParametersInteger; i++)
-      if(!strcmp(p, data->modelData->integerParameterData[i].info.name))
-        fprintf(stdout, ",%s=" OMC_INT_FORMAT, p, data->simulationInfo->integerParameter[i]);
-
-    for(i = 0; i < data->modelData->nParametersBoolean; i++)
-      if(!strcmp(p, data->modelData->booleanParameterData[i].info.name))
-        fprintf(stdout, ",%s=%i", p, data->simulationInfo->booleanParameter[i]);
-
-    for(i = 0; i < data->modelData->nParametersString; i++)
-      if(!strcmp(p, data->modelData->stringParameterData[i].info.name))
-        fprintf(stdout, ",%s=\"%s\"", p, omc_string_data(data->simulationInfo->stringParameter[i]));
-
-    /* move to next */
-    p = strtok(NULL, "!");
+    WRITE_OUTPUT_VAR(Real, real, PRINT_REAL)
+    WRITE_OUTPUT_VAR(Integer, integer, PRINT_INTEGER)
+    WRITE_OUTPUT_VAR(Boolean, boolean, PRINT_BOOLEAN)
+    WRITE_OUTPUT_VAR(String, string, PRINT_STRING)
+    for (i = 0; i < mData->nAliasRealArray; i++) {
+      const DATA_ALIAS *a = &mData->realAlias[i];
+      if (a->aliasType == ALIAS_TYPE_TIME && strcmp(name, a->info.name) == 0) PRINT_REAL(local->timeValue, a->negate);
+    }
   }
   fprintf(stdout, "\n"); fflush(stdout);
 }

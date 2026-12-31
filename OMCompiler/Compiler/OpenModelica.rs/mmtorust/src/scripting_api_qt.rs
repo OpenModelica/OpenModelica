@@ -568,9 +568,10 @@ fn __jstr(a: &[serde_json::Value], i: usize) -> arcstr::ArcStr {
 fn __ji32(a: &[serde_json::Value], i: usize) -> i32 {
     a.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0) as i32
 }
+/// NaN, an experiment value that is not given, comes as null.
 #[cfg(target_arch = "wasm32")]
 fn __jf64(a: &[serde_json::Value], i: usize) -> metamodelica::Real {
-    metamodelica::OrderedFloat(a.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0))
+    metamodelica::OrderedFloat(a.get(i).and_then(|v| v.as_f64()).unwrap_or(f64::NAN))
 }
 #[cfg(target_arch = "wasm32")]
 fn __jbool(a: &[serde_json::Value], i: usize) -> bool {
@@ -761,6 +762,7 @@ fn abi_set_exception(msg: String) {
 }
 
 fn panic_msg(e: Box<dyn std::any::Any + Send>) -> String {
+    openmodelica_backend_main::capi::reset_api_mode();
     if let Some(s) = e.downcast_ref::<&str>() {
         (*s).to_string()
     } else if let Some(s) = e.downcast_ref::<String>() {

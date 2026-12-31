@@ -62,10 +62,19 @@ omc_add_to_report(OM_TARGET_CPU)
 # omc_cargo_target_cpu_env(<out-var>): the `cmake -E env` entry that makes a
 # cargo build for RUST_OMC_TARGET, or else for the host, compile for
 # OM_TARGET_CPU, on top of the rustflags the environment has for that target.
-# Empty without OM_TARGET_CPU.
+# OMC_CARGO_TARGET_RUSTFLAGS (freebsd-toolchain.cmake) comes with it. Empty without
+# either.
 function(omc_cargo_target_cpu_env out)
   set(entry "")
+  set(flags "")
+  if(RUST_OMC_TARGET)
+    set(flags "${OMC_CARGO_TARGET_RUSTFLAGS}")
+  endif()
   if(OM_TARGET_CPU)
+    string(APPEND flags " -Ctarget-cpu=${OM_TARGET_CPU}")
+  endif()
+  string(STRIP "${flags}" flags)
+  if(flags)
     if(RUST_OMC_TARGET)
       set(triple "${RUST_OMC_TARGET}")
     else()
@@ -81,7 +90,6 @@ function(omc_cargo_target_cpu_env out)
     endif()
     string(TOUPPER "${triple}" var)
     string(REPLACE "-" "_" var "CARGO_TARGET_${var}_RUSTFLAGS")
-    set(flags "-Ctarget-cpu=${OM_TARGET_CPU}")
     if(DEFINED ENV{${var}})
       string(PREPEND flags "$ENV{${var}} ")
     endif()

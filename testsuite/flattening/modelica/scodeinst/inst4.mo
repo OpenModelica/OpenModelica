@@ -20,6 +20,7 @@ end A;
 
 // Result:
 // Error processing file: inst4.mo
+// [flattening/modelica/scodeinst/inst4.mo:14:3-14:12:writable] Warning: The kind of the base class is not allowed: class MyReal extends type B.
 // [flattening/modelica/scodeinst/inst4.mo:12:1-15:11:writable] Error: A class extending from builtin type Real may not have other elements.
 //
 // # Error encountered! Exiting...

@@ -1,0 +1,65 @@
+// name:            fmi2_import_icon
+// keywords:        fmu import icon model.png terminalsAndIcons
+// status:          correct
+// teardown_command: rm -rf ImportIcon* ImportNoIcon* binaries sources resources terminalsAndIcons documentation modelDescription.xml model.png output.log
+//
+// The block of an imported FMU shows the picture of the FMU, or a box with the
+// name if the FMU has no picture.
+
+loadString("
+model ImportIcon
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+  annotation(Icon(graphics = {Rectangle(extent = {{-100, -100}, {100, 100}}, fillColor = {255, 0, 0}, fillPattern = FillPattern.Solid)}));
+end ImportIcon;
+model ImportNoIcon
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+end ImportNoIcon;
+"); getErrorString();
+buildModelFMU(ImportIcon, version = "2.0"); getErrorString();
+buildModelFMU(ImportNoIcon, version = "2.0"); getErrorString();
+importFMU("ImportIcon.fmu"); getErrorString();
+system("grep -A 8 'Icon(' ImportIcon_me_FMU.mo | sed 's#\"/.*/terminals#\"terminals#'");
+system("rm -rf terminalsAndIcons model.png");
+importFMU("ImportNoIcon.fmu"); getErrorString();
+system("grep -A 3 'Icon(' ImportNoIcon_me_FMU.mo");
+loadFile("ImportIcon_me_FMU.mo"); loadFile("ImportNoIcon_me_FMU.mo"); getErrorString();
+
+// Result:
+// true
+// ""
+// "ImportIcon.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// "ImportNoIcon.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// "ImportIcon_me_FMU.mo"
+// ""
+//   annotation (Icon(graphics={
+//       Bitmap(
+//         extent={{-100,-100},{100,100}},
+//         fileName="terminalsAndIcons/icon.png"),
+//       Text(
+//         extent={{-150,140},{150,100}},
+//         lineColor={0,0,0},
+//         textString="%name")}));
+// protected
+// 0
+// 0
+// "ImportNoIcon_me_FMU.mo"
+// ""
+//   annotation (Icon(graphics={
+//       Rectangle(
+//         extent={{-100,100},{100,-100}},
+//         lineColor={0,0,0},
+// 0
+// true
+// true
+// ""
+// endResult

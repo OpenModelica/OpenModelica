@@ -1,0 +1,43 @@
+// name: SolverClockSubSample
+// keywords: synchronous clock solverMethod subSample
+// status: correct
+// teardown_command: rm -rf SolverClocks* output.log
+//
+// Two rational clocks with solver methods in one base partition, see issue #8349
+// and the example InferenceTest of the Modelica specification.
+//
+
+loadString("
+model SolverClocks
+  Real x(start = 3);
+  Real y(start = 0), z(start = 0), xs;
+equation
+  der(x) = -x + sample(1, Clock(Clock(1, 10), solverMethod = \"ExplicitEuler\"));
+  xs = subSample(x, 2);
+  der(y) = xs + sample(1, Clock(Clock(2, 10), solverMethod = \"ExplicitEuler\"));
+  der(z) = xs + 1;
+end SolverClocks;
+"); getErrorString();
+
+simulate(SolverClocks, stopTime = 1.0, numberOfIntervals = 20); getErrorString();
+// x(k+1) = x(k) + 0.1*(1 - x(k)): 3, 2.8, 2.62, 2.458, 2.3122
+{val(x, 0.05), val(x, 0.15), val(x, 0.25), val(x, 0.35), val(x, 0.45)};
+// y(k+1) = y(k) + 0.2*(x(k + 1) + 1): 0, 0.8, 1.524
+{val(y, 0.05), val(y, 0.25), val(y, 0.45)};
+{val(z, 0.05), val(z, 0.25), val(z, 0.45)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SolverClocks_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 20, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SolverClocks', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {3.0, 2.8, 2.6199999999999997, 2.4579999999999997, 2.3122}
+// {0.0, 0.8, 1.524}
+// {0.0, 0.8, 1.524}
+// endResult

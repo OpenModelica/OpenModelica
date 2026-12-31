@@ -1,0 +1,207 @@
+// name: RecordOutputSize
+// keywords: function, record, output, array size, operator record
+// status: correct
+//
+// The array members of a record output get their sizes from the inputs and the
+// local variables of the function.
+//
+
+loadString("
+package RecordOutputSize
+  record R
+    Real k;
+    Real x[:];
+  end R;
+
+  function fromSize
+    input Integer n;
+    input Boolean b = true;
+    output R r(redeclare Real x[if b then n else 1]);
+  algorithm
+    r.k := size(r.x, 1);
+    r.x := {i for i in 1:size(r.x, 1)};
+  end fromSize;
+
+  function degree
+    input R r;
+    output Integer n;
+  algorithm
+    n := size(r.x, 1);
+  end degree;
+
+  function fromRecord
+    input R s;
+    output R r(redeclare Real x[degree(s)]);
+  protected
+    Real w[size(r.x, 1)];
+  algorithm
+    w := s.x;
+    r.k := 2*s.k;
+    r.x := 2*w;
+  end fromRecord;
+
+  function sizes
+    input Integer n;
+    output Integer s[2] = {n, 2*n};
+  algorithm
+  end sizes;
+
+  function fromLocals
+    input Integer n;
+  protected
+    Integer s[2] = sizes(n);
+    Integer m = s[2] - k;
+    Integer k = 1;
+  public
+    output R r(redeclare Real x[m + n]);
+  algorithm
+    r.k := m;
+    r.x := fill(n, m + n);
+  end fromLocals;
+
+  // The size function is found when the constructor of D is typed, and the
+  // output is a member of a variable that is not typed yet.
+  operator record D
+    Real a;
+
+    encapsulated operator 'constructor'
+      import RecordOutputSize.D;
+      import RecordOutputSize.E;
+
+      function fromReal
+        input Real a;
+        output D d(a = a);
+      algorithm
+      end fromReal;
+
+      function fromReals
+        input Real a;
+        input Real b;
+        output D d;
+      protected
+        E e = E(D(a));
+      algorithm
+        d.a := b*e.x[1, 2];
+      end fromReals;
+    end 'constructor';
+
+    encapsulated function size2
+      import RecordOutputSize.D;
+      input D d;
+      output Integer n = 2;
+    algorithm
+    end size2;
+
+    encapsulated function toE
+      import RecordOutputSize.D;
+      import RecordOutputSize.E;
+      input D d;
+      output E e(redeclare Real x[1, D.size2(d)]);
+    algorithm
+      e.x := fill(d.a, 1, D.size2(d));
+    end toE;
+  end D;
+
+  operator record E
+    Real x[:, :];
+
+    encapsulated operator 'constructor'
+      import RecordOutputSize;
+      function fromD = RecordOutputSize.D.toE;
+    end 'constructor';
+  end E;
+
+  operator record O
+    Real x[:, size(x, 1)];
+    String name[size(x, 1)] = fill(\"\", size(x, 1));
+
+    encapsulated operator 'constructor'
+      import RecordOutputSize.O;
+
+      function fromMatrix
+        input Real x[:, size(x, 1)];
+        input String name[size(x, 1)] = fill(\"n\", size(x, 1));
+        output O o(redeclare Real x[size(x, 1), size(x, 2)], redeclare String name[size(x, 1)]);
+      algorithm
+        o.x := x;
+        o.name := name;
+      end fromMatrix;
+    end 'constructor';
+  end O;
+
+  model B
+    parameter Boolean b = false;
+    parameter R r1;
+    parameter R r2 = if b then fromSize(4) else r1;
+    Real y[size(r2.x, 1)] = r2.x*time;
+  end B;
+
+  model M
+    B b(r1 = fromLocals(1));
+    parameter Integer n = 2;
+    parameter R r1 = fromSize(3);
+    parameter R r2 = fromSize(n, false);
+    parameter R r3 = fromRecord(fromSize(n));
+    parameter R r4 = fromLocals(2);
+    parameter D d = D(2, 3);
+    parameter O o1 = O([1, 2; 3, 4]);
+    parameter O o2 = O(fill(0, 0, 0));
+    Real y[size(r3.x, 1)] = r3.x*time;
+  end M;
+end RecordOutputSize;
+"); getErrorString();
+instantiateModel(RecordOutputSize.M); getErrorString();
+
+// Result:
+// true
+// ""
+// "function RecordOutputSize.R \"Automatically generated record constructor for RecordOutputSize.R\"
+//   input Real k;
+//   input Real[:] x;
+//   output R res;
+// end RecordOutputSize.R;
+//
+// class RecordOutputSize.M
+//   final parameter Boolean b.b = false;
+//   parameter Real b.r1.k = 1.0;
+//   parameter Real b.r1.x[1] = 1.0;
+//   parameter Real b.r1.x[2] = 1.0;
+//   parameter Real b.r2.k = b.r1.k;
+//   parameter Real b.r2.x[1] = b.r1.x[1];
+//   parameter Real b.r2.x[2] = b.r1.x[2];
+//   Real b.y[1];
+//   Real b.y[2];
+//   final parameter Integer n = 2;
+//   parameter Real r1.k = 3.0;
+//   parameter Real r1.x[1] = 1.0;
+//   parameter Real r1.x[2] = 2.0;
+//   parameter Real r1.x[3] = 3.0;
+//   parameter Real r2.k(fixed = false);
+//   parameter Real r2.x[1](fixed = false);
+//   parameter Real r3.k = 4.0;
+//   parameter Real r3.x[1] = 2.0;
+//   parameter Real r3.x[2] = 4.0;
+//   parameter Real r4.k = 3.0;
+//   parameter Real r4.x[1] = 2.0;
+//   parameter Real r4.x[2] = 2.0;
+//   parameter Real r4.x[3] = 2.0;
+//   parameter Real r4.x[4] = 2.0;
+//   parameter Real r4.x[5] = 2.0;
+//   parameter Real d.a = 6.0;
+//   parameter Real o1.x[1,1] = 1.0;
+//   parameter Real o1.x[1,2] = 2.0;
+//   parameter Real o1.x[2,1] = 3.0;
+//   parameter Real o1.x[2,2] = 4.0;
+//   parameter String o1.name[1] = \"n\";
+//   parameter String o1.name[2] = \"n\";
+//   Real y[1];
+//   Real y[2];
+// initial equation
+//   r2 = RecordOutputSize.R(1.0, {1.0});
+// equation
+//   b.y = {b.r2.x[1] * time, b.r2.x[2] * time};
+//   y = {r3.x[1] * time, r3.x[2] * time};
+// end RecordOutputSize.M;
+// "
+// ""
+// endResult

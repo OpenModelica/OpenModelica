@@ -91,6 +91,19 @@ private:
   int mIndex;
 };
 
+class ReorderShapesCommand : public UndoCommand
+{
+public:
+  ReorderShapesCommand(GraphicsView *pGraphicsView, const QList<ShapeAnnotation*> &oldOrder, const QList<ShapeAnnotation*> &newOrder,
+                       UndoCommand *pParent = 0);
+  void redoInternal();
+  void undo();
+private:
+  GraphicsView *mpGraphicsView;
+  QList<ShapeAnnotation*> mOldOrder;
+  QList<ShapeAnnotation*> mNewOrder;
+};
+
 class AddComponentCommand : public UndoCommand
 {
 public:
@@ -254,6 +267,7 @@ private:
   QStringList mExpandedLibraryTreeItemsList;
   QHash<QString, QPair<QStringList, QStringList> > mOpenedModelWidgetsAndSelectedElements;
 
+  void loadSnapshot(const QString &snapshot);
   void switchToEditedModelWidget();
 };
 

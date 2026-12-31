@@ -1,0 +1,53 @@
+// name: ConstantInRecordArray
+// keywords: record, array, constant, function
+// status: correct
+//
+// A record array with a constant as argument of a function.
+//
+
+loadString("
+package ConstantInRecordArray
+  record R
+    parameter Real k;
+    constant Boolean e = false;
+    constant Real c = 7;
+  end R;
+
+  record S = R(c = 9);
+
+  function f
+    input R r[:];
+    output Real y;
+  algorithm
+    y := sum(if r[i].e then 0 else r[i].k*r[i].c for i in 1:size(r, 1));
+  end f;
+
+  model M
+    parameter R q[2] = {R(1), R(2)};
+    parameter R p[2] = q;
+    parameter R s[2](k = {1, 2});
+    parameter S t[2] = {S(1), S(2)};
+    Real a = f(q)*time;
+    Real b = f(p)*time;
+    Real c = f(s)*time;
+    Real d = f(t)*time;
+  end M;
+end ConstantInRecordArray;
+"); getErrorString();
+
+simulate(ConstantInRecordArray.M); getErrorString();
+{val(a, 1.0), val(b, 1.0), val(c, 1.0), val(d, 1.0)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ConstantInRecordArray.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ConstantInRecordArray.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {21.0, 21.0, 21.0, 27.0}
+// endResult

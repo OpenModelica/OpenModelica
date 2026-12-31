@@ -140,6 +140,8 @@ extern void range_integer_array(modelica_integer start,modelica_integer stop,
 extern integer_array add_alloc_integer_array(const integer_array a, const integer_array b);
 extern void add_integer_array(const integer_array * a, const integer_array * b,
                               integer_array* dest);
+extern void add_integer_array_scalar(const integer_array *arr, modelica_integer sc, integer_array *dest);
+extern integer_array add_alloc_integer_array_scalar(const integer_array arr, modelica_integer sc);
 
 /* Unary subtraction */
 extern void usub_integer_array(integer_array* a);
@@ -147,6 +149,8 @@ extern void usub_alloc_integer_array(const integer_array a, integer_array* dest)
 extern void sub_integer_array(const integer_array * a, const integer_array * b,
                               integer_array* dest);
 extern integer_array sub_alloc_integer_array(const integer_array a, const integer_array b);
+extern void sub_scalar_integer_array(modelica_integer sc, const integer_array *arr, integer_array *dest);
+extern integer_array sub_alloc_scalar_integer_array(modelica_integer sc, const integer_array arr);
 
 extern void mul_scalar_integer_array(modelica_integer a,const integer_array * b,
                                      integer_array* dest);

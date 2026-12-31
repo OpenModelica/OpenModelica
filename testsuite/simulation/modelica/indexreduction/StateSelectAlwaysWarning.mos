@@ -1,0 +1,59 @@
+// name: StateSelectAlwaysWarning
+// keywords: state selection, StateSelect.always, warning
+// status: correct
+// teardown_command: rm -rf StateSelectAlwaysWarning_* StateSelectAlwaysWarning.*.o
+//
+// A variable with StateSelect.always that is not selected as a state gives a
+// warning. The variable does not need a derivative in the model to be selected.
+
+loadString("
+package StateSelectAlwaysWarning
+  model Constant
+    Real level(start = 0, fixed = true, stateSelect = StateSelect.always) = r;
+    Real r = 2.0;
+  end Constant;
+
+  model Selected
+    Real x(start = 1, fixed = true);
+    Real level(stateSelect = StateSelect.always) = 2*x + sin(time);
+  equation
+    der(x) = -x;
+  end Selected;
+
+  model Dummy
+    Real x(start = 1, fixed = true, stateSelect = StateSelect.always);
+    Real y(stateSelect = StateSelect.always);
+    Real z;
+  equation
+    der(x) = -x;
+    der(y) = z;
+    y = x^2;
+  end Dummy;
+
+  model State
+    Real x(start = 1, fixed = true, stateSelect = StateSelect.always);
+    Real level = x;
+  equation
+    der(x) = -x;
+  end State;
+end StateSelectAlwaysWarning;
+"); getErrorString();
+translateModel(StateSelectAlwaysWarning.Constant, fileNamePrefix = "StateSelectAlwaysWarning"); getErrorString();
+translateModel(StateSelectAlwaysWarning.Selected, fileNamePrefix = "StateSelectAlwaysWarning"); getErrorString();
+translateModel(StateSelectAlwaysWarning.Dummy, fileNamePrefix = "StateSelectAlwaysWarning"); getErrorString();
+translateModel(StateSelectAlwaysWarning.State, fileNamePrefix = "StateSelectAlwaysWarning"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// "[<interactive>:4:5-4:78:writable] Warning: Variable level has attribute stateSelect=StateSelect.always, but can't be selected as a state.
+// "
+// true
+// ""
+// true
+// "[<interactive>:17:5-17:45:writable] Warning: Variable y has attribute stateSelect=StateSelect.always, but can't be selected as a state.
+// "
+// true
+// ""
+// endResult

@@ -85,6 +85,7 @@ import StackOverflow;
 import System;
 import Types;
 import UnorderedMap;
+import UnorderedSet;
 import Util;
 import VarTransform;
 import Vectorization;
@@ -112,7 +113,6 @@ protected
   list<DAE.Constraint> constrs;
   list<DAE.ClassAttributes> clsAttrs;
   BackendDAE.EquationArray eqnarr, reqnarr, ieqnarr;
-  BackendDAE.ExternalObjectClasses extObjCls;
   BackendDAE.SymbolicJacobians symjacs;
   BackendDAE.EventInfo einfo;
   list<DAE.Element> elems, aliaseqns;
@@ -132,7 +132,7 @@ algorithm
     //deactivated because of some codegen errors: functionTree := renameFunctionParameter(functionTree);
     functionTree := lowerFunctions(inFunctions);
     (DAE.DAE(elems), functionTree, timeEvents) := processBuiltinExpressions(lst, functionTree);
-    (varlst, globalKnownVarLst, extvarlst, eqns, reqns, ieqns, constrs, clsAttrs, extObjCls, aliaseqns, _) :=
+    (varlst, globalKnownVarLst, extvarlst, eqns, reqns, ieqns, constrs, clsAttrs, aliaseqns, _) :=
       lower2(listReverse(elems), functionTree, HashTableExpToExp.emptyHashTable());
 
     globalKnownVars := BackendVariable.listVar(globalKnownVarLst);
@@ -173,7 +173,6 @@ algorithm
                                                       clsAttrs,
                                                       functionTree,
                                                       einfo,
-                                                      extObjCls,
                                                       BackendDAE.SIMULATION(),
                                                       symjacs,inExtraInfo,
                                                       BackendDAEUtil.emptyPartitionsInfo(),
@@ -333,7 +332,7 @@ protected
 algorithm
   if DAEUtil.isConstVar(var) and var.name == name then
     const := if Expression.isConst(binding) then DAE.C_CONST() else DAE.C_VAR();
-    var.binding := DAE.EQBOUND(binding, NONE(), const, DAE.BINDING_FROM_DEFAULT_VALUE());
+    var.binding := DAE.EQBOUND(binding, const, DAE.BINDING_FROM_DEFAULT_VALUE());
   end if;
 end updateConstantRecordElementBinding;
 
@@ -757,7 +756,6 @@ protected function lower2
   input list<BackendDAE.Equation> inIEqns = {};
   input list<DAE.Constraint> inConstraints = {};
   input list<DAE.ClassAttributes> inClassAttributes = {};
-  input list<BackendDAE.ExternalObjectClass> inExtObjClasses = {};
   input list<DAE.Element> inAliasEqns = {};
   output list<BackendDAE.Var> outVars = inVars "Time dependent variables.";
   output list<BackendDAE.Var> outGlobalKnownVars = inGlobalKnownVars "Time independent variables.";
@@ -767,7 +765,6 @@ protected function lower2
   output list<BackendDAE.Equation> outIEqns = inIEqns "Initial equations.";
   output list<DAE.Constraint> outConstraints = inConstraints;
   output list<DAE.ClassAttributes> outClassAttributes = inClassAttributes;
-  output list<BackendDAE.ExternalObjectClass> outExtObjClasses = inExtObjClasses;
   output list<DAE.Element> outAliasEqns = inAliasEqns "List with all EqualityEquations.";
   output HashTableExpToExp.HashTable outInlineHT = inInlineHT;
 protected
@@ -784,13 +781,6 @@ protected
 algorithm
   for el in inElements loop
     () := match el
-      // class for external object
-      case DAE.EXTOBJECTCLASS(path, src)
-        algorithm
-          outExtObjClasses := BackendDAE.EXTOBJCLASS(path, src) :: outExtObjClasses;
-        then
-          ();
-
       // variables
       case DAE.VAR()
         algorithm
@@ -885,15 +875,15 @@ algorithm
             whenClkCnt := whenClkCnt + 1;
 
             ( outVars, outGlobalKnownVars, outExVars, eqns, reqns, outIEqns, outConstraints, outClassAttributes,
-              outExtObjClasses, outAliasEqns, outInlineHT ) :=
+              outAliasEqns, outInlineHT ) :=
                   lower2( dae_elts, inFunctions, outInlineHT, outVars, outGlobalKnownVars, outExVars, {}, {}, outIEqns,
-                          outConstraints, outClassAttributes, outExtObjClasses, outAliasEqns );
+                          outConstraints, outClassAttributes, outAliasEqns );
 
             outEqns := listAppend(List.map1(eqns, BackendEquation.setEquationAttributes, eq_attrs), outEqns);
             outREqns := listAppend(List.map1(reqns, BackendEquation.setEquationAttributes, eq_attrs), outREqns);
           else
             (eqns, reqns, outVars) := lowerWhenEqn(el, inFunctions, {}, {}, outVars);
-            reqns := listAppend(lowerWhenEqnStmts(el), reqns);
+            reqns := listAppend(lowerWhenEqnStmts(el), List.filterOnTrue(reqns, hasWhenOperators));
             outEqns := listAppend(outEqns, eqns) annotation(__OpenModelica_DisableListAppendWarning=true);
             outREqns := listAppend(outREqns, reqns) annotation(__OpenModelica_DisableListAppendWarning=true);
           end if;
@@ -934,10 +924,10 @@ algorithm
       case DAE.COMP(dAElist = dae_elts)
         algorithm
           (outVars, outGlobalKnownVars, outExVars, outEqns, outREqns, outIEqns, outConstraints,
-           outClassAttributes, outExtObjClasses, outAliasEqns, outInlineHT)
+           outClassAttributes, outAliasEqns, outInlineHT)
           := lower2(listReverse(dae_elts), inFunctions, outInlineHT, outVars,
             outGlobalKnownVars, outExVars, outEqns, outREqns, outIEqns, outConstraints,
-            outClassAttributes, outExtObjClasses, outAliasEqns);
+            outClassAttributes, outAliasEqns);
         then
           ();
 
@@ -1340,7 +1330,6 @@ algorithm
       DAE.Type t;
       DAE.VarVisibility protection;
       Boolean b;
-      Absyn.InnerOuter io;
       Boolean encrypted;
 
     case DAE.VAR(componentRef = name,
@@ -1354,7 +1343,6 @@ algorithm
                   source = source,
                   variableAttributesOption = dae_var_attr,
                   comment = comment,
-                  innerOuter = io,
                   encrypted = encrypted)
       algorithm
         kind_1 := lowerVarkind(kind, t, name, dir, ct, dae_var_attr, protection);
@@ -1369,7 +1357,7 @@ algorithm
         ts := BackendDAEUtil.setTearingSelectAttribute(comment);
         hideResult := BackendDAEUtil.setHideResultAttribute(comment, name);
       then
-        (BackendDAE.VAR(name, kind_1, dir, prl, tp, NONE(), NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, DAEUtil.toDAEInnerOuter(io), false, false, encrypted));
+        (BackendDAE.VAR(name, kind_1, dir, prl, tp, NONE(), NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, false, false, encrypted));
   end match;
 end lowerDynamicVar;
 
@@ -1404,7 +1392,6 @@ algorithm
       Boolean b;
       String str;
       list<BackendDAE.Equation> eqLst;
-      Absyn.InnerOuter io;
       Boolean encrypted;
      case DAE.VAR(componentRef = name,
                   kind = kind,
@@ -1418,7 +1405,6 @@ algorithm
                   source = source,
                   variableAttributesOption = dae_var_attr,
                   comment = comment,
-                  innerOuter = io,
                   encrypted = encrypted)
       algorithm
         kind_1 := lowerKnownVarkind(kind, name, dir, ct, protection);
@@ -1438,7 +1424,7 @@ algorithm
         ts := NONE();
         hideResult := BackendDAEUtil.setHideResultAttribute(comment, name);
       then
-        (BackendDAE.VAR(name, kind_1, dir, prl, tp, bind, NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, DAEUtil.toDAEInnerOuter(io), false, false, encrypted), iInlineHT, eqLst);
+        (BackendDAE.VAR(name, kind_1, dir, prl, tp, bind, NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, false, false, encrypted), iInlineHT, eqLst);
 
     else
       algorithm
@@ -1477,7 +1463,6 @@ algorithm
           hideResult            = BackendDAEUtil.setHideResultAttribute(element.comment, elem.componentRef),
           comment               = element.comment,
           connectorType         = element.connectorType,
-          innerOuter            = DAEUtil.toDAEInnerOuter(element.innerOuter),
           unreplaceable         = false,
           initNonlinear         = false,
           encrypted             = elem.encrypted
@@ -1495,14 +1480,14 @@ algorithm
   match attr
     local
       Option<DAE.Exp> q,u,du,i,f,n,min,max;
-      Option<DAE.StartOrigin> so;
+      Option<DAE.StartOrigin> so, nominalOrigin;
       Option<DAE.StateSelect> ss;
       Option<DAE.Uncertainty> unc;
       Option<DAE.Distribution> distOpt;
       Option<DAE.Exp> eb;
       Option<Boolean> ip,fn;
 
-    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,fn,so))
+    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,fn,so,nominalOrigin))
       algorithm
         q := replaceFillWithExp(q);
         u := replaceFillWithExp(u);
@@ -1512,7 +1497,7 @@ algorithm
         i := replaceFillWithExp(i);
         f := replaceFillWithExp(f);
         n := replaceFillWithExp(n);
-      then SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,fn,so));
+      then SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,fn,so,nominalOrigin));
     case SOME(DAE.VAR_ATTR_INT(q,min,max,i,f,unc,distOpt,eb,ip,fn,so))
       algorithm
         q := replaceFillWithExp(q);
@@ -1713,6 +1698,11 @@ algorithm
       guard topLevelInput(componentRef, varDirection, connectorType, visibility)
       then
         BackendDAE.VARIABLE();
+    // discrete input Integer is the same as input Integer
+    case DAE.DISCRETE()
+      guard topLevelInput(componentRef, varDirection, connectorType, visibility)
+      then
+        BackendDAE.VARIABLE();
     // adrpo: topLevelInput might fail!
     // case (DAE.VARIABLE(), cr, dir, flowPrefix)
     //  then
@@ -1786,7 +1776,6 @@ algorithm
       Option<DAE.Exp> hideResult;
       Option<SCode.Comment> comment;
       DAE.Type t;
-      Absyn.InnerOuter io;
       Boolean encrypted;
 
     case DAE.VAR(componentRef = name,
@@ -1799,7 +1788,6 @@ algorithm
                   source = source,
                   variableAttributesOption = dae_var_attr,
                   comment = comment,
-                  innerOuter=io,
                   encrypted=encrypted)
       algorithm
         kind_1 := lowerExtObjVarkind(t);
@@ -1807,7 +1795,7 @@ algorithm
         ts := NONE();
         hideResult := NONE();
       then
-        BackendDAE.VAR(name, kind_1, dir, prl, tp, bind, NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, DAEUtil.toDAEInnerOuter(io), false, false, encrypted);
+        BackendDAE.VAR(name, kind_1, dir, prl, tp, bind, NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, false, false, encrypted);
   end match;
 end lowerExtObjVar;
 
@@ -2527,8 +2515,7 @@ algorithm
                   varType = DAE.T_CLOCK_DEFAULT, bindExp = NONE(), tplExp = NONE(),
                   arryDim = {}, source = DAE.emptyElementSource,
                   values = NONE(), tearingSelectOption = SOME(BackendDAE.DEFAULT()), hideResult = NONE(),
-                  comment = NONE(), connectorType = DAE.NON_CONNECTOR(),
-                  innerOuter = DAE.NOT_INNER_OUTER(), unreplaceable = true, initNonlinear = false, encrypted = false) :: inVars;
+                  comment = NONE(), connectorType = DAE.NON_CONNECTOR(), unreplaceable = true, initNonlinear = false, encrypted = false) :: inVars;
   outEqs := BackendDAE.EQUATION( exp = DAE.CREF(componentRef = cr, ty = DAE.T_CLOCK_DEFAULT),
                                 scalar = e,  source = DAE.emptyElementSource,
                                 attr = BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC ) :: inEqs;
@@ -2565,8 +2552,8 @@ algorithm
       algorithm
         (DAE.PARTIAL_EQUATION(cond), _) := ExpressionSimplify.simplifyAddSymbolicOperation(DAE.PARTIAL_EQUATION(cond),source);
         (res, rEqns, outVars) := lowerWhenEqn2(listReverse(eqnl), cond, functionTree, {}, {}, outVars);
-        res := mergeWhenEqns(inEquationLst, res, {});
-        rEqns := mergeWhenEqns(inREquationLst, rEqns, {});
+        res := mergeWhenBranches(inEquationLst, res);
+        rEqns := mergeWhenCalls(inREquationLst, rEqns, cond, source);
       then
         (res, rEqns);
 
@@ -2575,8 +2562,8 @@ algorithm
       algorithm
         (DAE.PARTIAL_EQUATION(cond), _) := ExpressionSimplify.simplifyAddSymbolicOperation(DAE.PARTIAL_EQUATION(cond),source);
         (trueEqnLst, trueREqns, outVars) := lowerWhenEqn2(listReverse(eqnl), cond, functionTree, {}, {}, outVars);
-        res := mergeWhenEqns(inEquationLst, trueEqnLst, {});
-        rEqns := mergeWhenEqns(inREquationLst, trueREqns, {});
+        res := mergeWhenBranches(inEquationLst, trueEqnLst);
+        rEqns := mergeWhenCalls(inREquationLst, trueREqns, cond, source);
         (res, rEqns, outVars) := lowerWhenEqn(elsePart, functionTree, res, rEqns, outVars);
       then
         (res, rEqns);
@@ -3215,6 +3202,284 @@ algorithm
   end match;
 end lowerWhenIfEqnsElse;
 
+protected function mergeWhenBranches
+  "Merges the assignments of a branch of a when-equation and the ones of the
+   next branch. If the branches do not assign the variables in the same groups,
+   e.g. (a, b) = f(x) and a = 1; b = 2, then all assignments of such a group
+   are put into one equation."
+  input list<BackendDAE.Equation> trueEqns;
+  input list<BackendDAE.Equation> elseEqns;
+  output list<BackendDAE.Equation> eqns = {};
+protected
+  UnorderedMap<DAE.ComponentRef, DAE.Exp> assigned;
+  UnorderedSet<DAE.ComponentRef> crefs;
+  list<BackendDAE.Equation> todo = {}, trueRest = {}, elseRest = elseEqns, group, elseGroup, found, elseFound;
+  BackendDAE.Equation eqn;
+  BackendDAE.WhenEquation elsePart;
+algorithm
+  if listEmpty(trueEqns) or listEmpty(elseEqns) then
+    eqns := listAppend(trueEqns, elseEqns);
+    return;
+  end if;
+
+  assigned := UnorderedMap.new<DAE.Exp>(ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqualNoStringCompare);
+  for eq in elseEqns loop
+    for op in whenEqnOperators(eq) loop
+      for cr in whenOperatorCrefs(op) loop
+        UnorderedMap.add(cr, whenOperatorLhs(op), assigned);
+      end for;
+    end for;
+  end for;
+
+  for eq in trueEqns loop
+    if List.any(whenEqnOperators(eq), function isAssignedInOtherGroup(assigned = assigned)) then
+      todo := eq :: todo;
+    else
+      trueRest := eq :: trueRest;
+    end if;
+  end for;
+
+  while not listEmpty(todo) loop
+    eqn :: todo := todo;
+    crefs := UnorderedSet.new(ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqualNoStringCompare);
+    found := {eqn};
+    elseFound := {};
+    group := {};
+    elseGroup := {};
+    while not (listEmpty(found) and listEmpty(elseFound)) loop
+      group := listAppend(found, group);
+      elseGroup := listAppend(elseFound, elseGroup);
+      for eq in listAppend(found, elseFound) loop
+        for cr in whenEqnCrefs(eq) loop
+          UnorderedSet.add(cr, crefs);
+        end for;
+      end for;
+      (found, todo) := List.splitOnTrue(todo, function whenEqnAssignsAny(crefs = crefs));
+      (elseFound, elseRest) := List.splitOnTrue(elseRest, function whenEqnAssignsAny(crefs = crefs));
+    end while;
+    BackendDAE.WHEN_EQUATION(whenEquation = elsePart) := groupWhenEqns(elseGroup);
+    eqn := groupWhenEqns(group);
+    eqns := match eqn
+      case BackendDAE.WHEN_EQUATION()
+        algorithm
+          eqn.whenEquation := BackendEquation.setWhenElsePart(eqn.whenEquation, elsePart);
+        then eqn :: eqns;
+    end match;
+  end while;
+
+  eqns := listAppend(eqns, mergeWhenEqns(listReverse(trueRest), elseRest, {}));
+end mergeWhenBranches;
+
+protected function mergeWhenCalls
+  "Adds the reinit, assert, terminate and calls of a branch of a when-equation
+   to the equation of the branches before it. A branch without them is kept,
+   because its condition has priority."
+  input list<BackendDAE.Equation> previous "one equation, or none for the first branch";
+  input list<BackendDAE.Equation> calls;
+  input DAE.Exp condition;
+  input DAE.ElementSource source;
+  output list<BackendDAE.Equation> merged;
+protected
+  BackendDAE.WhenEquation whenEq;
+algorithm
+  whenEq := BackendDAE.WHEN_STMTS(condition, List.flatten(list(whenEqnOperators(eq) for eq in calls)), NONE());
+  merged := match previous
+    local
+      BackendDAE.Equation eqn;
+    case {eqn as BackendDAE.WHEN_EQUATION()} algorithm
+      eqn.whenEquation := BackendEquation.setWhenElsePart(eqn.whenEquation, whenEq);
+    then {eqn};
+    else {BackendDAE.WHEN_EQUATION(0, whenEq, source, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC)};
+  end match;
+end mergeWhenCalls;
+
+protected function hasWhenOperators
+  input BackendDAE.Equation eqn;
+  output Boolean b;
+protected
+  BackendDAE.WhenEquation whenEq;
+algorithm
+  b := match eqn
+    case BackendDAE.WHEN_EQUATION(whenEquation = whenEq) then hasWhenOperators2(whenEq);
+    else true;
+  end match;
+end hasWhenOperators;
+
+protected function hasWhenOperators2
+  input BackendDAE.WhenEquation whenEq;
+  output Boolean b;
+algorithm
+  b := match whenEq
+    case BackendDAE.WHEN_STMTS()
+      then not listEmpty(whenEq.whenStmtLst) or Util.applyOptionOrDefault(whenEq.elsewhenPart, hasWhenOperators2, false);
+  end match;
+end hasWhenOperators2;
+
+protected function whenEqnOperators
+  input BackendDAE.Equation eqn;
+  output list<BackendDAE.WhenOperator> ops;
+algorithm
+  ops := match eqn
+    case BackendDAE.WHEN_EQUATION(whenEquation = BackendDAE.WHEN_STMTS(whenStmtLst = ops)) then ops;
+    else {};
+  end match;
+end whenEqnOperators;
+
+protected function whenOperatorLhs
+  input BackendDAE.WhenOperator op;
+  output DAE.Exp lhs;
+algorithm
+  BackendDAE.ASSIGN(left = lhs) := op;
+end whenOperatorLhs;
+
+protected function whenOperatorCrefs
+  "The scalar variables that the operator assigns."
+  input BackendDAE.WhenOperator op;
+  output list<DAE.ComponentRef> crefs;
+protected
+  function lhsCrefs
+    input DAE.Exp lhs;
+    input output list<DAE.ComponentRef> crefs;
+  algorithm
+    crefs := match lhs
+      case DAE.CREF()
+        then if ComponentReference.isWild(lhs.componentRef) then crefs
+             else listAppend(ComponentReference.expandCref(lhs.componentRef, true), crefs);
+      case DAE.TUPLE() then List.fold(lhs.PR, lhsCrefs, crefs);
+      else listAppend(List.flatten(list(ComponentReference.expandCref(cr, true) for cr in Expression.extractCrefsFromExp(lhs))), crefs);
+    end match;
+  end lhsCrefs;
+algorithm
+  crefs := match op
+    case BackendDAE.ASSIGN() then lhsCrefs(op.left, {});
+    else {};
+  end match;
+end whenOperatorCrefs;
+
+protected function whenEqnCrefs
+  input BackendDAE.Equation eqn;
+  output list<DAE.ComponentRef> crefs = List.flatten(list(whenOperatorCrefs(op) for op in whenEqnOperators(eqn)));
+end whenEqnCrefs;
+
+protected function whenEqnAssignsAny
+  input BackendDAE.Equation eqn;
+  input UnorderedSet<DAE.ComponentRef> crefs;
+  output Boolean b = List.any(whenEqnCrefs(eqn), function UnorderedSet.contains(set = crefs));
+end whenEqnAssignsAny;
+
+protected function isAssignedInOtherGroup
+  input BackendDAE.WhenOperator op;
+  input UnorderedMap<DAE.ComponentRef, DAE.Exp> assigned;
+  output Boolean b = false;
+protected
+  Option<DAE.Exp> lhs;
+algorithm
+  for cr in whenOperatorCrefs(op) loop
+    lhs := UnorderedMap.get(cr, assigned);
+    if isSome(lhs) and not ExpressionBasics.expEqual(whenOperatorLhs(op), Util.getOption(lhs)) then
+      b := true;
+      return;
+    end if;
+  end for;
+end isAssignedInOtherGroup;
+
+protected function groupWhenEqns
+  "Puts the assignments of several when-equations with the same conditions into one equation."
+  input list<BackendDAE.Equation> eqns;
+  output BackendDAE.Equation eqn;
+protected
+  list<BackendDAE.WhenEquation> parts = {};
+  Integer size = 0;
+algorithm
+  for eq in eqns loop
+    () := match eq
+      case BackendDAE.WHEN_EQUATION()
+        algorithm
+          size := size + eq.size;
+          parts := eq.whenEquation :: parts;
+        then ();
+    end match;
+  end for;
+  eqn := match listHead(eqns)
+    case eqn as BackendDAE.WHEN_EQUATION()
+      algorithm
+        eqn.size := size;
+        eqn.whenEquation := groupWhenParts(listReverse(parts));
+      then eqn;
+  end match;
+end groupWhenEqns;
+
+protected function groupWhenParts
+  input list<BackendDAE.WhenEquation> parts;
+  output BackendDAE.WhenEquation part;
+protected
+  DAE.Exp cond;
+  list<BackendDAE.WhenOperator> ops;
+  list<list<BackendDAE.WhenOperator>> opsl = {};
+  Option<BackendDAE.WhenEquation> elsePart;
+  list<BackendDAE.WhenEquation> elseParts = {};
+algorithm
+  BackendDAE.WHEN_STMTS(condition = cond) := listHead(parts);
+  for p in parts loop
+    BackendDAE.WHEN_STMTS(whenStmtLst = ops, elsewhenPart = elsePart) := p;
+    opsl := ops :: opsl;
+    if isSome(elsePart) then
+      elseParts := Util.getOption(elsePart) :: elseParts;
+    end if;
+  end for;
+  elsePart := if listEmpty(elseParts) then NONE() else SOME(groupWhenParts(listReverse(elseParts)));
+  part := BackendDAE.WHEN_STMTS(cond, sortWhenOperators(List.flatten(listReverse(opsl))), elsePart);
+end groupWhenParts;
+
+protected function sortWhenOperators
+  "Sorts the assignments of a branch, so that a variable is assigned before it is used."
+  input list<BackendDAE.WhenOperator> ops;
+  output list<BackendDAE.WhenOperator> sorted = {};
+protected
+  list<BackendDAE.WhenOperator> ready, rest = ops;
+  UnorderedSet<DAE.ComponentRef> unassigned;
+algorithm
+  while not listEmpty(rest) loop
+    unassigned := UnorderedSet.fromList(List.flatten(list(whenOperatorCrefs(op) for op in rest)),
+      ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqualNoStringCompare);
+    (ready, rest) := List.splitOnTrue(rest, function isWhenOperatorReady(unassigned = unassigned));
+    if listEmpty(ready) then
+      Error.addInternalError("The equations of a branch of a when-equation depend on each other:\n"
+        + stringDelimitList(list("  " + BackendDump.dumpWhenOperatorStr(op) for op in rest), "\n"), sourceInfo());
+      fail();
+    end if;
+    sorted := listAppend(sorted, ready);
+  end while;
+end sortWhenOperators;
+
+protected function isWhenOperatorReady
+  input BackendDAE.WhenOperator op;
+  input UnorderedSet<DAE.ComponentRef> unassigned;
+  output Boolean ready;
+protected
+  DAE.Exp e;
+algorithm
+  BackendDAE.ASSIGN(right = e) := op;
+  (_, ready) := Expression.traverseExpTopDown(e, function usesNoCrefOf(crefs = unassigned), true);
+end isWhenOperatorReady;
+
+protected function usesNoCrefOf
+  input output DAE.Exp exp;
+  input UnorderedSet<DAE.ComponentRef> crefs;
+  output Boolean cont;
+  input output Boolean ready;
+algorithm
+  (cont, ready) := match exp
+    case _ guard not ready then (false, ready);
+    case DAE.CALL(path = Absyn.IDENT("pre")) then (false, ready);
+    case DAE.CREF()
+      then (true, not List.any(ComponentReference.expandCref(
+        if Expression.subscriptConstants(ComponentReferenceBasics.crefSubs(exp.componentRef)) then exp.componentRef else ComponentReference.crefStripSubs(exp.componentRef), true),
+        function UnorderedSet.contains(set = crefs)));
+    else (true, ready);
+  end match;
+end usesNoCrefOf;
+
 protected function mergeWhenEqns
 " merges the true part end the elsewhen part of a set of when equations.
    For each equation in trueEqnList, find an equation in elseEqnList solving
@@ -3268,7 +3533,6 @@ algorithm
               for elem in whenStmtLst loop
                 () := match elem
                   local
-                    DAE.ComponentRef crleft;
                     DAE.Exp eleft;
                   case BackendDAE.ASSIGN(left=eleft) algorithm
                     for stmt in whenStmtLst2 loop
@@ -3289,31 +3553,7 @@ algorithm
                       end matchcontinue;
                     end for;
                   then ();
-                  case BackendDAE.REINIT(stateVar=crleft) algorithm
-                    for stmt in whenStmtLst2 loop
-                      () := matchcontinue stmt
-                        local
-                          DAE.ComponentRef crleft2;
-                        case BackendDAE.REINIT(stateVar=crleft2) algorithm
-                          true := ComponentReferenceBasics.crefEqualNoStringCompare(crleft, crleft2);
-                          //print(" added when else case: \n" + BackendDump.whenEquationString(eq, true) + "\n");
-                          whenEqRes := BackendEquation.setWhenElsePart(whenEq, eq);
-                          res := BackendDAE.WHEN_EQUATION(size, whenEqRes, source, attr);
-                          result := res::result;
-                          added := true;
-                        then ();
-                        else algorithm
-                          elseEqnsRest := eqn::elseEqnsRest;
-                        then ();
-                      end matchcontinue;
-                    end for;
-                  then ();
-                  else algorithm
-                    whenEqRes := BackendEquation.setWhenElsePart(whenEq, eq);
-                    res := BackendDAE.WHEN_EQUATION(size, whenEqRes, source, attr);
-                    result := res::result;
-                    added := true;
-                  then ();
+                  else ();
                 end match;
               end for;
             then ();
@@ -3411,7 +3651,7 @@ algorithm
 
     case DAE.ALGORITHM(algorithm_=alg, source=source) algorithm
       // calculate the size of the algorithm by collecting the left hand sites of the statemens
-      crefLst := CheckModel.checkAndGetAlgorithmOutputs(alg, source, inCrefExpansion);
+      crefLst := CheckModel.algorithmOutputs(alg, inCrefExpansion);
       size := listLength(crefLst);
       if inInitialization then
         ieqns := BackendDAE.ALGORITHM(size, alg, source, inCrefExpansion, eqAttributes) :: inIEquations;
@@ -3431,7 +3671,7 @@ algorithm
 
     case DAE.INITIALALGORITHM(algorithm_=alg, source=source) algorithm
       // calculate the size of the algorithm by collecting the left hand sites of the statemens
-      crefLst := CheckModel.checkAndGetAlgorithmOutputs(alg, source, inCrefExpansion);
+      crefLst := CheckModel.algorithmOutputs(alg, inCrefExpansion);
       size := listLength(crefLst);
     then (inEquations, inREquations, BackendDAE.ALGORITHM(size, alg, source, inCrefExpansion, eqAttributes)::inIEquations);
 
@@ -4048,11 +4288,9 @@ algorithm
         (vars, _) := BackendVariable.getVar(cr, inVariables);
         vars := List.map1(vars, BackendVariable.setVarKind, BackendDAE.DISCRETE());
       then BackendVariable.addVars(vars, inVariables);
-    case BackendDAE.WHEN_EQUATION(whenEquation = BackendDAE.WHEN_STMTS(whenStmtLst = {BackendDAE.ASSIGN(left=e)}))
+    case BackendDAE.WHEN_EQUATION()
       algorithm
-        crefs := Expression.getAllCrefs(e);
-        crefs := List.flatten(List.map1(crefs,ComponentReference.expandCref,true));
-        (vars, _) := BackendVariable.getVarLst(crefs, inVariables);
+        (vars, _) := BackendVariable.getVarLst(whenEqnCrefs(inEquation), inVariables);
         vars := List.map1(vars, BackendVariable.setVarKind, BackendDAE.DISCRETE());
       then BackendVariable.addVars(vars, inVariables);
     case BackendDAE.ALGORITHM(alg=DAE.ALGORITHM_STMTS(statementLst = statementLst))
@@ -4142,7 +4380,14 @@ algorithm
         v_2 := detectImplicitDiscreteAlgsStatemens(v_1, globalKnownVars, xs, true);
       then
         v_2;
-    case (v, globalKnownVars, (DAE.STMT_IF(statementLst = statementLst)::xs), true)
+    case (v, globalKnownVars, ((statement as DAE.STMT_IF())::xs), true)
+      algorithm
+        v_1 := detectImplicitDiscreteAlgsStatemens(v, globalKnownVars, statement.statementLst, true);
+        v_1 := detectImplicitDiscreteAlgsElse(v_1, globalKnownVars, statement.else_);
+        v_2 := detectImplicitDiscreteAlgsStatemens(v_1, globalKnownVars, xs, true);
+      then
+        v_2;
+    case (v, globalKnownVars, (DAE.STMT_WHILE(statementLst = statementLst)::xs), true)
       algorithm
         v_1 := detectImplicitDiscreteAlgsStatemens(v, globalKnownVars, statementLst, true);
         v_2 := detectImplicitDiscreteAlgsStatemens(v_1, globalKnownVars, xs, true);
@@ -4191,6 +4436,21 @@ algorithm
         v_1;
   end matchcontinue;
 end detectImplicitDiscreteAlgsStatemens;
+
+protected function detectImplicitDiscreteAlgsElse
+  "The branches of an if-statement inside of a when-statement."
+  input output BackendDAE.Variables vars;
+  input BackendDAE.Variables globalKnownVars;
+  input DAE.Else els;
+algorithm
+  vars := match els
+    case DAE.ELSEIF()
+      then detectImplicitDiscreteAlgsElse(detectImplicitDiscreteAlgsStatemens(vars, globalKnownVars, els.statementLst, true), globalKnownVars, els.else_);
+    case DAE.ELSE()
+      then detectImplicitDiscreteAlgsStatemens(vars, globalKnownVars, els.statementLst, true);
+    else vars;
+  end match;
+end detectImplicitDiscreteAlgsElse;
 
 protected function detectImplicitDiscreteAlgsStatemensFor
   input DAE.Exp inIteratorExp;

@@ -1,10 +1,12 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
+InlinePartialAssignment.mos \
 inlineArrayRecord.mos \
 inlineArraySimplifyLoops.mos \
 inlineAttributes15947.mos \
 inlineCallResultSize.mos \
+inlineOutputSize.mos \
 inlineFunction1.mos \
 inlineFunction2.mos \
 inlineFunction3.mos \

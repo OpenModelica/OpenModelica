@@ -324,7 +324,6 @@ public function varStartFromType
 algorithm
   fromType := match varStartOrigin(v)
     case SOME(DAE.StartOrigin.TYPE_CONFIDENCE()) then true;
-    case SOME(DAE.StartOrigin.TYPE_ORIGIN()) then true;
     else false;
   end match;
 end varStartFromType;
@@ -614,7 +613,7 @@ public function getVariableAttributefromType
   output DAE.VariableAttributes attr;
 algorithm
   attr := match inType
-    case DAE.T_REAL() then DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
+    case DAE.T_REAL() then DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
     case DAE.T_INTEGER() then DAE.VAR_ATTR_INT(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
     case DAE.T_BOOL() then DAE.VAR_ATTR_BOOL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
     case DAE.T_STRING() then DAE.VAR_ATTR_STRING(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
@@ -624,7 +623,7 @@ algorithm
       if Flags.isSet(Flags.FAILTRACE) then
         Debug.trace("getVariableAttributefromType called with unsopported Type!\n");
       end if;
-    then DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
+    then DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
   end match;
 end getVariableAttributefromType;
 
@@ -673,6 +672,20 @@ algorithm
   oattr := if isSome(inVar.values) then inVar.values else SOME(getVariableAttributefromType(inVar.varType));
   outVar.values := DAEUtil.setNominalAttr(oattr, inExp);
 end setVarNominalValue;
+
+public function varNominalOrigin
+  "Returns the origin of the nominal attribute of a variable."
+  input BackendDAE.Var var;
+  output Option<DAE.StartOrigin> origin = DAEUtil.getNominalOrigin(var.values);
+end varNominalOrigin;
+
+public function setVarNominalOrigin
+  "Sets the origin of the nominal attribute of a variable."
+  input output BackendDAE.Var var;
+  input Option<DAE.StartOrigin> origin;
+algorithm
+  var.values := DAEUtil.setNominalOrigin(var.values, origin);
+end setVarNominalOrigin;
 
 public function varType "author: PA
   extracts the type of a variable"
@@ -950,6 +963,8 @@ algorithm
 
     case BackendDAE.VAR(varKind=BackendDAE.VARIABLE(), varType = DAE.T_REAL()) :: _ then true;
     case BackendDAE.VAR(varKind=BackendDAE.VARIABLE(), varType = DAE.T_ARRAY(ty=DAE.T_REAL())) :: _ then true;
+    case BackendDAE.VAR(varKind=BackendDAE.CLOCKED_STATE(), varType = DAE.T_REAL()) :: _ then true;
+    case BackendDAE.VAR(varKind=BackendDAE.CLOCKED_STATE(), varType = DAE.T_ARRAY(ty=DAE.T_REAL())) :: _ then true;
     case BackendDAE.VAR(varKind=BackendDAE.STATE()) :: _ then true;
     case BackendDAE.VAR(varKind=BackendDAE.STATE_DER()) :: _ then true;
     case BackendDAE.VAR(varKind=BackendDAE.DUMMY_DER()) :: _ then true;
@@ -1120,17 +1135,6 @@ algorithm
     else false;
   end match;
 end isBoolParam;
-
-public function isStringParam
-"Return true if variable is a parameter."
-  input BackendDAE.Var inVar;
-  output Boolean outBoolean;
-algorithm
-  outBoolean:= match inVar
-    case BackendDAE.VAR(varKind = BackendDAE.PARAM(),varType = DAE.T_STRING()) then true;
-    else false;
-  end match;
-end isStringParam;
 
 public function isExtObj
 "Return true if variable is an external object."
@@ -1507,7 +1511,7 @@ algorithm
   outVar := BackendDAE.VAR(cr, BackendDAE.VARIABLE(),DAE.BIDIR(),DAE.NON_PARALLEL(),DAE.T_REAL_DEFAULT,NONE(),NONE(),{},
                           DAE.emptyElementSource,
                           NONE(),
-                          NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+                          NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
 end createAliasDerVar;
 
 public function createVar
@@ -1547,12 +1551,12 @@ algorithm
       DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(path)) := inType;
       source := DAE.SOURCE(Absyn.dummyInfo, {}, DAE.NOCOMPPRE(), {}, {path}, {}, {});
       varKind := if Types.isDiscreteType(inType) then BackendDAE.DISCRETE() else BackendDAE.VARIABLE();
-      outVar := BackendDAE.VAR(inCref, varKind, DAE.BIDIR(), DAE.NON_PARALLEL(), inType, NONE(), NONE(), {}, source, DAEUtil.setProtectedAttr(NONE(), true), SOME(BackendDAE.NEVER()), SOME(DAE.BCONST(true)), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), true,false,false);
+      outVar := BackendDAE.VAR(inCref, varKind, DAE.BIDIR(), DAE.NON_PARALLEL(), inType, NONE(), NONE(), {}, source, DAEUtil.setProtectedAttr(NONE(), true), SOME(BackendDAE.NEVER()), SOME(DAE.BCONST(true)), NONE(), DAE.NON_CONNECTOR(), true,false,false);
     then outVar;
 
     else algorithm
       varKind := if Types.isDiscreteType(inType) then BackendDAE.DISCRETE() else BackendDAE.VARIABLE();
-      outVar := BackendDAE.VAR(inCref, varKind, DAE.BIDIR(), DAE.NON_PARALLEL(), inType, NONE(), NONE(), {}, DAE.emptyElementSource, DAEUtil.setProtectedAttr(NONE(), true), SOME(BackendDAE.NEVER()), SOME(DAE.BCONST(true)), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), true,false,false);
+      outVar := BackendDAE.VAR(inCref, varKind, DAE.BIDIR(), DAE.NON_PARALLEL(), inType, NONE(), NONE(), {}, DAE.emptyElementSource, DAEUtil.setProtectedAttr(NONE(), true), SOME(BackendDAE.NEVER()), SOME(DAE.BCONST(true)), NONE(), DAE.NON_CONNECTOR(), true,false,false);
     then outVar;
   end match;
 end createCSEVar;
@@ -1566,7 +1570,7 @@ public function generateVar
   input Option<DAE.VariableAttributes> attr;
   output BackendDAE.Var var;
 algorithm
-  var := BackendDAE.VAR(cr,varKind,DAE.BIDIR(),DAE.NON_PARALLEL(),varType,NONE(),NONE(),subs,DAE.emptyElementSource,attr,NONE(),NONE(),NONE(),DAE.NON_CONNECTOR(),DAE.NOT_INNER_OUTER(),false,false,false);
+  var := BackendDAE.VAR(cr,varKind,DAE.BIDIR(),DAE.NON_PARALLEL(),varType,NONE(),NONE(),subs,DAE.emptyElementSource,attr,NONE(),NONE(),NONE(),DAE.NON_CONNECTOR(),false,false,false);
 end generateVar;
 
 public function generateArrayVar
@@ -1601,7 +1605,7 @@ algorithm
         vars;
     case _
       algorithm
-        var := BackendDAE.VAR(name,varKind,DAE.BIDIR(),DAE.NON_PARALLEL(),varType,NONE(),NONE(),{},DAE.emptyElementSource,attr,NONE(),NONE(),NONE(),DAE.NON_CONNECTOR(),DAE.NOT_INNER_OUTER(), false, false, false);
+        var := BackendDAE.VAR(name,varKind,DAE.BIDIR(),DAE.NON_PARALLEL(),varType,NONE(),NONE(),{},DAE.emptyElementSource,attr,NONE(),NONE(),NONE(),DAE.NON_CONNECTOR(), false, false, false);
       then
         {var};
   end match;
@@ -1624,12 +1628,12 @@ algorithm
       DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(path)) := inType;
       source := DAE.SOURCE(Absyn.dummyInfo, {}, DAE.NOCOMPPRE(), {}, {path}, {}, {});
       varKind := if Types.isDiscreteType(inType) then BackendDAE.DISCRETE() else BackendDAE.VARIABLE();
-      outVar := BackendDAE.VAR(inCref, varKind, DAE.BIDIR(), DAE.NON_PARALLEL(), inType, NONE(), NONE(), inArryDim, source, DAEUtil.setProtectedAttr(NONE(), true), SOME(BackendDAE.NEVER()), SOME(DAE.BCONST(true)), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), true, false, false);
+      outVar := BackendDAE.VAR(inCref, varKind, DAE.BIDIR(), DAE.NON_PARALLEL(), inType, NONE(), NONE(), inArryDim, source, DAEUtil.setProtectedAttr(NONE(), true), SOME(BackendDAE.NEVER()), SOME(DAE.BCONST(true)), NONE(), DAE.NON_CONNECTOR(), true, false, false);
     then outVar;
 
     else algorithm
       varKind := if Types.isDiscreteType(inType) then BackendDAE.DISCRETE() else BackendDAE.VARIABLE();
-      outVar := BackendDAE.VAR(inCref, varKind, DAE.BIDIR(), DAE.NON_PARALLEL(), inType, NONE(), NONE(), inArryDim, DAE.emptyElementSource, DAEUtil.setProtectedAttr(NONE(), true), SOME(BackendDAE.NEVER()), SOME(DAE.BCONST(true)), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), true, false, false);
+      outVar := BackendDAE.VAR(inCref, varKind, DAE.BIDIR(), DAE.NON_PARALLEL(), inType, NONE(), NONE(), inArryDim, DAE.emptyElementSource, DAEUtil.setProtectedAttr(NONE(), true), SOME(BackendDAE.NEVER()), SOME(DAE.BCONST(true)), NONE(), DAE.NON_CONNECTOR(), true, false, false);
     then outVar;
   end match;
 end createCSEArrayVar;
@@ -1673,12 +1677,6 @@ public function setVarKind "author: PA
   output BackendDAE.Var outVar = inVar;
 algorithm
   outVar.varKind := inVarKind;
-  // kabdelhak: state select always variables cannot be dummy states
-  // not modelica compliant, but only throw warnings
-  // ticket #3689
-  if isDummyStateVar(outVar) and varStateSelectAlways(outVar) then
-    Error.addMessage(Error.NON_STATE_STATESELECT_ALWAYS, {ComponentReference.crefStr(BackendVariable.varCref(outVar))});
-  end if;
 end setVarKind;
 
 public function setVarTS "Sets the BackendDAE.TearingSelect of a variable"
@@ -2561,7 +2559,7 @@ protected
   DAE.Type tp = ComponentReference.crefLastType(cr);
   DAE.Dimensions dims = Expression.arrayDimension(tp);
 algorithm
- v := BackendDAE.VAR(cr, BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), Types.arrayElementType(tp), NONE(), NONE(), dims, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+ v := BackendDAE.VAR(cr, BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), Types.arrayElementType(tp), NONE(), NONE(), dims, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
 end makeVar;
 
 public function addVarDAE
@@ -3240,6 +3238,7 @@ algorithm
         (v,indx) := getVar2(cr, inVariables) "if scalar found, return it";
       then (v,indx);
     case _ /* check if array or record */
+      guard not ComponentReference.crefHasVariableSubs(cr)
       algorithm
         // TODO: Don't expand if > length 1
         crlst := ComponentReference.expandCref(cr,true);
@@ -4137,8 +4136,7 @@ end startOriginCompare;
 protected function startOriginRank
   "Rank triple for a start origin, lexicographic, lower = stronger.
    A start set on a component (CONFIDENCE) beats one set by its type
-   (TYPE_CONFIDENCE), which beats the legacy old-frontend origins in their old
-   relative order."
+   (TYPE_CONFIDENCE)."
   input Option<DAE.StartOrigin> so;
   output Integer kind;
   output Integer actual = 0;
@@ -4156,11 +4154,8 @@ algorithm
       algorithm
         actual := origin.level;
       then 1;
-    case SOME(DAE.StartOrigin.BINDING_ORIGIN()) then 2;
-    case SOME(DAE.StartOrigin.TYPE_ORIGIN()) then 3;
-    case SOME(DAE.StartOrigin.UNDEFINED_ORIGIN()) then 4;
-    case SOME(DAE.StartOrigin.INITIALIZATION_ORIGIN()) then 5;
-    case NONE() then 5;
+    case SOME(DAE.StartOrigin.INITIALIZATION_ORIGIN()) then 2;
+    case NONE() then 2;
   end match;
 end startOriginRank;
 

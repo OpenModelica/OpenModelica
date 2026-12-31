@@ -1,0 +1,56 @@
+// name:     RecordPre
+// keywords: record, pre, when #10694
+// status:   correct
+//
+// The operator pre with a record, a nested record and an array of records.
+
+loadString("
+model RecordPre
+  record R
+    Real a;
+    Integer n;
+    Real y[2];
+  end R;
+  record S
+    R r;
+    Boolean b;
+  end S;
+  S s(r(a = time, n = integer(4*time), y = {time, 2*time}), b = time > 0.75);
+  R r[2] = {R(time, integer(4*time), {3*time, 4*time}), R(5*time, 6, {7, 8*time})};
+  discrete S s0(r(a(start = -1)));
+  discrete R r0[2];
+  discrete R r1;
+equation
+  when time >= 0.5 then
+    s0 = pre(s);
+    r0 = pre(r);
+    r1 = pre(r[2]);
+  end when;
+end RecordPre;
+"); getErrorString();
+
+simulate(RecordPre); getErrorString();
+val(s0.r.a, 0.25);
+{val(s0.r.a, 1.0), val(s0.r.n, 1.0), val(s0.r.y[1], 1.0), val(s0.r.y[2], 1.0), val(s0.b, 1.0)};
+{val(r0[1].a, 1.0), val(r0[1].n, 1.0), val(r0[1].y[1], 1.0), val(r0[1].y[2], 1.0)};
+{val(r0[2].a, 1.0), val(r0[2].n, 1.0), val(r0[2].y[1], 1.0), val(r0[2].y[2], 1.0)};
+{val(r1.a, 1.0), val(r1.n, 1.0), val(r1.y[1], 1.0), val(r1.y[2], 1.0)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordPre_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordPre', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// -1.0
+// {0.4999999999990687, 1.0, 0.4999999999990687, 0.9999999999981374, 0.0}
+// {0.4999999999990687, 1.0, 1.499999999997206, 1.9999999999962748}
+// {2.4999999999953433, 6.0, 7.0, 3.9999999999925495}
+// {2.4999999999953433, 6.0, 7.0, 3.9999999999925495}
+// endResult

@@ -1,0 +1,79 @@
+// name: algorithmOutputStart
+// keywords: NewBackend, algorithm, start, initialization
+// status: correct
+//
+// An algorithm starts with the start values of the variables that it assigns
+// (MLS 11.1.2), also if they depend on parameters.
+
+loadString("
+package algorithmOutputStart
+  block B
+    parameter Integer y0 = 5;
+    output Integer y(start = y0, fixed = true);
+    output Integer q(start = 0);
+  protected
+    Integer h(start = 2*y0, fixed = true) \"only used by this algorithm\";
+  algorithm
+    when {initial(), time > 0.5} then
+      q := pre(y);
+      if time > 0.2 then
+        y := 2 + h;
+        h := h + 1;
+      end if;
+    end when;
+  end B;
+
+  model Discrete
+    B b;
+    B c[2](y0 = {5, 7});
+  end Discrete;
+
+  model Continuous
+    parameter Real p = 4;
+    Real y(start = p);
+    Real z;
+  algorithm
+    if time > 0.5 then
+      y := time;
+    end if;
+    z := 2*y;
+  end Continuous;
+end algorithmOutputStart;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(algorithmOutputStart.Discrete); getErrorString();
+val(b.y, {0.1, 0.7}); val(b.q, {0.1, 0.7});
+val(c[1].y, {0.1, 0.7}); val(c[2].y, {0.1, 0.7}); val(c[2].q, {0.1, 0.7});
+simulate(algorithmOutputStart.Continuous); getErrorString();
+val(y, {0.1, 0.75}); val(z, {0.1, 0.75});
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "algorithmOutputStart.Discrete_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'algorithmOutputStart.Discrete', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {5.0, 12.0}
+// {5.0, 5.0}
+// {5.0, 12.0}
+// {7.0, 16.0}
+// {7.0, 7.0}
+// record SimulationResult
+//     resultFile = "algorithmOutputStart.Continuous_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'algorithmOutputStart.Continuous', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {4.0, 0.75}
+// {8.0, 1.5}
+// endResult

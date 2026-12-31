@@ -12,6 +12,8 @@
 //! consistent (the caller must roll back partial state).
 
 use std::sync::Mutex;
+#[cfg(target_arch = "wasm32")]
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 
 // ── Phases (control block index 2; see HANDOFF-coi-consolidation.md) ──────────
@@ -38,7 +40,7 @@ pub fn clear_cancel() {
     CANCEL.store(false, Ordering::Relaxed);
     PROGRESS_PERMILLE.store(PROGRESS_INDETERMINATE, Ordering::Relaxed);
     PROGRESS_PHASE.store(PHASE_IDLE, Ordering::Relaxed);
-    clear_progress_message();
+    report_progress_message("");
 }
 
 // wasm: the blocked worker can't get a cancel message, so a cross-origin-isolated
@@ -74,13 +76,39 @@ pub fn set_pump_callback(f: Option<extern "C" fn()>) {
     PUMP.store(f.map_or(0, |f| f as usize), Ordering::Relaxed);
 }
 
+/// When the alarm of `System.alarm` runs out, in [`openmodelica_wasi::monotonic_nanos`];
+/// 0 without an alarm. wasm has no signals, so [`check_cancel`] compares the time.
+#[cfg(target_arch = "wasm32")]
+static ALARM: AtomicU64 = AtomicU64::new(0);
+
+/// wasm: cancel in `seconds`, or withdraw the alarm for 0. Returns the seconds left
+/// of the previous one, as alarm(2) does.
+#[cfg(target_arch = "wasm32")]
+pub fn set_alarm(seconds: u32) -> u32 {
+    const SECOND: u64 = 1_000_000_000;
+    let now = openmodelica_wasi::monotonic_nanos();
+    let next = if seconds == 0 {
+        0
+    } else {
+        now + u64::from(seconds) * SECOND
+    };
+    ALARM.swap(next, Ordering::Relaxed).saturating_sub(now).div_ceil(SECOND) as u32
+}
+
+/// wasm: whether the alarm has run out.
+#[cfg(target_arch = "wasm32")]
+pub fn alarm_expired() -> bool {
+    let alarm = ALARM.load(Ordering::Relaxed);
+    alarm != 0 && openmodelica_wasi::monotonic_nanos() >= alarm
+}
+
 /// True if cancellation has been requested. Cheap (a relaxed atomic load, or one
 /// injected poll on wasm) — safe to call once per coarse work unit. Also drives
 /// the host event pump (see [`PUMP`]) so an in-process GUI stays live; null (and
 /// so a no-op) unless a host registered one.
 pub fn check_cancel() -> bool {
     #[cfg(target_arch = "wasm32")]
-    if CANCEL_POLL.with(|c| c.get()).map(|f| f()).unwrap_or(false) {
+    if alarm_expired() || CANCEL_POLL.with(|c| c.get()).map(|f| f()).unwrap_or(false) {
         return true;
     }
     let p = PUMP.load(Ordering::Relaxed);
@@ -114,12 +142,19 @@ pub fn bail_if_cancelled() -> crate::Result<()> {
 #[cfg(target_arch = "wasm32")]
 thread_local! {
     static PROGRESS_SINK: std::cell::Cell<Option<fn(i32, i32)>> = const { std::cell::Cell::new(None) };
+    static PROGRESS_MESSAGE_SINK: std::cell::Cell<Option<fn(&str)>> = const { std::cell::Cell::new(None) };
 }
 
 /// wasm: point progress reports at a host sink (writes control block 1/2).
 #[cfg(target_arch = "wasm32")]
 pub fn set_progress_sink(f: fn(i32, i32)) {
     PROGRESS_SINK.with(|c| c.set(Some(f)));
+}
+
+/// wasm: point the step labels at a host sink; an empty one clears the label.
+#[cfg(target_arch = "wasm32")]
+pub fn set_progress_message_sink(f: fn(&str)) {
+    PROGRESS_MESSAGE_SINK.with(|c| c.set(Some(f)));
 }
 
 // Last reported progress, readable by an in-process host (OMEdit) from its pump
@@ -133,11 +168,7 @@ static PROGRESS_PHASE: AtomicI32 = AtomicI32::new(PHASE_IDLE);
 // generic phase label ("Compiling model…" says nothing about which of five FMU
 // platforms is building). A String, so a Mutex rather than an atomic; it is
 // written once per step and read once per pump, so contention is irrelevant.
-static PROGRESS_MESSAGE: Mutex<Option<String>> = Mutex::new(None);
-
-fn clear_progress_message() {
-    *PROGRESS_MESSAGE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-}
+static PROGRESS_MESSAGE: Mutex<String> = Mutex::new(String::new());
 
 /// Report progress of the current op: `permille` in 0..=1000 (or
 /// [`PROGRESS_INDETERMINATE`]) and one of the `PHASE_*` constants. wasm also
@@ -148,7 +179,7 @@ pub fn report_progress(permille: i32, phase: i32) {
     PROGRESS_PHASE.store(phase, Ordering::Relaxed);
     // The label belongs to the step that set it; letting it outlive that step
     // would mislabel whatever comes next.
-    clear_progress_message();
+    report_progress_message("");
     #[cfg(target_arch = "wasm32")]
     if let Some(f) = PROGRESS_SINK.with(|c| c.get()) {
         f(permille, phase);
@@ -168,21 +199,28 @@ pub fn progress_phase() -> i32 {
 /// Label the step in progress, for a host that shows it instead of the phase
 /// label. Cleared by the next [`report_progress`], so report it after that one.
 pub fn report_progress_message(message: &str) {
-    let mut slot = PROGRESS_MESSAGE.lock().unwrap_or_else(|e| e.into_inner());
-    *slot = if message.is_empty() {
-        None
-    } else {
-        Some(message.to_owned())
-    };
+    {
+        let mut slot = PROGRESS_MESSAGE.lock().unwrap_or_else(|e| e.into_inner());
+        if *slot == message {
+            return;
+        }
+        message.clone_into(&mut slot);
+    }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(f) = PROGRESS_MESSAGE_SINK.with(|c| c.get()) {
+        f(message);
+    }
 }
 
 /// Last reported step label, empty if none.
 pub fn progress_message() -> String {
-    PROGRESS_MESSAGE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-        .unwrap_or_default()
+    PROGRESS_MESSAGE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Report that the binary of an FMU for `platform`, the `index`th of `count`, is built now.
+pub fn report_fmu_platform(platform: &str, index: usize, count: usize) {
+    report_progress(((index - 1) * 1000 / count) as i32, PHASE_BACKEND);
+    report_progress_message(&format!("Building FMU for {platform} ({index}/{count})"));
 }
 
 // ── Step in progress, per thread ──────────────────────────────────────────────

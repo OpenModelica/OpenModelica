@@ -250,12 +250,12 @@ fmi2Status fmi2DoStep(fmi2Component c, fmi2Real currentCommunicationPoint, fmi2R
   fmi2Boolean terminateSimulation = fmi2False;
   fmi2Status status;
 
-  if (!omc_fmu_model.coSimulation)
+  if (!CO_SIMULATION)
     return unsupportedFunction(comp, "fmi2DoStep");
   if (invalidState(comp, "fmi2DoStep", 0, model_state_cs_step_complete))
     return fmi2Error;
 
-  status = omc_fmu_model.coSimulation->doStep(comp, currentCommunicationPoint, communicationStepSize, noSetFMUStatePriorToCurrentPoint,
+  status = CO_SIMULATION->doStep(comp, currentCommunicationPoint, communicationStepSize, noSetFMUStatePriorToCurrentPoint,
                           fmi2False, fmi2False, NULL, &terminateSimulation, NULL, NULL);
 
   comp->lastSuccessfulTime = comp->fmuData->localData[0]->timeValue;

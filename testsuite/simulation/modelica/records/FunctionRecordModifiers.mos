@@ -1,0 +1,191 @@
+// name:     FunctionRecordModifiers
+// keywords: function, record, array, modifier
+// status:   correct
+// teardown_command: rm -rf FunctionRecordModifiers_* FunctionRecordModifiers FunctionRecordModifiers.exe FunctionRecordModifiers.c FunctionRecordModifiers.o FunctionRecordModifiers.makefile FunctionRecordModifiers.libs FunctionRecordModifiers.log
+//
+// Modifiers of arrays of records and of nested records in functions.
+
+loadString("
+model FunctionRecordModifiers
+  record R
+    Real a = 1;
+    Real b[2] = {a, 1};
+    Real c = 2*a;
+    String s = \"x\";
+  end R;
+
+  record N
+    Real q = 5;
+    R r[2](each a = q, s = {\"y\", \"z\"});
+    Real d = r[2].c;
+  end N;
+
+  record S
+    R r;
+    Real z = 3;
+  end S;
+
+  record U
+    Real a;
+    Real c = 2;
+  end U;
+
+  function arrayModifier
+    input Real v[2];
+    output Real y[4];
+  protected
+    R r[2](a = v + v, b = {{1.0, 2.0}, v}, s = {\"p\", \"q\"});
+  algorithm
+    y := {r[2].a, r[2].c, r[1].b[2], if r[1].s + r[2].s == \"pq\" then r[2].b[1] else 0};
+  end arrayModifier;
+
+  function eachModifier
+    input Real v[2];
+    output R r[2](each a = v[2]);
+  algorithm
+    r[1].b[2] := r[2].c;
+  end eachModifier;
+
+  function matrixModifier
+    input Real m[2,2];
+    input Integer n;
+    output Real y[2];
+  protected
+    R r[n,2](a = m);
+  algorithm
+    y := {r[2,1].a, r[1,2].c};
+  end matrixModifier;
+
+  function nestedModifier
+    input Real x;
+    output Real y[4];
+  protected
+    S s(r(a = x), z = 4);
+    N n;
+    N m[2](q = {7, x}, r(each b = {8, 9}));
+  algorithm
+    y := {s.r.c + s.z, n.r[1].a + n.d, m[2].r[1].a, m[1].d + m[1].r[2].b[2]};
+  end nestedModifier;
+
+  function dependent
+    input Real x;
+    output Real y;
+  protected
+    R r[2](a = {x, 3*x});
+    Real k = r[2].a + 1;
+    R t(a = k);
+    Real u = t.c;
+  algorithm
+    y := u;
+  end dependent;
+
+  function scalars
+    input Real x;
+    output Real y;
+  protected
+    U u[2](each c = 4);
+  algorithm
+    u[2].a := x;
+    y := u[2].a + u[1].c;
+  end scalars;
+
+  record V
+    Integer n = 1;
+    Real b[n] = fill(7, n);
+    R r[2](each a = 5);
+    U u;
+  end V;
+
+  record W
+    U u[2];
+    Real z;
+    U v(c = 1/z);
+  end W;
+
+  record X
+    U u[2];
+    U v;
+  end X;
+
+  function direct
+    input Real x;
+    output Real y;
+  protected
+    V v(n = 3, u(c = x));
+    V w[2];
+  algorithm
+    y := sum(v.b) + 10*v.u.c + 100*w[2].r[1].a;
+  end direct;
+
+  function unset
+    input Real x;
+    output W w;
+  algorithm
+    w := W({U(1, 2), U(3, 4)}, x, U(5, 6));
+  end unset;
+
+  function slices
+    input Real x;
+    output Real y[2];
+  protected
+    U u[2,2](each c = x);
+    X z[2](u = u, v = {U(x, 1), U(2*x, 1)});
+  algorithm
+    y := {z[2].u[1].c, z[2].v.a};
+  end slices;
+
+  function sorted
+    input Real x;
+    output Real y[2];
+  protected
+    R t[2](each a = x);
+    Real k = t[2].c;
+    U u[2](each a = k);
+    U v[2](a = {3, 5}, each c = v[2].a);
+  algorithm
+    y := {u[1].a, v[1].c};
+  end sorted;
+
+  Real y1[4] = arrayModifier({time, 2*time});
+  R y2[2] = eachModifier({0, time});
+  Real y3[2] = matrixModifier([1, 2; 3, 4]*time, 2);
+  Real y4[4] = nestedModifier(time);
+  Real y5 = dependent(time);
+  Real y6 = scalars(time);
+  Real y7 = direct(time);
+  W y8 = unset(time + 1);
+  Real y9[2] = slices(time);
+  Real y10[2] = sorted(time);
+end FunctionRecordModifiers;
+"); getErrorString();
+simulate(FunctionRecordModifiers, stopTime = 2, numberOfIntervals = 2); getErrorString();
+{val(y1[1], 2), val(y1[2], 2), val(y1[3], 2), val(y1[4], 2)};
+{val(y2[2].a, 2), val(y2[1].c, 2), val(y2[1].b[1], 2), val(y2[1].b[2], 2)};
+{val(y3[1], 2), val(y3[2], 2)};
+{val(y4[1], 2), val(y4[2], 2), val(y4[3], 2), val(y4[4], 2)};
+val(y5, 2);
+val(y6, 2);
+val(y7, 2);
+{val(y8.u[2].a, 2), val(y8.z, 2), val(y8.v.c, 2)};
+{val(y9[1], 2), val(y9[2], 2), val(y10[1], 2), val(y10[2], 2)};
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FunctionRecordModifiers_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 2.0, numberOfIntervals = 2, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FunctionRecordModifiers', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {8.0, 16.0, 2.0, 2.0}
+// {2.0, 4.0, 2.0, 4.0}
+// {6.0, 8.0}
+// {8.0, 15.0, 2.0, 23.0}
+// 14.0
+// 6.0
+// 541.0
+// {3.0, 3.0, 6.0}
+// {2.0, 4.0, 4.0, 5.0}
+// endResult

@@ -78,6 +78,22 @@ int evaluateDAEResiduals_wrapperZeroCrossingsEquations(DATA* data, threadData_t*
   return retVal;
 }
 
+/*! \fn void evaluateDAEAlgebraicsHoldAsserts
+ *
+ *  Evaluates the algebraic stage inside a solver step. simulationUpdate checks
+ *  the asserts after the step, so a violated assert raises no error here.
+ */
+void evaluateDAEAlgebraicsHoldAsserts(DATA* data, threadData_t* threadData)
+{
+  SIMULATION_INFO *info = data->simulationInfo;
+  const modelica_boolean noThrowAsserts = info->noThrowAsserts, needToReThrow = info->needToReThrow;
+
+  info->noThrowAsserts = 1;
+  info->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_ALGEBRAIC);
+  info->noThrowAsserts = noThrowAsserts;
+  info->needToReThrow = needToReThrow;
+}
+
 /*! \fn void getAlgebraicDAEVarNominals
  *
  *  collects DAE mode algebraic nominal values from modelData
@@ -98,10 +114,12 @@ void getAlgebraicDAEVarNominals(DATA* data, double *algebraicNominals)
  */
 void getAlgebraicDAEVars(DATA *data, double* algebraic)
 {
-  int i;
-  DAEMODE_DATA* daeModeData = data->simulationInfo->daeModeData;
-  for(i=0; i < daeModeData->nAlgebraicDAEVars; i++){
-    algebraic[i] = data->localData[0]->realVars[daeModeData->algIndexes[i]];
+  const long n = data->simulationInfo->daeModeData->nAlgebraicDAEVars;
+  const int* algIndexes = data->simulationInfo->daeModeData->algIndexes;
+  const modelica_real* realVars = data->localData[0]->realVars;
+  long i;
+  for(i=0; i < n; i++){
+    algebraic[i] = realVars[algIndexes[i]];
   }
 }
 
@@ -111,10 +129,12 @@ void getAlgebraicDAEVars(DATA *data, double* algebraic)
  */
 void setAlgebraicDAEVars(DATA *data, double* algebraic)
 {
-  int i;
-  DAEMODE_DATA* daeModeData = data->simulationInfo->daeModeData;
-  for(i=0; i < daeModeData->nAlgebraicDAEVars; i++){
-    data->localData[0]->realVars[daeModeData->algIndexes[i]] = algebraic[i];
+  const long n = data->simulationInfo->daeModeData->nAlgebraicDAEVars;
+  const int* algIndexes = data->simulationInfo->daeModeData->algIndexes;
+  modelica_real* realVars = data->localData[0]->realVars;
+  long i;
+  for(i=0; i < n; i++){
+    realVars[algIndexes[i]] = algebraic[i];
   }
 }
 

@@ -18,6 +18,7 @@ GetModelInstanceAnnotation13.mos \
 GetModelInstanceAnnotation14.mos \
 GetModelInstanceAnnotation15.mos \
 GetModelInstanceAnnotation16.mos \
+GetModelInstanceAnnotation17.mos \
 GetModelInstanceFigures1.mos \
 GetModelInstanceFigures2.mos \
 GetModelInstanceFigures3.mos \
@@ -35,6 +36,7 @@ GetModelInstanceBinding8.mos \
 GetModelInstanceBinding9.mos \
 GetModelInstanceBinding10.mos \
 GetModelInstanceBinding11.mos \
+GetModelInstanceBinding12.mos \
 GetModelInstanceBreak1.mos \
 GetModelInstanceChoices1.mos \
 GetModelInstanceChoices2.mos \
@@ -58,6 +60,7 @@ GetModelInstanceDerived6.mos \
 GetModelInstanceDim1.mos \
 GetModelInstanceDim2.mos \
 GetModelInstanceDim3.mos \
+GetModelInstanceDim4.mos \
 GetModelInstanceDuplicate1.mos \
 GetModelInstanceEnum1.mos \
 GetModelInstanceEnum2.mos \

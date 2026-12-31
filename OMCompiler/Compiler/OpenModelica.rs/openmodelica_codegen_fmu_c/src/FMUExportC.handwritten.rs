@@ -32,7 +32,7 @@ pub fn translateModel(
     write_file(&file("_FMU.h"), model_header(sc, fmi3))?;
     write_file(&file("_FMU.c"), model_file(sc, &guid, fmi3, &FMUType)?)?;
     FMUExport::translateModelDescription(simCode.clone(), guid, FMUVersion.clone(), FMUType, sourceFiles.clone())?;
-    if FMUVersion == "3.0" && !sourceFiles.is_empty() {
+    if !sourceFiles.is_empty() {
         write_file(
             &format!("{hash}.fmutmp/sources/buildDescription.xml"),
             FMUExport::buildDescription(sc, &sourceFiles)?,

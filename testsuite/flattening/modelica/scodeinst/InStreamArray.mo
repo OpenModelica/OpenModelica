@@ -160,7 +160,7 @@ end InStreamArray;
 //   c[2].v.p.s = 1.0;
 //   c[3].t.a.f + c[3].t.b.f = 0.0;
 //   c[3].t.a.f = c[3].t.a.e - c[3].t.b.e;
-//   c[3].t.a.s = $OMC$inStreamDiv(($OMC$PositiveMax(c[3].b.f, 1e-7 * c[3].fnom * c[3].M) * c[3].b.s + $OMC$PositiveMax(-c[3].v.p.f, 1e-7 * c[3].v.fnom) * c[3].v.p.s) / ($OMC$PositiveMax(c[3].b.f, 1e-7 * c[3].fnom * c[3].M) + $OMC$PositiveMax(-c[3].v.p.f, 1e-7 * c[3].v.fnom)), c[3].t.b.s);
+//   c[3].t.a.s = c[3].v.p.s;
 //   c[3].t.b.s = c[2].b.s;
 //   c[3].v.p.e = 1.0;
 //   c[3].v.p.s = 1.0;

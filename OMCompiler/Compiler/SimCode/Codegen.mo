@@ -52,7 +52,6 @@ function nativeEquations
     (the Include code also for cranelift). Implemented in Rust. "
   input SimCode.SimCode simCode;
   input String guid;
-  input String linearization "The C code of simulationFile_lnz.";
   input String target "The value of --simCodeTarget.";
   output list<String> objects;
 algorithm
@@ -67,7 +66,6 @@ function nativeFmu
     it built. Implemented in Rust. "
   input SimCode.SimCode simCode;
   input String guid;
-  input String linearization "The C code of simulationFile_lnz.";
   input String fmuType;
   input String fmuDir;
   output list<String> platforms;

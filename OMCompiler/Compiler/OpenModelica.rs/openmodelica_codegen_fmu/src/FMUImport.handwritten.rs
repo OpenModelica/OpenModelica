@@ -539,6 +539,19 @@ impl Imp {
         }
     }
 
+    /// The picture of the FMU if it has one, otherwise a box.
+    fn icon(&self, w: &mut TextWriter, dir: &str) {
+        w.lit("));\nannotation (Icon(graphics={");
+        let png = ["/terminalsAndIcons/icon.png", "/model.png"]
+            .into_iter()
+            .find(|f| openmodelica_util::System::regularFileExists([dir, f].concat().into()));
+        let Some(png) = png else { return self.lit_v(w, ICON) };
+        w.lit("\n    Bitmap(\n      extent={{-100,-100},{100,100}},\n      fileName=\"");
+        w.s(dir);
+        w.s(png);
+        w.lit("\"),\n    Text(\n      extent={{-150,140},{150,100}},\n      lineColor={0,0,0},\n      textString=\"%name\")}));\n");
+    }
+
     fn description(&self, w: &mut TextWriter, description: &str) {
         if !description.is_empty() {
             w.lit(" \"");
@@ -989,20 +1002,28 @@ impl Imp {
                 "callEventUpdate = fmi@Functions.fmi@CompletedIntegratorStep(fmi@me, flowStatesInputs+flowTime);\n",
             );
         });
-        w.lit("algorithm\n");
-        if n_indicators > 0 {
-            w.indent(2, |w| {
-                w.lit("when {");
+        let event_condition = |w: &mut TextWriter| {
+            w.lit("  when {");
+            for v in fmi.fmiModelVariablesList.iter() {
+                let v = Var::of(v);
+                if v.causality == "input" && matches!(v.ty, Ty::Integer | Ty::Boolean | Ty::String) {
+                    w.lit("change(");
+                    w.s(v.name);
+                    w.lit("), ");
+                }
+            }
+            if n_indicators > 0 {
                 w.iter(info.fmiNumberOfEventIndicators.iter(), " or ", |w, i| {
                     w.lit("change(fmi_z_positive[");
                     w.int(*i);
                     w.lit("])");
                 });
-                w.lit(", triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then");
-            });
-        } else {
-            w.lit("  when {triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then");
-        }
+                w.lit(", ");
+            }
+            w.lit("triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then");
+        };
+        w.lit("algorithm\n");
+        event_condition(w);
         w.soft_nl();
         self.lit_v(w, "    fmi@Functions.fmi@StartEventUpdate(fmi@me);\n");
         w.indent(4, |w| {
@@ -1022,7 +1043,10 @@ impl Imp {
             self.lit_v(w, "newStatesAvailable := fmi@Functions.fmi@EndEventUpdate(fmi@me);\nnextEventTime := fmi@Functions.fmi@nextEventTime(fmi@me, flowStatesInputs);\n");
         });
         if n_states > 0 {
-            self.lit_v(w, "    if newStatesAvailable then\n      fmi_x_new := fmi@Functions.fmi@GetContinuousStates(fmi@me, numberOfContinuousStates, flowStatesInputs);\n");
+            self.lit_v(w, "    if newStatesAvailable then\n      fmi_x_new := fmi@Functions.fmi@GetContinuousStates(fmi@me, numberOfContinuousStates, flowStatesInputs);\n    end if;\n  end when;\nequation\n");
+            // reinit is not allowed in an algorithm
+            event_condition(w);
+            w.lit("\n    if newStatesAvailable then\n");
             w.indent(6, |w| {
                 w.lines(info.fmiNumberOfContinuousStates.iter(), |w, i| {
                     w.lit("reinit(fmi_x[");
@@ -1045,7 +1069,7 @@ impl Imp {
             w.real(experiment.fmiExperimentStopTime);
             w.lit(", Tolerance=");
             w.real(experiment.fmiExperimentTolerance);
-            self.lit_v(w, ICON);
+            self.icon(w, &fmi.fmuWorkingDirectory);
         });
         self.lit_v(w, EXTERNAL_OBJECT);
         w.indent(2, |w| {
@@ -1143,8 +1167,7 @@ end for;
 triggerDSSEvent = noEvent(if callEventUpdate then flowStatesInputs+1.0 else flowStatesInputs-1.0);
 
 "#;
-const ICON: &str = r#"));
-annotation (Icon(graphics={
+const ICON: &str = r#"
     Rectangle(
       extent={{-100,100},{100,-100}},
       lineColor={0,0,0},

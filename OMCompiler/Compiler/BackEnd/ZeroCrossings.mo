@@ -48,6 +48,7 @@ import BackendDAE.ZeroCrossingSet.ZERO_CROSSING_SET;
 protected
 import DoubleEnded;
 import ExpressionBasics;
+import Util;
 
 public
 type Tree = ZeroCrossingTree.Tree;
@@ -76,16 +77,12 @@ end ZeroCrossingTree;
 function new
   output ZeroCrossingSet zc_set;
 algorithm
-  zc_set := ZERO_CROSSING_SET(DoubleEnded.fromList({}), arrayCreate(1, ZeroCrossingTree.new()));
+  zc_set := ZERO_CROSSING_SET(DoubleEnded.fromList({}), arrayCreate(1, ZeroCrossingTree.new()), arrayCreate(1, 0));
 end new;
 
-function length
+function length "Number of zero crossings, counting each iteration of the ones with iterators."
   input ZeroCrossingSet zc_set;
-  output Integer i;
-protected
-  list<ZeroCrossing> zcs = DoubleEnded.toListNoCopyNoClear(zc_set.zc);
-algorithm
-  i := sum(zeroCrossingSize(zc) for zc in zcs);
+  output Integer i = arrayGet(zc_set.size, 1);
 end length;
 
 function zeroCrossingSize
@@ -110,6 +107,7 @@ algorithm
     DoubleEnded.push_back(zc_set.zc, zc);
     addedCell := DoubleEnded.currentBackCell(zc_set.zc);
     arrayUpdate(zc_set.tree, 1, ZeroCrossingTree.add(arrayGet(zc_set.tree, 1), zc, addedCell));
+    arrayUpdate(zc_set.size, 1, length(zc_set) + zeroCrossingSize(zc));
   end if;
 end add;
 
@@ -131,6 +129,7 @@ algorithm
   DoubleEnded.push_back(zc_set.zc, zc);
   addedCell := DoubleEnded.currentBackCell(zc_set.zc);
   arrayUpdate(zc_set.tree, 1, ZeroCrossingTree.add(arrayGet(zc_set.tree, 1), zc, addedCell, ZeroCrossingTree.addConflictKeep));
+  arrayUpdate(zc_set.size, 1, length(zc_set) + zeroCrossingSize(zc));
 end push;
 
 function push_list
@@ -141,13 +140,6 @@ algorithm
     push(zc_set, zc);
   end for;
 end push_list;
-
-function count "Number of stored zero crossings; unlike length() this does not expand iterators."
-  input ZeroCrossingSet zc_set;
-  output Integer i;
-algorithm
-  i := DoubleEnded.length(zc_set.zc);
-end count;
 
 function toList
   input ZeroCrossingSet zc;
@@ -166,7 +158,7 @@ algorithm
   for zc in ilst loop
     zc.index := i;
     olst := zc :: olst;
-    i := i + 1;
+    i := i + zeroCrossingSize(zc);
   end for;
   olst := listReverse(olst);
 end updateIndices;
@@ -229,7 +221,23 @@ algorithm
     case (BackendDAE.ZERO_CROSSING(relation_=e1), BackendDAE.ZERO_CROSSING(relation_=e2))
       then ExpressionBasics.compare(e1, e2);
   end match;
+
+  if comp == 0 then
+    comp := ExpressionBasics.compareList(iteratorExps(zc1), iteratorExps(zc2));
+  end if;
 end compare;
+
+protected function iteratorExps
+  input ZeroCrossing zc;
+  output list<DAE.Exp> exps = {};
+algorithm
+  for iter in Util.getOptionOrDefault(zc.iter, {}) loop
+    exps := match iter
+      case BackendDAE.SIM_ITERATOR_RANGE() then iter.start :: iter.step :: iter.stop :: exps;
+      case BackendDAE.SIM_ITERATOR_LIST() then listAppend(list(DAE.ICONST(i) for i in iter.lst), exps);
+    end match;
+  end for;
+end iteratorExps;
 
 annotation(__OpenModelica_Interface="backend_types");
 end ZeroCrossings;

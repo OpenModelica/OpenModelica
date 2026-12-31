@@ -759,12 +759,12 @@ QJsonObject VariablesTreeModel::listVariables(const QString &executable, const S
                            .arg(executable, flags.join(' ').replace('"', "\\\"")));
     output = StringHandler::unparse(pOMCProxy->getResult()).toUtf8();
   } else {
-    flags.prepend(QStringLiteral("-listVariables"));
+    flags = QStringList() << "-listVariables" << QString("-inputPath=%1").arg(QFileInfo(executable).absolutePath()) << flags;
 #if QT_CONFIG(process)
     QString program = executable;
     QStringList args = flags;
     QProcess process;
-    process.setWorkingDirectory(QFileInfo(executable).absolutePath());
+    process.setWorkingDirectory(OptionsDialog::instance()->getGeneralSettingsPage()->getWorkingDirectory());
     bool wsl = false;
 #if defined(_WIN32)
     wsl = OptionsDialog::instance()->getSimulationPage()->getTargetBuildComboBox()->currentData().toString() == "wsl";
@@ -839,10 +839,10 @@ void VariablesTreeModel::readVariables(const QJsonObject &variables, SimulationO
     /* Skip variables,
      *   1. If ignoreHideResult is not set and hideResult is true.
      *   2. If emit protected flag is false and variable is protected OR if variable belongs to an encrytped model.
-     *      If hideResult is false for protected variable then we show it.
+     *      If hideResult is false for protected variable then we show it, but not the obfuscated name of an encrypted one.
      */
     if ((ignoreHideResult || !scalarVariable.hideResultIsTrue)
-        && ((protectedVariables && !scalarVariable.isEncrypted) || (!scalarVariable.isProtected || (!ignoreHideResult && scalarVariable.hideResultIsFalse)))) {
+        && ((protectedVariables && !scalarVariable.isEncrypted) || (!scalarVariable.isProtected || (!ignoreHideResult && scalarVariable.hideResultIsFalse && !scalarVariable.isEncrypted)))) {
       // The elements of an array variable are taken from the result file, see insertVariablesItems.
       if (variable.contains(QStringLiteral("dimensions"))) {
         mArrayVariablesHash.insert(removeSubscripts(scalarVariable.name), scalarVariable);
@@ -1140,11 +1140,14 @@ bool VariablesTreeModel::insertVariablesItems(QString fileName, QString filePath
       if (type.compare(QStringLiteral("String")) != 0 && !unit.isEmpty()) {
         QStringList displayUnits;
         displayUnits << unit;
+        /* use unit as displayUnit if there is none, or if the value can't be converted to it */
+        variableData[VariableItemData::DISPLAYUNIT] = unit;
         if (!displayUnit.isEmpty()) {
-          displayUnits << displayUnit;
           /* convert value to displayUnit */
           OMCInterface::convertUnits_res convertUnit = MainWindow::instance()->getOMCProxy()->convertUnits(unit, displayUnit);
           if (convertUnit.unitsCompatible) {
+            displayUnits << displayUnit;
+            variableData[VariableItemData::DISPLAYUNIT] = displayUnit;
             bool ok = true;
             qreal realValue = value.toDouble(&ok);
             if (ok) {
@@ -1152,9 +1155,6 @@ bool VariablesTreeModel::insertVariablesItems(QString fileName, QString filePath
               variableData[VariableItemData::VALUE] = StringHandler::number(realValue);
             }
           }
-        } else {
-          /* use unit as displayUnit */
-          variableData[VariableItemData::DISPLAYUNIT] = unit;
         }
         Utilities::addDefaultDisplayUnit(unit, displayUnits);
         variableData << displayUnits;
@@ -1457,6 +1457,30 @@ void VariablesTreeModel::enableTimeControls()
   }
 }
 
+/*!
+ * \brief filterName
+ * Returns the name that the filter of the Variable Browser compares, the result file without its suffix.
+ */
+static QString filterName(QString variableName)
+{
+  return variableName.remove(QRegularExpression("(\\.mat|\\.plt|\\.csv|\\.arrow|_res.mat|_res.plt|_res.csv|_res.arrow)"));
+}
+
+/*!
+ * \brief dependencyNames
+ * Returns the names of the variables used by the variable as the filter compares them.
+ */
+static QStringList dependencyNames(VariablesTreeItem *pVariablesTreeItem, const QStringList &uses)
+{
+  const QString name = pVariablesTreeItem->getVariableName();
+  const QString prefix = name.left(name.length() - pVariablesTreeItem->getPlotVariable().length());
+  QStringList names;
+  foreach (const QString &use, uses) {
+    names << filterName(prefix + use);
+  }
+  return names;
+}
+
 void VariablesTreeModel::filterDependencies()
 {
   QAction *pAction = qobject_cast<QAction*>(sender());
@@ -1464,9 +1488,9 @@ void VariablesTreeModel::filterDependencies()
     QStringList uses = pAction->data().toStringList();
     QStringList escapedUses;
     foreach(QString s, uses) {
-      escapedUses << s.replace("[","[[]").replace("]","[]]").replace("[[[]]","[[]").replace("(","[(]").replace(")","[)]").replace(".","[.]");
+      escapedUses << QRegularExpression::escape(s);
     }
-    QRegularExpression regexp("^" + escapedUses.join("|") + "$");
+    QRegularExpression regexp("^(?:" + escapedUses.join("|") + ")$");
     mpVariablesTreeView->getVariablesWidget()->getVariableTreeProxyModel()->setFilterRegularExpression(regexp);
   }
 }
@@ -1540,9 +1564,9 @@ bool VariableTreeProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &
       // check current index itself
       VariablesTreeItem *pVariablesTreeItem = static_cast<VariablesTreeItem*>(index.internalPointer());
       if (pVariablesTreeItem) {
-        QString variableName = pVariablesTreeItem->getVariableName();
-        variableName.remove(QRegularExpression("(\\.mat|\\.plt|\\.csv|\\.arrow|_res.mat|_res.plt|_res.csv|_res.arrow)"));
-        return variableName.contains(filterRegularExpression());
+        QString name = filterName(pVariablesTreeItem->getVariableName());
+        // the tree has x.[2] for the element x[2]
+        return name.contains(filterRegularExpression()) || name.replace(".[", "[").contains(filterRegularExpression());
       } else {
         return sourceModel()->data(index).toString().contains(filterRegularExpression());
       }
@@ -2005,7 +2029,7 @@ void VariablesWidget::reSimulate(SimulationOptions simulationOptions, VariablesT
   simulationOptions.setReSimulate(true);
   if (pVariablesTreeItem) {
     MainWindow::instance()->getSimulationDialog()->removeInteractiveSimulation(simulationOptions.isInteractiveSimulation(), pVariablesTreeItem->getFileName(), false);
-    writeOverrideFile(pVariablesTreeItem, &simulationOptions);
+    writeOverrideFile(pVariablesTreeItem, &simulationOptions, showSetup);
   }
 
   if (showSetup) {
@@ -2016,13 +2040,39 @@ void VariablesWidget::reSimulate(SimulationOptions simulationOptions, VariablesT
 }
 
 /*!
+ * \brief VariablesWidget::unusedOverrideFile
+ * Returns the name of an -overrideFile that no other result of the model uses.
+ * \param pVariablesTreeItem
+ * \param simulationOptions
+ * \param showSetup - the user can give the new result another name, then the current one stays.
+ * \return
+ */
+QString VariablesWidget::unusedOverrideFile(VariablesTreeItem *pVariablesTreeItem, const SimulationOptions &simulationOptions, bool showSetup)
+{
+  QStringList usedFiles;
+  foreach (VariablesTreeItem *pResultItem, mpVariablesTreeModel->getRootVariablesTreeItem()->mChildren) {
+    if (showSetup || pResultItem != pVariablesTreeItem) {
+      QStringList simulationFlags = pResultItem->getSimulationOptions().getSimulationFlags();
+      usedFiles.append(takeOverrideFile(&simulationFlags));
+    }
+  }
+  const QString prefix = QString("%1/%2_override").arg(simulationOptions.getWorkingDirectory(), simulationOptions.getOutputFileName());
+  QString fileName = prefix + ".txt";
+  for (int i = 2; usedFiles.contains(fileName); i++) {
+    fileName = QString("%1%2.txt").arg(prefix).arg(i);
+  }
+  return fileName;
+}
+
+/*!
  * \brief VariablesWidget::writeOverrideFile
- * Writes the changed values and those of the previous -overrideFile to model_override.txt,
+ * Writes the changed values and those of the previous -overrideFile to a file of this result,
  * and replaces the -overrideFile flag of the simulation options with it.
  * \param pVariablesTreeItem
  * \param pSimulationOptions
+ * \param showSetup
  */
-void VariablesWidget::writeOverrideFile(VariablesTreeItem *pVariablesTreeItem, SimulationOptions *pSimulationOptions)
+void VariablesWidget::writeOverrideFile(VariablesTreeItem *pVariablesTreeItem, SimulationOptions *pSimulationOptions, bool showSetup)
 {
   QStringList simulationFlags = pSimulationOptions->getSimulationFlags();
   QMap<QString, QString> overrides = readOverrideFile(takeOverrideFile(&simulationFlags));
@@ -2030,7 +2080,7 @@ void VariablesWidget::writeOverrideFile(VariablesTreeItem *pVariablesTreeItem, S
   if (overrides.isEmpty()) {
     return;
   }
-  QFile overrideFile(QString("%1/%2_override.txt").arg(pSimulationOptions->getWorkingDirectory(), pSimulationOptions->getOutputFileName()));
+  QFile overrideFile(unusedOverrideFile(pVariablesTreeItem, *pSimulationOptions, showSetup));
   if (!overrideFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
     MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, GUIMessages::getMessage(GUIMessages::ERROR_OPENING_FILE).arg(overrideFile.fileName())
                                                           .arg(overrideFile.errorString()), Helper::scriptingKind, Helper::errorLevel));
@@ -2274,7 +2324,7 @@ void VariablesWidget::plotVariables(const QModelIndex &index, qreal curveThickne
           }
         }
         // update the time values if time unit is different then s
-        if (pPlotWindow->getTimeUnit().compare("s") != 0) {
+        if (!pPlotWindow->isPlotArray() && pPlotWindow->getTimeUnit().compare("s") != 0) {
           OMCInterface::convertUnits_res convertUnit = MainWindow::instance()->getOMCProxy()->convertUnits("s", pPlotWindow->getTimeUnit());
           if (convertUnit.unitsCompatible) {
             requiresUpdate = true;
@@ -3056,6 +3106,8 @@ void VariablesWidget::showContextMenu(QPoint point)
     QMenu menu(this);
     menu.addAction(pDeleteResultAction);
     menu.addSeparator();
+    menu.addAction(createShowAllVariablesAction());
+    menu.addSeparator();
     menu.addAction(pEnableTimeControlsAction);
     menu.addSeparator();
     menu.addAction(pReSimulateAction);
@@ -3067,14 +3119,14 @@ void VariablesWidget::showContextMenu(QPoint point)
     if (pVariablesTreeItem->getUses().size() <= 1 /* Self only */) {
       pGetDepends->setEnabled(false);
     }
-    pGetDepends->setData(pVariablesTreeItem->getUses());
+    pGetDepends->setData(dependencyNames(pVariablesTreeItem, pVariablesTreeItem->getUses()));
     pGetDepends->setStatusTip(tr("Show only variables that depend on this variable"));
 
     QAction *pGetInitDepends = new QAction(tr("Show only direct dependencies (initial)"), this);
     if (pVariablesTreeItem->getInitialUses().size() <= 1 /* Self only */) {
       pGetInitDepends->setEnabled(false);
     }
-    pGetInitDepends->setData(pVariablesTreeItem->getInitialUses());
+    pGetInitDepends->setData(dependencyNames(pVariablesTreeItem, pVariablesTreeItem->getInitialUses()));
     pGetInitDepends->setStatusTip(tr("Show only variables that depend on this variable in the initial system of equations"));
 
     connect(pGetDepends, &QAction::triggered, mpVariablesTreeModel, &VariablesTreeModel::filterDependencies);
@@ -3083,6 +3135,7 @@ void VariablesWidget::showContextMenu(QPoint point)
     QMenu menu(this);
     menu.addAction(pGetDepends);
     menu.addAction(pGetInitDepends);
+    menu.addAction(createShowAllVariablesAction());
 
     foreach(IntStringPair pair, pVariablesTreeItem->getDefinedIn()) {
       if (pair.second == QString("")) {
@@ -3102,6 +3155,29 @@ void VariablesWidget::showContextMenu(QPoint point)
 
     menu.exec(mpVariablesTreeView->viewport()->mapToGlobal(point));
   }
+}
+
+/*!
+ * \brief VariablesWidget::createShowAllVariablesAction
+ * Creates the context menu action that removes the filter of the variables.
+ */
+QAction* VariablesWidget::createShowAllVariablesAction()
+{
+  QAction *pShowAllVariablesAction = new QAction(tr("Show all variables"), this);
+  pShowAllVariablesAction->setStatusTip(tr("Removes the filter of the variables"));
+  pShowAllVariablesAction->setEnabled(!mpVariableTreeProxyModel->filterRegularExpression().pattern().isEmpty());
+  connect(pShowAllVariablesAction, &QAction::triggered, this, &VariablesWidget::showAllVariables);
+  return pShowAllVariablesAction;
+}
+
+/*!
+ * \brief VariablesWidget::showAllVariables
+ * Removes the filter of the variables.
+ */
+void VariablesWidget::showAllVariables()
+{
+  mpTreeSearchFilters->getFilterTextBox()->clear();
+  findVariables();
 }
 
 /*!

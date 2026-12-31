@@ -12,7 +12,14 @@ inlineAttributes15947.mos\
 ifEquationFunctionCall.mos\
 recordCallInForLoop.mos\
 inlinedFunctionAlias.mos\
+inlinedCatUnknownSize.mos\
+inlinedDiscreteField.mos\
+inlinedLocalRecord.mos \
+inlinedNestedRecord.mos\
+inlinedNoInputs.mos \
+inlinedOutputs.mos \
 tupleCallInForLoop.mos\
+tupleRecordElement.mos\
 function_annotation_der.mos\
 function_diff.mos\
 function_partial_der.mos\

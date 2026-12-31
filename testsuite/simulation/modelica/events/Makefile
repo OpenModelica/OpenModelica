@@ -1,6 +1,7 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
+	WhenArraySlice.mos \
 	WhenIfStatements.mos \
 bug1228.mos \
 divisionByZeroAtEvent.mos \
@@ -15,12 +16,17 @@ bug4419.mos \
 ChatteringEventsTest1.mos \
 ChatteringEventsTest2.mos \
 ChatteringEventsTestXML.mos \
-WasmJitInfoJson.mos \
+InfoJsonFlag.mos \
 CheckEventsCvode.mos \
 CvodeEventAtStart.mos \
 cseOutsideNoEvent.mos \
 DelayZeroCrossing.mos \
+DiscreteInElseBranch.mos \
+DiscreteInputPrefix.mos \
+DiscreteLoop.mos \
+DiscreteVarRealEquation.mos \
 derInWhenCondition.mos \
+ElseWhenGroups.mos \
 discreteRelations.mos \
 DiscreteSelfLoop.mos \
 EndAtStopTime.mos \
@@ -37,14 +43,19 @@ noEventEmit.mos \
 noEventIfType.mos \
 noEventNotRespected.mos \
 Reinit.mos \
+ReductionEvents.mos \
+ReinitArraySlice.mos \
+ReinitStates.mos \
 RelationEqualOperands.mos \
 sample1.mos \
 sample2.mos \
 SampleTimeDrift.mos \
+SimultaneousSamples.mos \
 ServerWithQueue.mos \
 StrictTimeEvents.mos \
 TestNoEventsFlags.mos \
 TimeEventPastOutputPoint.mos \
+WhenCalls.mos \
 whenInAlgorithm.mos \
 whenString.mos \
 whenTest1.mos \

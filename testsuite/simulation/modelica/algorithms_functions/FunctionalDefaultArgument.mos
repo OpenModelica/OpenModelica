@@ -1,0 +1,91 @@
+// name: FunctionalDefaultArgument
+// keywords: function, functional input argument, default argument
+// status: correct
+// teardown_command: rm -rf FunctionalDefaultArgument_* FunctionalDefaultArgument FunctionalDefaultArgument.exe FunctionalDefaultArgument.c FunctionalDefaultArgument.o FunctionalDefaultArgument.makefile FunctionalDefaultArgument.libs FunctionalDefaultArgument.log
+//
+// The function that is given as an argument has more inputs than the partial
+// function. They get their default values, MLS 3.7 section 6.6.
+
+loadString("
+model FunctionalDefaultArgument
+  partial function PF
+    input Real x;
+    output Real y;
+  end PF;
+
+  function apply
+    input Real x;
+    input PF f;
+    output Real y;
+  algorithm
+    y := f(x);
+    annotation(Inline = false);
+  end apply;
+
+  function f
+    extends PF;
+    input Real a = 2;
+    input Real b[2] = {3, 4};
+  algorithm
+    y := a*x + b[1]*b[2];
+  end f;
+
+  // Only the caller knows x, so b is different in each call.
+  function g
+    extends PF;
+    input Real a = 2;
+    input Real b = a*x;
+    input Real c = a + 1;
+  algorithm
+    y := x + 10*b + 100*c;
+  end g;
+
+  partial function PV
+    input Real x[:];
+    output Real y[size(x, 1)];
+  end PV;
+
+  function applyVector
+    input Real x[:];
+    input PV f;
+    output Real y[size(x, 1)];
+  algorithm
+    y := f(x);
+    annotation(Inline = false);
+  end applyVector;
+
+  function h
+    extends PV;
+    input Integer n = size(x, 1);
+    input Real w[n] = {i*x[i] for i in 1:n};
+  algorithm
+    y := x + w;
+  end h;
+
+  Real y1 = apply(time, f);
+  Real y2 = apply(time, function f(a = 5));
+  Real y3 = apply(time, function f(b = {1, 1}));
+  Real y4 = apply(time, g);
+  Real y5 = apply(2*time, function g(a = 5*time));
+  Real y6 = apply(time, function g(b = 7));
+  Real y7[3] = applyVector({1, 2, 3}*time, h);
+end FunctionalDefaultArgument;
+"); getErrorString();
+simulate(FunctionalDefaultArgument, stopTime = 1); getErrorString();
+{val(y1, 1), val(y2, 1), val(y3, 1), val(y4, 1), val(y5, 1), val(y6, 1)};
+{val(y7[1], 1), val(y7[2], 1), val(y7[3], 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FunctionalDefaultArgument_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FunctionalDefaultArgument', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {14.0, 17.0, 3.0, 321.0, 702.0, 371.0}
+// {2.0, 6.0, 12.0}
+// endResult

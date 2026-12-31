@@ -94,8 +94,7 @@ pub(super) fn link_component(model: &CModel) -> Result<Vec<u8>> {
         l.library(&lib.name, &drop_redundant_initialize(&lib.bytes), false)
             .map_err(link_err)?;
     }
-    l.library("libSimulationRuntimeRust.so", runtime, false)
-        .map_err(link_err)?;
+    l.library("libomc_fmu_runtime.so", runtime, false).map_err(link_err)?;
     l.library("model", &model.wasm, false).map_err(link_err)?;
     l.library("libc.so", LIBC_PIC(), false).map_err(link_err)?;
     l.encoder()
@@ -123,7 +122,6 @@ pub fn emitFmu(
     model_icon: ArcStr,
     simulation_flags_json: ArcStr,
     resources_dir: ArcStr,
-    linearization: ArcStr,
 ) -> Result<()> {
     super::entry::sync_engine_threading()?;
     emit(
@@ -137,12 +135,11 @@ pub fn emitFmu(
         &model_icon,
         &simulation_flags_json,
         &resources_dir,
-        &linearization,
     )
 }
 
 /// The FMU export (`emit_fmu`) on the runtime module. `resources_dir` holds what
-/// the runtime reads: `<prefix>_init.bin`, `_paramdeps.bin` and `_info.json`.
+/// the runtime reads: `<prefix>_init.bin` and `_paramdeps.bin`.
 #[allow(clippy::too_many_arguments)]
 fn emit(
     sim_code: &metamodelica::Ref<SimCode::SimCode>,
@@ -155,7 +152,6 @@ fn emit(
     model_icon: &str,
     simulation_flags_json: &str,
     resources_dir: &str,
-    linearization: &str,
 ) -> Result<()> {
     // Building the model takes seconds; a host that compiles the native platforms
     // out of process can spend them loading its compiler.
@@ -164,7 +160,9 @@ fn emit(
     }
     let errs_before = openmodelica_util::Error::getNumErrorMessages();
     let outcome = (|| -> Result<()> {
-        let model = super::ext_libs::for_wasm_fmu(|| super::c_model::compile(sim_code, guid, linearization))?;
+        metamodelica::cancel::report_fmu_platform("wasm", 1, requested_native_platforms().len() + 1);
+        openmodelica_util::Error::checkCancel()?;
+        let model = super::ext_libs::for_wasm_fmu(|| super::c_model::compile(sim_code, guid))?;
         export_phase("FMU model module");
         let bare = fmu_directory();
         let version = fmi_version();
@@ -413,8 +411,11 @@ fn add_native_platforms(
     >,
     #[cfg(not(all(feature = "artifact", not(target_arch = "wasm32"))))] host: Option<&()>,
 ) -> Result<()> {
-    for name in requested_native_platforms() {
-        let Some(platform) = platform::lookup(&name) else {
+    let names = requested_native_platforms();
+    for (i, name) in names.iter().enumerate() {
+        metamodelica::cancel::report_fmu_platform(name, i + 2, names.len() + 1);
+        openmodelica_util::Error::checkCancel()?;
+        let Some(platform) = platform::lookup(name) else {
             record_error(format!(
                 "CodegenWasmJit: `{name}` is not a platform a wasm FMU can be built for. \
                  Available: {}.",

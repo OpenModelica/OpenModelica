@@ -13,7 +13,8 @@ CONTINUOUS, PARAMETER = 0, 2
 DISCRETE, CHANGEABLE, FIXED, FILE_WRITABLE, ARRAY = 1, 2, 32, 128, 256
 
 
-def write(path, variables):
+def write(path, variables, equations=(), functions=()):
+    """equations: {index, section, tag, what it defines: a variable's position or a name}."""
     strings, offsets = bytearray(b"\0"), {"": 0}
     kinds, names, reals, integers = bytearray(), bytearray(), [], []
 
@@ -35,13 +36,20 @@ def write(path, variables):
             (reals if v["base"] == REAL else integers).extend(vs)
     aliases = sum(v["class"] == "rAli" for v in variables)
     model = struct.pack("<7I30i", *(s(x) for x in ["RealArrayVariable", "RealArrayVariable", "", "test-guid", "", "", ""]),
-                        0, 0, 0, 0, 0, 0, aliases, *[0] * 23)
+                        0, 0, 0, 0, 0, len(functions), aliases, *[0] * 6, max([e[0] + 1 for e in equations], default=0),
+                        *[0] * 16)
+    records, refs = bytearray(), []
+    for index, section, tag, defines in equations:
+        records += struct.pack("<5I", index, section + 256 * tag, len(refs), len(defines), 0)
+        refs += [2 * s(d) + 1 if isinstance(d, str) else 2 * d for d in defines]
+    function_names = struct.pack("<%dI" % len(functions), *(s(f) for f in functions))
     experiment = struct.pack("<4d3I", 0.0, 1.0, 0.002, 1e-6, s("dassl"), s("mat"), s(".*"))
     files = struct.pack("<I", s(""))
     sections = [(2, 148, model), (3, 44, experiment), (6, 4, bytes(kinds)), (7, 0, bytes(names)), (8, 4, files),
                 (9, 2, struct.pack("<%dH" % len(variables), *[0] * len(variables))), (10, 10, bytes(10)),
                 (11, 8, struct.pack("<%dd" % len(reals), *reals)),
-                (12, 4, struct.pack("<%di" % len(integers), *integers)), (1, 0, bytes(strings))]
+                (12, 4, struct.pack("<%di" % len(integers), *integers)), (1, 0, bytes(strings)),
+                (23, 20, bytes(records)), (24, 4, struct.pack("<%dI" % len(refs), *refs)), (25, 4, function_names)]
     pad = lambda n: (8 - n % 8) % 8
     offset = 8 + 12 * len(sections)
     offset += pad(offset)
@@ -73,3 +81,13 @@ write("03_IntTensorVariable_init.bin", [
     dict(name="dim1", vr=1001, ci=1, **{"class": "iPar"}, base=INTEGER, variability=PARAMETER,
          flags=DISCRETE | FIXED | FILE_WRITABLE, start=[2]),
 ])
+
+XY = [dict(name=n, vr=1000 + i, ci=i, **{"class": "rAlg"}, base=REAL, variability=CONTINUOUS, flags=FILE_WRITABLE)
+      for i, n in enumerate(["x", "y"])]
+INITIAL, REGULAR = 1, 4
+ASSIGN, SYSTEM = 2, 5
+write("04_Equations_init.bin", XY, functions=["f", "P.g"], equations=[
+    (3, REGULAR, SYSTEM, [1, "$START.y", 0]),
+    (1, INITIAL, ASSIGN, [0]),
+])
+write("05_BrokenEquations_init.bin", XY, equations=[(1, REGULAR, ASSIGN, [2])])

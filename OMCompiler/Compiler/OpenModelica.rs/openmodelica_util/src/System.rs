@@ -634,10 +634,29 @@ pub fn systemCallParallel(inStrings: List<ArcStr>, _numThreads: i32) -> List<i32
     )
 }
 
-pub fn spawnCall(_path: ArcStr, _str: ArcStr) -> i32 {
-    // Spawns a child but does not wait — returns the pid. The C side uses
-    // posix_spawn/CreateProcess. Defer until a caller needs it.
-    todo!("System.spawnCall: detached subprocess spawn not yet ported")
+/// Starts the command line `str` of the program `path` without waiting for it.
+/// Returns 0, or -1 if the process could not be started.
+pub fn spawnCall(path: ArcStr, str: ArcStr) -> i32 {
+    use std::process::Command;
+    metamodelica::host_flush();
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        let args = str.strip_prefix(&format!("\"{path}\"")).unwrap_or(&str);
+        let mut cmd = Command::new(path.as_str());
+        cmd.raw_arg(args);
+        cmd.creation_flags(DETACHED_PROCESS);
+        cmd
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let _ = path;
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg("-c").arg(str.as_str());
+        cmd
+    };
+    if cmd.spawn().is_ok() { 0 } else { -1 }
 }
 
 // ───────────────────────────────── plot / loadModel callbacks ─────────────────
@@ -896,27 +915,22 @@ pub fn subDirectories(inString: ArcStr) -> List<ArcStr> {
     list_from_vec(out)
 }
 
-fn files_with_ext(dir: &str, ext: &str) -> Vec<ArcStr> {
-    // List `*.<ext>` files but exclude the directory's own `package.<ext>`
-    // — that file names the package itself, not a sub-class, and callers
-    // (ClassLoader.getPackageContentNames) treat every returned name as a
-    // class to load. Directory order; callers that care sort the combined
-    // list themselves.
-    let package_file = format!("package.{ext}");
-    let dot_ext = format!(".{ext}");
-    openmodelica_wasi::fs::read_dir(dir)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|e| !e.is_dir && e.name.ends_with(&dot_ext) && e.name != package_file)
-        .map(|e| ArcStr::from(e.name))
-        .collect()
-}
-
-pub fn moFiles(inString: ArcStr) -> List<ArcStr> {
-    list_from_vec(files_with_ext(&inString, "mo"))
-}
-pub fn mocFiles(inString: ArcStr) -> List<ArcStr> {
-    list_from_vec(files_with_ext(&inString, "moc"))
+/// In directory order; callers that care sort the lists. A link to no file, such
+/// as a lock file of Emacs, is left out.
+pub fn classFiles(dir: ArcStr, ext: ArcStr) -> (List<ArcStr>, List<ArcStr>) {
+    use openmodelica_wasi::fs;
+    let (mut classes, mut dirs) = (Vec::new(), Vec::new());
+    for e in fs::read_dir(dir.as_str()).unwrap_or_default() {
+        if e.is_dir {
+            dirs.push(ArcStr::from(e.name));
+        } else if let Some(name) = e.name.strip_suffix(ext.as_str())
+            && name != "package"
+            && (!e.is_link || fs::is_file(&format!("{dir}/{}", e.name)))
+        {
+            classes.push(ArcStr::from(name));
+        }
+    }
+    (list_from_vec(classes), list_from_vec(dirs))
 }
 
 pub fn time() -> metamodelica::Real {
@@ -1677,6 +1691,9 @@ const MODELICA_SPEC_PLATFORM: &str = if Autoconf::isWasm {
     if Autoconf::is64Bit { "win64" } else { "win32" }
 } else if cfg!(target_os = "macos") {
     if Autoconf::is64Bit { "darwin64" } else { "darwin32" }
+} else if cfg!(target_os = "freebsd") {
+    // The spec has no name for it: this is the form of FMI 3.0.
+    OPENMODELICA_SPEC_PLATFORM
 } else if Autoconf::is64Bit {
     "linux64"
 } else {
@@ -2126,7 +2143,7 @@ fn canonicalize_in_known_dir(path: &Path) -> std::io::Result<std::path::PathBuf>
     let canon_dir = match cached {
         Some(c) => c,
         None => {
-            let c = fs::canonicalize(parent)?;
+            let c = canonicalize_in_known_dir(parent)?;
             DIRS.lock()
                 .unwrap()
                 .get_or_insert_with(HashMap::new)
@@ -2392,10 +2409,17 @@ const ALARM_GRACE_MAX: u32 = 60;
 static ALARM_GRACE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(ALARM_GRACE_MIN);
 
 /// Tracks that the alarm, rather than a host, asked for the cancellation.
+#[cfg(not(target_arch = "wasm32"))]
 static ALARM_EXPIRED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn alarmExpired() -> bool {
     ALARM_EXPIRED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn alarmExpired() -> bool {
+    metamodelica::cancel::alarm_expired()
 }
 
 pub fn reportProgress(permille: i32, phase: i32) {
@@ -2406,9 +2430,50 @@ pub fn reportProgressMessage(message: ArcStr) {
     metamodelica::cancel::report_progress_message(&message);
 }
 
+/// The physical memory in MiB, 0 if it is not known.
 pub fn getMemorySize() -> metamodelica::Real {
-    // Total system memory in bytes; std has no portable way to read it.
-    todo!("System.getMemorySize: physical memory probe not yet ported")
+    metamodelica::OrderedFloat(physical_memory() as f64 / (1024.0 * 1024.0))
+}
+
+#[cfg(unix)]
+fn physical_memory() -> u64 {
+    let (pages, size) = unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
+    if pages > 0 && size > 0 {
+        pages as u64 * size as u64
+    } else {
+        0
+    }
+}
+
+#[cfg(windows)]
+fn physical_memory() -> u64 {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        others: [u64; 6],
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status = MemoryStatusEx {
+        length: size_of::<MemoryStatusEx>() as u32,
+        memory_load: 0,
+        total_phys: 0,
+        others: [0; 6],
+    };
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+        status.total_phys
+    } else {
+        0
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn physical_memory() -> u64 {
+    0
 }
 
 pub fn ctime(t: metamodelica::Real) -> ArcStr {
@@ -2495,12 +2560,11 @@ pub fn alarm(seconds: i32) -> i32 {
     use std::sync::atomic::{AtomicBool, Ordering};
     static HANDLER_INSTALLED: AtomicBool = AtomicBool::new(false);
 
-    // libc binds neither of these for Apple: SI_USER is only in the Linux
-    // modules, and its siginfo_t there is opaque with accessors while Apple's
-    // has plain fields.
-    #[cfg(target_vendor = "apple")]
+    // libc has SI_USER only in the Linux modules, and its siginfo_t there is
+    // opaque with accessors while Apple's has plain fields.
+    #[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
     const SI_USER: core::ffi::c_int = 0x10001; // <sys/signal.h>
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(any(target_vendor = "apple", target_os = "freebsd")))]
     const SI_USER: core::ffi::c_int = libc::SI_USER;
     #[cfg(target_vendor = "apple")]
     unsafe fn si_pid(si: *const libc::siginfo_t) -> libc::pid_t {
@@ -2553,7 +2617,12 @@ pub fn alarm(seconds: i32) -> i32 {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(target_arch = "wasm32")]
+pub fn alarm(seconds: i32) -> i32 {
+    metamodelica::cancel::set_alarm(seconds.max(0) as u32) as i32
+}
+
+#[cfg(not(any(unix, target_arch = "wasm32")))]
 pub fn alarm(seconds: i32) -> i32 {
     // POSIX `alarm(seconds)`. The MSVC CRT has no `alarm`/SIGALRM, so
     // reproduce its effect (default SIGALRM disposition
@@ -2737,7 +2806,9 @@ mod tests {
     #[test]
     fn simulation_help_text() {
         let short = getSimulationHelpText(false, false);
-        assert!(short.starts_with("<-abortSlowSimulation>\naborts if the simulation chatters\n"));
+        assert!(short.starts_with(
+            "<-abortSlowSimulation>\naborts if the simulation chatters or if the solver hardly advances the time\n"
+        ));
         let plain = getSimulationHelpText(true, false);
         assert!(plain.starts_with("<-abortSlowSimulation>\n  Aborts if the simulation chatters"));
         assert!(plain.contains("\n<-lv=value> or <-lv value>\n"));
@@ -2749,6 +2820,68 @@ mod tests {
         assert!(sphinx.starts_with(
             "\n.. _simflag-abortSlowSimulation :\n\n:ref:`-abortSlowSimulation <simflag-abortSlowSimulation>`\n"
         ));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn class_files_and_realpath_with_links() {
+        use std::os::unix::fs::symlink;
+        let top = std::env::temp_dir().join(format!("omc_class_files_{}", std::process::id()));
+        fs::create_dir_all(top.join("L/P")).unwrap();
+        for f in ["L/package.mo", "L/A.mo", "L/B.moc", "L/P/package.mo", "C.mo"] {
+            fs::write(top.join(f), "").unwrap();
+        }
+        symlink("../C.mo", top.join("L/C.mo")).unwrap();
+        symlink("user@host.1", top.join("L/.#A.mo")).unwrap();
+        symlink("L", top.join("K")).unwrap();
+        let path = |p: &str| ArcStr::from(top.join(p).to_str().unwrap());
+        let sorted = |l: List<ArcStr>| {
+            let mut v: Vec<String> = l.iter().map(|s| s.to_string()).collect();
+            v.sort();
+            v.join(" ")
+        };
+        let (classes, dirs) = classFiles(path("L"), ArcStr::from(".mo"));
+        let result = (sorted(classes), sorted(dirs));
+        let real = |p: &str| (realpath(path(p)).ok(), fs::canonicalize(top.join(p)).ok());
+        let paths = [
+            "L/P/package.mo",
+            "K/P/package.mo",
+            "K/C.mo",
+            "K",
+            "L/P/../A.mo",
+            "L/none.mo",
+            "L/.#A.mo",
+        ]
+        .map(real);
+        fs::remove_dir_all(&top).unwrap();
+        assert_eq!(result, ("A C".to_string(), "P".to_string()));
+        for (ours, canonical) in paths {
+            assert_eq!(
+                ours.map(|p| p.to_string()),
+                canonical.map(|p| p.to_str().unwrap().to_string())
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn spawn_call() {
+        let file = std::env::temp_dir().join(format!("omc_spawn_call_{}", std::process::id()));
+        let command = format!("\"/bin/sh\" -c 'sleep 0.2; echo done > \"{}\"'", file.display());
+        assert_eq!(spawnCall(ArcStr::from("/bin/sh"), ArcStr::from(command.as_str())), 0);
+        assert!(!file.exists());
+        let written = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            fs::read_to_string(&file).is_ok_and(|s| s == "done\n")
+        });
+        let _ = fs::remove_file(&file);
+        assert!(written);
+    }
+
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn memory_size() {
+        assert!(getMemorySize().0 > 16.0);
     }
 
     #[test]

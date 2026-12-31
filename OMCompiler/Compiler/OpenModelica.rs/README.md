@@ -21,8 +21,9 @@ messages.
 There is also `--simCodeTarget=wasm-jit` which can be used with `simulate()`
 to skip code generation and create a WASM-file that is loaded into memory to
 run the simulation.
-The simulation target has only 1 dense linear solver, a Newton non-linear
-solver (numerical Jacobian), Euler, and dassl.
+It runs on the C simulation runtime, compiled to one WASM module
+(`openmodelica_c_runtime_wasm`). An FMU for the platform `wasm` has the FMI build
+of that runtime (`openmodelica_fmu_runtime_wasm`).
 The web target only supports the `wasm-jit` target (and does not compile the other
 code generators into the image).
 
@@ -38,8 +39,8 @@ so a clean checkout cannot load it until the CMake build has run.
 
 The simulation runtime crates live in `OMCompiler/SimulationRuntime/rust`, beside
 the C runtime they stand in for, but are members of *this* workspace -- an omc
-build compiles each of them exactly once, since the wasm-jit target runs the same
-driver, integrators and result writers.
+build compiles each of them exactly once, since omc has the same integrators for
+the FMUs that it runs, and the same result readers and writers.
 
 That directory is also the root of a second workspace, which reaches the same
 crates as ordinary path dependencies rather than members. Cargo resolves those
@@ -320,6 +321,32 @@ built separately and merged with `lipo` — `.CI/scripts/mac-universal.sh` does
 that over two install trees. Status and open items: see
 `HANDOFF-rust-nightly-cross.md`.
 
+## Cross-compiling to FreeBSD (`x86_64-unknown-freebsd`)
+
+FreeBSD needs no cargo wrapper: clang and lld build and link it with the headers
+and libraries of a FreeBSD release, from `usr/include`, `usr/lib` and `lib` of
+`https://download.freebsd.org/releases/amd64/amd64/<version>-RELEASE/base.txz`.
+
+```bash
+# omc uses the pinned nightly, the simulation runtime the default toolchain
+rustup target add --toolchain nightly-2026-05-31 x86_64-unknown-freebsd
+rustup target add x86_64-unknown-freebsd
+cmake -S . -B build-freebsd -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE=OMCompiler/Compiler/OpenModelica.rs/.cmake/freebsd-toolchain.cmake \
+  -DFREEBSD_SYSROOT=/path/to/base \
+  -DRUST_OMC_TARGET=x86_64-unknown-freebsd -DRUST_OMC_PROFILE=release \
+  -DOM_ENABLE_GUI_CLIENTS=OFF -DOM_ENABLE_OMSIMULATOR=OFF -DOM_BUILD_OPENBLAS=ON \
+  -DOM_OMC_ENABLE_FORTRAN=OFF -DOM_OMC_ENABLE_MOO=OFF -DOM_OMC_ENABLE_OPTIMIZATION=OFF
+cmake --build build-freebsd --target install
+```
+
+omc then needs only the base system of FreeBSD for `--simCodeTarget=wasm-jit` and
+`cranelift`; the C target also needs `pkg install gmake`, and a C FMU
+`pkg install cmake`. There is no LLVM backend, no Ipopt and no MAT v7.3. The lld of
+the base system links only ELF: omc on FreeBSD exports FMUs for FreeBSD and Linux,
+but not for Windows and macOS. The nightly publishes this build as
+`OpenModelica-CLI-*-x86_64-freebsd.zip`.
+
 ## Building the wasm parts once for several targets
 
 Everything omc embeds or ships as wasm is the same whatever platform omc is
@@ -381,8 +408,8 @@ linker comes from `-DRUST_OMC_FMU_LLD=<lld.wasm>`, or `-DRUST_OMC_FMU_LLD_KIT=ON
 downloads the `lld-wasm32-wasip1` kit of build-deps. The runtime libraries of
 the platforms go into `fmu-libs/`, from the OpenModelica installations in
 `-DRUST_OMC_FMU_LIBS=<dir>;<dir>` (a nightly has them for every platform); lld
-fetches each one when it opens it. Without both, the simulator page offers no
-Cranelift export.
+fetches each one when it opens it. Without both, the simulator page and OMEdit
+offer no Cranelift export.
 
 The OMPlot page (`wasm/omplot`) plots and compares result files without omc:
 `openmodelica_result_web` wraps `openmodelica_result_files` — the readers and
@@ -412,7 +439,7 @@ add`) and a C toolchain, since `wasmtime-wasi` compiles a C fiber:
 | target | needs |
 | --- | --- |
 | `*-pc-windows-msvc` | `cargo install cargo-xwin`, plus `llvm-lib` on `PATH` (`ln -s $(command -v llvm-lib-21) ~/.local/bin/llvm-lib`). For the 32-bit target the xwin cache must hold the x86 CRT: `XWIN_ARCH=x86,x86_64`. |
-| non-host `*-linux-gnu` | `cargo install cargo-zigbuild` + `pip install ziglang` |
+| non-host `*-linux-gnu`, `x86_64-unknown-freebsd` | `cargo install cargo-zigbuild` + `pip install ziglang` |
 | `*-apple-darwin` | the same zig setup **and** an unpacked `MacOSX<version>.sdk` in `RUST_OMC_MACOS_SDK` (or `SDKROOT`; a macOS host needs neither) — `cap-time-ext` links `CoreFoundation`, which zig does not ship. Nothing else: the SDK's `.tbd` stubs are all the link needs. |
 
 Only x86-64 and aarch64 can be served: the component is turned into machine code

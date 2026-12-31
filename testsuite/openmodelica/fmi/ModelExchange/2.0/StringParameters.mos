@@ -1,0 +1,39 @@
+// name: StringParameters
+// keywords: FMI 2.0, export, String, calculatedParameter
+// status: correct
+// teardown_command: rm -rf StringParameters.fmu StringParameters.log StringParameters.xml StringParameters_FMU* StringParameters_*.json StringParametersXml
+//
+// A String parameter that depends on another parameter is in the model
+// description, as a calculatedParameter without a start value.
+//
+
+loadString("
+model StringParameters
+  model Part
+    parameter String file = \"none\";
+    output String name = file;
+  end Part;
+  parameter String path = \"modelica://Lib/\";
+  parameter String copy = path;
+  parameter String cube = path + \"cube.stl\";
+  Part a(file = path);
+  Part b(file = cube);
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+end StringParameters;
+"); getErrorString();
+buildModelFMU(StringParameters, version = "2.0", fmuType = "me"); getErrorString();
+system("unzip -cqq StringParameters.fmu modelDescription.xml > StringParameters.xml");
+{regexBool(readFile("StringParameters.xml"), "name=\"" + n + "\"") for n in {"path", "copy", "cube", "a.file", "a.name", "b.file", "b.name"}};
+
+// Result:
+// true
+// ""
+// "StringParameters.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// {true, true, true, true, true, true, true}
+// endResult

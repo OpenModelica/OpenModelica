@@ -129,7 +129,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // ############################################################
 // ============
-//   SimVars 
+//   SimVars
 // ============
 // Algebraic Variables (66)
 // **************************
@@ -252,141 +252,141 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // Initial Partition (Lambda = 0)
 // --------------------------------
-//   (58) plant.w := 1.0
-//   (57) plant.wfg := 1.0
-//   (56) Alias of 32
-//   (55) Alias of 31
-//   (54) resizable call [index  4]
-//   (53) resizable call [index  11]
-//   (52) resizable call [index  10]
-//   (51) Linear System (size = 10, jacobian = false, mixed = false, torn = true)
-//   --(41) resizable call [index  7]
-//   --(42) resizable call [index  8]
-//   --(43) resizable call [index  9]
-//   --(44) For-Loop-Residual:
+//   (33) plant.w := 1.0
+//   (34) plant.wfg := 1.0
+//   (35) Alias of 1
+//   (36) Alias of 2
+//   (37) resizable call [index  5]
+//   (38) resizable call [index  7]
+//   (39) resizable call [index  8]
+//   (50) Linear System (size = 10, jacobian = false, mixed = false, torn = true)
+//   --(40) resizable call [index  9]
+//   --(41) resizable call [index  10]
+//   --(42) resizable call [index  11]
+//   --(43) For-Loop-Residual:
 //   --for {{$i1 | start:1, step:1, stop:5, size: 5}} loop
 //   --  0 = plant.cp*plant.wfg*(plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) - plant.Q[$i1];
 //   --end for;
-//   --(45) For-Loop-Residual:
+//   --(44) For-Loop-Residual:
 //   --for {{$i1 | start:1, step:1, stop:5, size: 5}} loop
 //   --  0 = plant.cp*plant.w*(plant.T[$i1] - plant.T[1 + $i1]) + plant.Q[$i1];
 //   --end for;
-//   (40) plant.TIT := plant.T[6]
-//   (39) $FUN_1 := sqrt(plant.TIT/plant.Tnom)
-//   (38) plant.p[6] := (plant.w*$FUN_1)/plant.Kt
-//   (37) plant.TIP := plant.p[6]
-//   (36) plant.P := plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma))
-//   (35) plant.Ts := plant.Tfg[6]
-//   (34) Alias of 2
-//   (33) Alias of 1
+//   (51) plant.TIT := plant.T[6]
+//   (52) $FUN_1 := sqrt(plant.TIT/plant.Tnom)
+//   (53) plant.p[6] := (plant.w*$FUN_1)/plant.Kt
+//   (54) plant.TIP := plant.p[6]
+//   (55) plant.P := plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma))
+//   (56) plant.Ts := plant.Tfg[6]
+//   (57) Alias of 31
+//   (58) Alias of 32
 //
 // Initial Partition
 // -------------------
-//   (32) plant.T[1] := 300.0
-//   (31) plant.Tfg[1] := 800.0
-//   (30) plant.Ts := plant.Tsnom
-//   (29) plant.Tfg[6] := plant.Ts
-//   (28) plant.P := homotopy(plant.Pnom*load, plant.Pnom)
-//   (27) resizable call [index  6]
-//   (26) resizable call [index  5]
-//   (25) Nonlinear System (size = 11, homotopy = true, mixed = false, torn = true)
+//   (1) plant.T[1] := 300.0
+//   (2) plant.Tfg[1] := 800.0
+//   (3) plant.Ts := plant.Tsnom
+//   (4) plant.Tfg[6] := plant.Ts
+//   (5) plant.P := homotopy(plant.Pnom*load, plant.Pnom)
+//   (6) resizable call [index  0]
+//   (7) resizable call [index  1]
+//   (30) Nonlinear System (size = 11, homotopy = true, mixed = false, torn = true)
 //   --Iteration Vars:{plant.wfg, $RZ_30[1], $RZ_30[2], $RZ_30[3], $RZ_30[4], $RZ_34[1], $RZ_34[2], $RZ_34[3], $RZ_34[4], $RZ_34[5], ...}
-//   --(3) resizable call [index  1]
-//   --(4) resizable call [index  2]
-//   --(5) plant.p[6] := plant.TIP
-//   --(6) plant.TIT := plant.T[6]
-//   --(7) resizable call [index  3]
-//   --(8) $FUN_1 := sqrt(plant.TIT/plant.Tnom)
-//   --(9) plant.w := (plant.p[6]*plant.Kt)/$FUN_1
-//   --(10) resizable call [index  4]
-//   --(11) For-Loop-Residual:
+//   --(8) resizable call [index  2]
+//   --(9) resizable call [index  3]
+//   --(10) plant.p[6] := plant.TIP
+//   --(11) plant.TIT := plant.T[6]
+//   --(12) resizable call [index  4]
+//   --(13) $FUN_1 := sqrt(plant.TIT/plant.Tnom)
+//   --(14) plant.w := (plant.p[6]*plant.Kt)/$FUN_1
+//   --(15) resizable call [index  5]
+//   --(16) For-Loop-Residual:
 //   --for {{$i1 | start:1, step:1, stop:5, size: 5}} loop
 //   --  0 = (0.5*(plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5*(plant.T[1 + $i1] + plant.T[$i1]))*plant.G[$i1] - plant.Q[$i1];
 //   --end for;
-//   --(12) For-Loop-Residual:
+//   --(17) For-Loop-Residual:
 //   --for {{$i1 | start:1, step:1, stop:5, size: 5}} loop
 //   --  0 = plant.cp*plant.w*(plant.T[$i1] - plant.T[1 + $i1]) + plant.Q[$i1];
 //   --end for;
-//   --(13) 0 = plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) - plant.P
-//   (2) resizable call [index  0]
-//   (1) plant.pin := plant.p[1]
+//   --(18) 0 = plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) - plant.P
+//   (31) resizable call [index  6]
+//   (32) plant.pin := plant.p[1]
 //
 // Algebraic Partition 1
 // -----------------------
-//   (96) Alias of 32
-//   (95) Alias of 31
-//   (94) resizable call [index  15]
-//   (93) $RZ_50[1] := plant.p[6]
-//   (92) resizable call [index  14]
-//   (91) Nonlinear System (size = 28, homotopy = true, mixed = false, torn = true)
+//   (59) Alias of 1
+//   (60) Alias of 2
+//   (61) resizable call [index  12]
+//   (62) $RZ_50[1] := plant.p[6]
+//   (63) resizable call [index  13]
+//   (94) Nonlinear System (size = 28, homotopy = true, mixed = false, torn = true)
 //   --Iteration Vars:{plant.w, plant.Ts, plant.wfg, $RZ_46[1], $RZ_46[2], $RZ_46[3], $RZ_46[4], $RZ_46[5], plant.Q[1], plant.Q[2], ...}
-//   --(61) resizable call [index  12]
-//   --(62) plant.p[6] := $RZ_50[1]
-//   --(63) resizable call [index  13]
-//   --(64) 0 = plant.Tfg[6] - plant.Ts
-//   --(65) 0 = plant.Tsnom - plant.Ts
-//   --(66) For-Loop-Residual:
+//   --(64) resizable call [index  14]
+//   --(65) plant.p[6] := $RZ_50[1]
+//   --(66) resizable call [index  15]
+//   --(67) 0 = plant.Tfg[6] - plant.Ts
+//   --(68) 0 = plant.Tsnom - plant.Ts
+//   --(69) For-Loop-Residual:
 //   --for {{$i1 | start:1, step:1, stop:5, size: 5}} loop
 //   --  0 = (0.5*(plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5*(plant.T[1 + $i1] + plant.T[$i1]))*plant.G[$i1] - plant.Q[$i1];
 //   --end for;
-//   --(67) For-Loop-Residual:
+//   --(70) For-Loop-Residual:
 //   --for {{$i1 | start:1, step:1, stop:5, size: 5}} loop
 //   --  0 = plant.cp*plant.wfg*(plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) - plant.Q[$i1];
 //   --end for;
-//   --(68) 0 = plant.T[6] - plant.TIT
-//   --(69) 0 = sqrt(plant.TIT/plant.Tnom) - $FUN_1
-//   --(70) 0 = plant.p[6]*plant.Kt - plant.w*$FUN_1
-//   --(71) 0 = plant.p[6] - plant.TIP
-//   --(72) 0 = plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) - plant.P
-//   --(73) 0 = plant.Pnom*load - plant.P
-//   --(74) For-Loop-Residual:
+//   --(71) 0 = plant.T[6] - plant.TIT
+//   --(72) 0 = sqrt(plant.TIT/plant.Tnom) - $FUN_1
+//   --(73) 0 = plant.p[6]*plant.Kt - plant.w*$FUN_1
+//   --(74) 0 = plant.p[6] - plant.TIP
+//   --(75) 0 = plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) - plant.P
+//   --(76) 0 = plant.Pnom*load - plant.P
+//   --(77) For-Loop-Residual:
 //   --for {{$i1 | start:1, step:1, stop:5, size: 5}} loop
 //   --  0 = plant.cp*plant.w*(plant.T[$i1] - plant.T[1 + $i1]) + plant.Q[$i1];
 //   --end for;
-//   --(75) For-Loop-Residual:
+//   --(78) For-Loop-Residual:
 //   --for {{$i1 | start:1, step:1, stop:5, size: 5}} loop
 //   --  0 = (0.2*plant.NTU)*plant.w^0.8 - plant.G[$i1];
 //   --end for;
-//   (60) Alias of 2
-//   (59) Alias of 1
+//   (95) Alias of 31
+//   (96) Alias of 32
 //
 // Event Partition
 // -----------------
 //
 // Generic Calls
 // ---------------
-//   (0) [SNGL]: {{$i1 | start:5, step:-1, stop:1, size: 5}}
-// 	plant.p[$i1] = (0.2*plant.kf)*plant.w^2.0 + plant.p[1 + $i1]
-//   (1) [SNGL]: {{$i0 | start:2, step:1, stop:5, size: 4}}
-// 	plant.Tfg[$i0] = $RZ_30[(-1) + $i0]
-//   (2) [SNGL]: {{$i1 | start:2, step:1, stop:6, size: 5}}
-// 	plant.T[$i1] = $RZ_34[(-1) + $i1]
-//   (3) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
-// 	plant.Q[$i1] = plant.cp*plant.wfg*(plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1])
-//   (4) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
-// 	plant.G[$i1] = (0.2*plant.NTU)*plant.w^0.8
-//   (5) [SNGL]: {{$i1 | start:2, step:1, stop:6, size: 5}}
-// 	$RZ_34[(-1) + $i1] = plant.T[$i1]
-//   (6) [SNGL]: {{$i0 | start:2, step:1, stop:5, size: 4}}
+//   (0) [SNGL]: {{$i0 | start:2, step:1, stop:5, size: 4}}
 // 	$RZ_30[(-1) + $i0] = plant.Tfg[$i0]
+//   (1) [SNGL]: {{$i1 | start:2, step:1, stop:6, size: 5}}
+// 	$RZ_34[(-1) + $i1] = plant.T[$i1]
+//   (2) [SNGL]: {{$i0 | start:2, step:1, stop:5, size: 4}}
+// 	plant.Tfg[$i0] = $RZ_30[(-1) + $i0]
+//   (3) [SNGL]: {{$i1 | start:2, step:1, stop:6, size: 5}}
+// 	plant.T[$i1] = $RZ_34[(-1) + $i1]
+//   (4) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
+// 	plant.Q[$i1] = plant.cp*plant.wfg*(plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1])
+//   (5) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
+// 	plant.G[$i1] = (0.2*plant.NTU)*plant.w^0.8
+//   (6) [SNGL]: {{$i1 | start:5, step:-1, stop:1, size: 5}}
+// 	plant.p[$i1] = (0.2*plant.kf)*plant.w^2.0 + plant.p[1 + $i1]
 //   (7) [SNGL]: {{$i2 | start:2, step:1, stop:6, size: 5}}
-// 	plant.Tfg[$i2] = $RZ_38[(-1) + $i2]
-//   (8) [SNGL]: {{$i3 | start:2, step:1, stop:6, size: 5}}
-// 	plant.T[$i3] = $RZ_42[(-1) + $i3]
-//   (9) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
-// 	plant.Q[$i1] = (0.5*(plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5*(plant.T[1 + $i1] + plant.T[$i1]))*plant.G[$i1]
-//   (10) [SNGL]: {{$i3 | start:2, step:1, stop:6, size: 5}}
-// 	$RZ_42[(-1) + $i3] = plant.T[$i3]
-//   (11) [SNGL]: {{$i2 | start:2, step:1, stop:6, size: 5}}
 // 	$RZ_38[(-1) + $i2] = plant.Tfg[$i2]
+//   (8) [SNGL]: {{$i3 | start:2, step:1, stop:6, size: 5}}
+// 	$RZ_42[(-1) + $i3] = plant.T[$i3]
+//   (9) [SNGL]: {{$i2 | start:2, step:1, stop:6, size: 5}}
+// 	plant.Tfg[$i2] = $RZ_38[(-1) + $i2]
+//   (10) [SNGL]: {{$i3 | start:2, step:1, stop:6, size: 5}}
+// 	plant.T[$i3] = $RZ_42[(-1) + $i3]
+//   (11) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
+// 	plant.Q[$i1] = (0.5*(plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5*(plant.T[1 + $i1] + plant.T[$i1]))*plant.G[$i1]
 //   (12) [SNGL]: {{$i4 | start:2, step:1, stop:6, size: 5}}
-// 	plant.Tfg[$i4] = $RZ_46[(-1) + $i4]
-//   (13) [SNGL]: {{$i6 | start:2, step:1, stop:6, size: 5}}
-// 	plant.T[$i6] = $RZ_52[(-1) + $i6]
-//   (14) [SNGL]: {{$i6 | start:2, step:1, stop:6, size: 5}}
-// 	$RZ_52[(-1) + $i6] = plant.T[$i6]
-//   (15) [SNGL]: {{$i4 | start:2, step:1, stop:6, size: 5}}
 // 	$RZ_46[(-1) + $i4] = plant.Tfg[$i4]
+//   (13) [SNGL]: {{$i6 | start:2, step:1, stop:6, size: 5}}
+// 	$RZ_52[(-1) + $i6] = plant.T[$i6]
+//   (14) [SNGL]: {{$i4 | start:2, step:1, stop:6, size: 5}}
+// 	plant.Tfg[$i4] = $RZ_46[(-1) + $i4]
+//   (15) [SNGL]: {{$i6 | start:2, step:1, stop:6, size: 5}}
+// 	plant.T[$i6] = $RZ_52[(-1) + $i6]
 //
 // ==========================================================
 //   SimCode Jacobian INI_NLS_JAC_1(idx = 0, partition = 0)
@@ -406,62 +406,39 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (9)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_34[5]
 //   (10)[SEED] (1) Real $SEED_INI_NLS_JAC_1.plant.TIP
 //
-// TmpVars (size = 31)
-// *********************
-//   (0)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[1]
-//   (1)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[2]
-//   (2)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[3]
-//   (3)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[4]
-//   (4)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[5]
-//   (5)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Tfg[6]
-//   (6)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[1]
-//   (7)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[2]
-//   (8)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[3]
-//   (9)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[4]
-//   (10)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[5]
-//   (11)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.T[6]
-//   (12)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[1]
-//   (13)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[2]
-//   (14)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[3]
-//   (15)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[4]
-//   (16)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[5]
-//   (17)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.p[6]
+// TmpVars (size = 8)
+// ********************
+//   (0)[JTMP] (6) Real[6] $pDER_INI_NLS_JAC_1.plant.Tfg
+//   (6)[JTMP] (6) Real[6] $pDER_INI_NLS_JAC_1.plant.T
+//   (12)[JTMP] (6) Real[6] $pDER_INI_NLS_JAC_1.plant.p
 //   (18)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.TIT
-//   (19)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Q[1]
-//   (20)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Q[2]
-//   (21)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Q[3]
-//   (22)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Q[4]
-//   (23)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.Q[5]
+//   (19)[JTMP] (5) Real[5] $pDER_INI_NLS_JAC_1.plant.Q
 //   (24)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.$FUN_1
 //   (25)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.w
-//   (26)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.G[1]
-//   (27)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.G[2]
-//   (28)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.G[3]
-//   (29)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.G[4]
-//   (30)[JTMP] (1) Real $pDER_INI_NLS_JAC_1.plant.G[5]
+//   (26)[JTMP] (5) Real[5] $pDER_INI_NLS_JAC_1.plant.G
 //
 // ResultVars (size = 11)
 // ************************
 //
 // Column Equations (size = 11)
 // ------------------------------
-//   (24) resizable call [index  3]
-//   (23) resizable call [index  2]
-//   (22) $pDER_INI_NLS_JAC_1.plant.p[6] := $SEED_INI_NLS_JAC_1.plant.TIP
-//   (21) $pDER_INI_NLS_JAC_1.plant.TIT := $pDER_INI_NLS_JAC_1.plant.T[6]
-//   (20) resizable call [index  1]
-//   (19) $pDER_INI_NLS_JAC_1.$FUN_1 := (0.5/(plant.TIT/plant.Tnom)^0.5)*(($pDER_INI_NLS_JAC_1.plant.TIT*plant.Tnom)/plant.Tnom^2.0)
-//   (18) $pDER_INI_NLS_JAC_1.plant.w := (($pDER_INI_NLS_JAC_1.plant.p[6]*plant.Kt)*$FUN_1 - $pDER_INI_NLS_JAC_1.$FUN_1*plant.p[6]*plant.Kt)/$FUN_1^2.0
-//   (17) resizable call [index  0]
-//   (16) Algorithm
+//   (29) resizable call [index  3]
+//   (28) resizable call [index  2]
+//   (27) $pDER_INI_NLS_JAC_1.plant.p[6] := $SEED_INI_NLS_JAC_1.plant.TIP
+//   (26) $pDER_INI_NLS_JAC_1.plant.TIT := $pDER_INI_NLS_JAC_1.plant.T[6]
+//   (25) resizable call [index  1]
+//   (24) $pDER_INI_NLS_JAC_1.$FUN_1 := (0.5/(plant.TIT/plant.Tnom)^0.5)*(($pDER_INI_NLS_JAC_1.plant.TIT*plant.Tnom)/plant.Tnom^2.0)
+//   (23) $pDER_INI_NLS_JAC_1.plant.w := (($pDER_INI_NLS_JAC_1.plant.p[6]*plant.Kt)*$FUN_1 - $pDER_INI_NLS_JAC_1.$FUN_1*plant.p[6]*plant.Kt)/$FUN_1^2.0
+//   (22) resizable call [index  0]
+//   (21) Algorithm
 //   for $i1 in 1:5 loop
 //     $pDER_INI_NLS_JAC_1.$RES_SIM_12[$i1] := ((0.5*($pDER_INI_NLS_JAC_1.plant.Tfg[7 - $i1] + $pDER_INI_NLS_JAC_1.plant.Tfg[6 - $i1]) - 0.5*($pDER_INI_NLS_JAC_1.plant.T[1 + $i1] + $pDER_INI_NLS_JAC_1.plant.T[$i1]))*plant.G[$i1] + (0.5*(plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5*(plant.T[1 + $i1] + plant.T[$i1]))*$pDER_INI_NLS_JAC_1.plant.G[$i1]) - $pDER_INI_NLS_JAC_1.plant.Q[$i1];
 //   end for;
-//   (15) Algorithm
+//   (20) Algorithm
 //   for $i1 in 1:5 loop
 //     $pDER_INI_NLS_JAC_1.$RES_SIM_8[$i1] := (plant.cp*$pDER_INI_NLS_JAC_1.plant.w*(plant.T[$i1] - plant.T[1 + $i1]) + plant.cp*plant.w*($pDER_INI_NLS_JAC_1.plant.T[$i1] - $pDER_INI_NLS_JAC_1.plant.T[1 + $i1])) + $pDER_INI_NLS_JAC_1.plant.Q[$i1];
 //   end for;
-//   (14) $pDER_INI_NLS_JAC_1.$RES_SIM_6 := $pDER_INI_NLS_JAC_1.plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) + plant.TIT*plant.cp*$pDER_INI_NLS_JAC_1.plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) + plant.TIT*plant.cp*plant.w*(((plant.gamma - 1.0)/plant.gamma)*(plant.TOP/plant.TIP)^((-1.0) + (plant.gamma - 1.0)/plant.gamma)*((plant.TOP*$SEED_INI_NLS_JAC_1.plant.TIP)/plant.TIP^2.0))
+//   (19) $pDER_INI_NLS_JAC_1.$RES_SIM_6 := $pDER_INI_NLS_JAC_1.plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) + plant.TIT*plant.cp*$pDER_INI_NLS_JAC_1.plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) + plant.TIT*plant.cp*plant.w*(((plant.gamma - 1.0)/plant.gamma)*(plant.TOP/plant.TIP)^((-1.0) + (plant.gamma - 1.0)/plant.gamma)*((plant.TOP*$SEED_INI_NLS_JAC_1.plant.TIP)/plant.TIP^2.0))
 //
 // Resizable Sparsity Pattern
 // ----------------------------
@@ -495,39 +472,25 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (8)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_42[4]
 //   (9)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_42[5]
 //
-// TmpVars (size = 17)
-// *********************
-//   (0)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[1]
-//   (1)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[2]
-//   (2)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[3]
-//   (3)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[4]
-//   (4)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[5]
-//   (5)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Tfg[6]
-//   (6)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[1]
-//   (7)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[2]
-//   (8)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[3]
-//   (9)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[4]
-//   (10)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[5]
-//   (11)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.T[6]
-//   (12)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Q[1]
-//   (13)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Q[2]
-//   (14)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Q[3]
-//   (15)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Q[4]
-//   (16)[JTMP] (1) Real $pDER_INI_0_LS_JAC_1.plant.Q[5]
+// TmpVars (size = 3)
+// ********************
+//   (0)[JTMP] (6) Real[6] $pDER_INI_0_LS_JAC_1.plant.Tfg
+//   (6)[JTMP] (6) Real[6] $pDER_INI_0_LS_JAC_1.plant.T
+//   (12)[JTMP] (5) Real[5] $pDER_INI_0_LS_JAC_1.plant.Q
 //
 // ResultVars (size = 10)
 // ************************
 //
 // Column Equations (size = 5)
 // -----------------------------
-//   (50) resizable call [index  2]
-//   (49) resizable call [index  1]
-//   (48) resizable call [index  0]
-//   (47) Algorithm
+//   (49) resizable call [index  2]
+//   (48) resizable call [index  1]
+//   (47) resizable call [index  0]
+//   (46) Algorithm
 //   for $i1 in 1:5 loop
 //     $pDER_INI_0_LS_JAC_1.$RES_SIM_10[$i1] := plant.cp*plant.wfg*($pDER_INI_0_LS_JAC_1.plant.Tfg[6 - $i1] - $pDER_INI_0_LS_JAC_1.plant.Tfg[7 - $i1]) - $pDER_INI_0_LS_JAC_1.plant.Q[$i1];
 //   end for;
-//   (46) Algorithm
+//   (45) Algorithm
 //   for $i1 in 1:5 loop
 //     $pDER_INI_0_LS_JAC_1.$RES_SIM_8[$i1] := plant.cp*plant.w*($pDER_INI_0_LS_JAC_1.plant.T[$i1] - $pDER_INI_0_LS_JAC_1.plant.T[1 + $i1]) + $pDER_INI_0_LS_JAC_1.plant.Q[$i1];
 //   end for;
@@ -582,56 +545,41 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (26)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.G[4]
 //   (27)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.G[5]
 //
-// TmpVars (size = 18)
-// *********************
-//   (0)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[1]
-//   (1)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[2]
-//   (2)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[3]
-//   (3)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[4]
-//   (4)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[5]
-//   (5)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.Tfg[6]
-//   (6)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[1]
-//   (7)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[2]
-//   (8)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[3]
-//   (9)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[4]
-//   (10)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[5]
-//   (11)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.p[6]
-//   (12)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[1]
-//   (13)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[2]
-//   (14)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[3]
-//   (15)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[4]
-//   (16)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[5]
-//   (17)[JTMP] (1) Real $pDER_ALG_NLS_JAC_1.plant.T[6]
+// TmpVars (size = 3)
+// ********************
+//   (0)[JTMP] (6) Real[6] $pDER_ALG_NLS_JAC_1.plant.Tfg
+//   (6)[JTMP] (6) Real[6] $pDER_ALG_NLS_JAC_1.plant.p
+//   (12)[JTMP] (6) Real[6] $pDER_ALG_NLS_JAC_1.plant.T
 //
 // ResultVars (size = 28)
 // ************************
 //
 // Column Equations (size = 15)
 // ------------------------------
-//   (90) resizable call [index  1]
-//   (89) $pDER_ALG_NLS_JAC_1.plant.p[6] := $SEED_ALG_NLS_JAC_1.$RZ_50[1]
-//   (88) resizable call [index  0]
-//   (87) $pDER_ALG_NLS_JAC_1.$RES_BND_21 := $pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts
-//   (86) $pDER_ALG_NLS_JAC_1.$RES_SIM_2 := -$SEED_ALG_NLS_JAC_1.plant.Ts
-//   (85) Algorithm
+//   (93) resizable call [index  1]
+//   (92) $pDER_ALG_NLS_JAC_1.plant.p[6] := $SEED_ALG_NLS_JAC_1.$RZ_50[1]
+//   (91) resizable call [index  0]
+//   (90) $pDER_ALG_NLS_JAC_1.$RES_BND_21 := $pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts
+//   (89) $pDER_ALG_NLS_JAC_1.$RES_SIM_2 := -$SEED_ALG_NLS_JAC_1.plant.Ts
+//   (88) Algorithm
 //   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_12[$i1] := ((0.5*($pDER_ALG_NLS_JAC_1.plant.Tfg[7 - $i1] + $pDER_ALG_NLS_JAC_1.plant.Tfg[6 - $i1]) - 0.5*($pDER_ALG_NLS_JAC_1.plant.T[1 + $i1] + $pDER_ALG_NLS_JAC_1.plant.T[$i1]))*plant.G[$i1] + (0.5*(plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5*(plant.T[1 + $i1] + plant.T[$i1]))*$SEED_ALG_NLS_JAC_1.plant.G[$i1]) - $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
-//   (84) Algorithm
+//   (87) Algorithm
 //   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_10[$i1] := (plant.cp*$SEED_ALG_NLS_JAC_1.plant.wfg*(plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) + plant.cp*plant.wfg*($pDER_ALG_NLS_JAC_1.plant.Tfg[6 - $i1] - $pDER_ALG_NLS_JAC_1.plant.Tfg[7 - $i1])) - $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
-//   (83) $pDER_ALG_NLS_JAC_1.$RES_BND_20 := $pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT
-//   (82) $pDER_ALG_NLS_JAC_1.$RES_AUX_24 := (0.5/(plant.TIT/plant.Tnom)^0.5)*(($SEED_ALG_NLS_JAC_1.plant.TIT*plant.Tnom)/plant.Tnom^2.0) - $SEED_ALG_NLS_JAC_1.$FUN_1
-//   (81) $pDER_ALG_NLS_JAC_1.$RES_SIM_7 := $pDER_ALG_NLS_JAC_1.plant.p[6]*plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w*$FUN_1 + plant.w*$SEED_ALG_NLS_JAC_1.$FUN_1)
-//   (80) $pDER_ALG_NLS_JAC_1.$RES_BND_22 := $pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP
-//   (79) $pDER_ALG_NLS_JAC_1.$RES_SIM_6 := ($SEED_ALG_NLS_JAC_1.plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) + plant.TIT*plant.cp*$SEED_ALG_NLS_JAC_1.plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) + plant.TIT*plant.cp*plant.w*(((plant.gamma - 1.0)/plant.gamma)*(plant.TOP/plant.TIP)^((-1.0) + (plant.gamma - 1.0)/plant.gamma)*((plant.TOP*$SEED_ALG_NLS_JAC_1.plant.TIP)/plant.TIP^2.0))) - $SEED_ALG_NLS_JAC_1.plant.P
-//   (78) $pDER_ALG_NLS_JAC_1.$RES_SIM_5 := -$SEED_ALG_NLS_JAC_1.plant.P
-//   (77) Algorithm
+//   (86) $pDER_ALG_NLS_JAC_1.$RES_BND_20 := $pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT
+//   (85) $pDER_ALG_NLS_JAC_1.$RES_AUX_24 := (0.5/(plant.TIT/plant.Tnom)^0.5)*(($SEED_ALG_NLS_JAC_1.plant.TIT*plant.Tnom)/plant.Tnom^2.0) - $SEED_ALG_NLS_JAC_1.$FUN_1
+//   (84) $pDER_ALG_NLS_JAC_1.$RES_SIM_7 := $pDER_ALG_NLS_JAC_1.plant.p[6]*plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w*$FUN_1 + plant.w*$SEED_ALG_NLS_JAC_1.$FUN_1)
+//   (83) $pDER_ALG_NLS_JAC_1.$RES_BND_22 := $pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP
+//   (82) $pDER_ALG_NLS_JAC_1.$RES_SIM_6 := ($SEED_ALG_NLS_JAC_1.plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) + plant.TIT*plant.cp*$SEED_ALG_NLS_JAC_1.plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) + plant.TIT*plant.cp*plant.w*(((plant.gamma - 1.0)/plant.gamma)*(plant.TOP/plant.TIP)^((-1.0) + (plant.gamma - 1.0)/plant.gamma)*((plant.TOP*$SEED_ALG_NLS_JAC_1.plant.TIP)/plant.TIP^2.0))) - $SEED_ALG_NLS_JAC_1.plant.P
+//   (81) $pDER_ALG_NLS_JAC_1.$RES_SIM_5 := -$SEED_ALG_NLS_JAC_1.plant.P
+//   (80) Algorithm
 //   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_8[$i1] := (plant.cp*$SEED_ALG_NLS_JAC_1.plant.w*(plant.T[$i1] - plant.T[1 + $i1]) + plant.cp*plant.w*($pDER_ALG_NLS_JAC_1.plant.T[$i1] - $pDER_ALG_NLS_JAC_1.plant.T[1 + $i1])) + $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
-//   (76) Algorithm
+//   (79) Algorithm
 //   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_14[$i1] := (0.2*plant.NTU)*(0.8*plant.w^(-0.19999999999999996)*$SEED_ALG_NLS_JAC_1.plant.w) - $SEED_ALG_NLS_JAC_1.plant.G[$i1];
 //   end for;
@@ -708,86 +656,71 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // allEquations:
 // ========================================
 //
-// 96: alias of 32
-// 95: alias of 31
-// 94:  (SES_RESIZABLE_ASSIGN)  call index: 15
+// 59: alias of 1
+// 60: alias of 2
+// 61:  (SES_RESIZABLE_ASSIGN)  call index: 12
 //
-// 93: $RZ_50[1]=plant.p[6] [Real]
-// 92:  (SES_RESIZABLE_ASSIGN)  call index: 14
+// 62: $RZ_50[1]=plant.p[6] [Real]
+// 63:  (SES_RESIZABLE_ASSIGN)  call index: 13
 //
-// 91:  (NONLINEAR) index:1 jacobian: true
+// 94:  (NONLINEAR) index:1 jacobian: true
 // crefs: plant.w , plant.Ts , plant.wfg , $RZ_46[1] , $RZ_46[2] , $RZ_46[3] , $RZ_46[4] , $RZ_46[5] , plant.Q[1] , plant.Q[2] , plant.Q[3] , plant.Q[4] , plant.Q[5] , plant.TIT , $FUN_1 , $RZ_50[1] , plant.TIP , plant.P , $RZ_52[1] , $RZ_52[2] , $RZ_52[3] , $RZ_52[4] , $RZ_52[5] , plant.G[1] , plant.G[2] , plant.G[3] , plant.G[4] , plant.G[5]
-// 	61:  (SES_RESIZABLE_ASSIGN)  call index: 12
+// 	64:  (SES_RESIZABLE_ASSIGN)  call index: 14
 //
-// 	62: plant.p[6]=$RZ_50[1] [Real]
-// 	63:  (SES_RESIZABLE_ASSIGN)  call index: 13
+// 	65: plant.p[6]=$RZ_50[1] [Real]
+// 	66:  (SES_RESIZABLE_ASSIGN)  call index: 15
 //
-// 	64: plant.Tfg[6] - plant.Ts (RESIDUAL)
-// 	65: plant.Tsnom - plant.Ts (RESIDUAL)
-// 	66: (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * plant.G[$i1] - plant.Q[$i1] (FOR_RESIDUAL)
-// 	67: plant.cp * plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) - plant.Q[$i1] (FOR_RESIDUAL)
-// 	68: plant.T[6] - plant.TIT (RESIDUAL)
-// 	69: sqrt(plant.TIT / plant.Tnom) - $FUN_1 (RESIDUAL)
-// 	70: plant.p[6] * plant.Kt - plant.w * $FUN_1 (RESIDUAL)
-// 	71: plant.p[6] - plant.TIP (RESIDUAL)
-// 	72: plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) - plant.P (RESIDUAL)
-// 	73: plant.Pnom * load - plant.P (RESIDUAL)
-// 	74: plant.cp * plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.Q[$i1] (FOR_RESIDUAL)
-// 	75: 0.2 * plant.NTU * plant.w ^ 0.8 - plant.G[$i1] (FOR_RESIDUAL)
+// 	67: plant.Tfg[6] - plant.Ts (RESIDUAL)
+// 	68: plant.Tsnom - plant.Ts (RESIDUAL)
+// 	69: (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * plant.G[$i1] - plant.Q[$i1] (FOR_RESIDUAL)
+// 	70: plant.cp * plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) - plant.Q[$i1] (FOR_RESIDUAL)
+// 	71: plant.T[6] - plant.TIT (RESIDUAL)
+// 	72: sqrt(plant.TIT / plant.Tnom) - $FUN_1 (RESIDUAL)
+// 	73: plant.p[6] * plant.Kt - plant.w * $FUN_1 (RESIDUAL)
+// 	74: plant.p[6] - plant.TIP (RESIDUAL)
+// 	75: plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) - plant.P (RESIDUAL)
+// 	76: plant.Pnom * load - plant.P (RESIDUAL)
+// 	77: plant.cp * plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.Q[$i1] (FOR_RESIDUAL)
+// 	78: 0.2 * plant.NTU * plant.w ^ 0.8 - plant.G[$i1] (FOR_RESIDUAL)
 // 	Jacobian idx: 2
-// 	90:  (SES_RESIZABLE_ASSIGN)  call index: 1
+// 	93:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
-// 	89: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_50[1] [Real]
-// 	88:  (SES_RESIZABLE_ASSIGN)  call index: 0
+// 	92: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_50[1] [Real]
+// 	91:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
-// 	87: $pDER_ALG_NLS_JAC_1.$RES_BND_21=$pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts [Real]
-// 	86: $pDER_ALG_NLS_JAC_1.$RES_SIM_2=-$SEED_ALG_NLS_JAC_1.plant.Ts [Real]
-// 	85:   for $i1 in 1:5 loop
+// 	90: $pDER_ALG_NLS_JAC_1.$RES_BND_21=$pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts [Real]
+// 	89: $pDER_ALG_NLS_JAC_1.$RES_SIM_2=-$SEED_ALG_NLS_JAC_1.plant.Ts [Real]
+// 	88:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_12[$i1] := (0.5 * ($pDER_ALG_NLS_JAC_1.plant.Tfg[7 - $i1] + $pDER_ALG_NLS_JAC_1.plant.Tfg[6 - $i1]) - 0.5 * ($pDER_ALG_NLS_JAC_1.plant.T[1 + $i1] + $pDER_ALG_NLS_JAC_1.plant.T[$i1])) * plant.G[$i1] + (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * $SEED_ALG_NLS_JAC_1.plant.G[$i1] - $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	84:   for $i1 in 1:5 loop
+// 	87:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_10[$i1] := plant.cp * $SEED_ALG_NLS_JAC_1.plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) + plant.cp * plant.wfg * ($pDER_ALG_NLS_JAC_1.plant.Tfg[6 - $i1] - $pDER_ALG_NLS_JAC_1.plant.Tfg[7 - $i1]) - $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	83: $pDER_ALG_NLS_JAC_1.$RES_BND_20=$pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT [Real]
-// 	82: $pDER_ALG_NLS_JAC_1.$RES_AUX_24=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $SEED_ALG_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 - $SEED_ALG_NLS_JAC_1.$FUN_1 [Real]
-// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=$pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w * $FUN_1 + plant.w * $SEED_ALG_NLS_JAC_1.$FUN_1) [Real]
-// 	80: $pDER_ALG_NLS_JAC_1.$RES_BND_22=$pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP [Real]
-// 	79: $pDER_ALG_NLS_JAC_1.$RES_SIM_6=$SEED_ALG_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_ALG_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.P [Real]
-// 	78: $pDER_ALG_NLS_JAC_1.$RES_SIM_5=-$SEED_ALG_NLS_JAC_1.plant.P [Real]
-// 	77:   for $i1 in 1:5 loop
+// 	86: $pDER_ALG_NLS_JAC_1.$RES_BND_20=$pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT [Real]
+// 	85: $pDER_ALG_NLS_JAC_1.$RES_AUX_24=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $SEED_ALG_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 - $SEED_ALG_NLS_JAC_1.$FUN_1 [Real]
+// 	84: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=$pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w * $FUN_1 + plant.w * $SEED_ALG_NLS_JAC_1.$FUN_1) [Real]
+// 	83: $pDER_ALG_NLS_JAC_1.$RES_BND_22=$pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP [Real]
+// 	82: $pDER_ALG_NLS_JAC_1.$RES_SIM_6=$SEED_ALG_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_ALG_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.P [Real]
+// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_5=-$SEED_ALG_NLS_JAC_1.plant.P [Real]
+// 	80:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_8[$i1] := plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.cp * plant.w * ($pDER_ALG_NLS_JAC_1.plant.T[$i1] - $pDER_ALG_NLS_JAC_1.plant.T[1 + $i1]) + $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	76:   for $i1 in 1:5 loop
+// 	79:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_14[$i1] := 0.2 * plant.NTU * 0.8 * plant.w ^ (-0.19999999999999996) * $SEED_ALG_NLS_JAC_1.plant.w - $SEED_ALG_NLS_JAC_1.plant.G[$i1];
 //   end for;
 //
-// 	
-// columnVars(18)
-// ----------------------
-// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_ALG_NLS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_ALG_NLS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_ALG_NLS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_ALG_NLS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_ALG_NLS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_ALG_NLS_JAC_1.plant.p[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.p index:(7) []
-// index:7: $pDER_ALG_NLS_JAC_1.plant.p[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_ALG_NLS_JAC_1.plant.p[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_ALG_NLS_JAC_1.plant.p[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_ALG_NLS_JAC_1.plant.p[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_ALG_NLS_JAC_1.plant.p[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_ALG_NLS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.T index:(13) []
-// index:13: $pDER_ALG_NLS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_ALG_NLS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_ALG_NLS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_ALG_NLS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(17) []
-// index:17: $pDER_ALG_NLS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(18) []
 //
-// 60: alias of 2
-// 59: alias of 1
+// columnVars(3)
+// ----------------------
+// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_ALG_NLS_JAC_1.plant.p (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_ALG_NLS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(3) [6]
+//
+// 95: alias of 31
+// 96: alias of 32
 // ========================================
 //
 //
@@ -800,86 +733,71 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // algebraicEquations (1 systems):
 // ========================================
-// 96: alias of 32
-// 95: alias of 31
-// 94:  (SES_RESIZABLE_ASSIGN)  call index: 15
+// 59: alias of 1
+// 60: alias of 2
+// 61:  (SES_RESIZABLE_ASSIGN)  call index: 12
 //
-// 93: $RZ_50[1]=plant.p[6] [Real]
-// 92:  (SES_RESIZABLE_ASSIGN)  call index: 14
+// 62: $RZ_50[1]=plant.p[6] [Real]
+// 63:  (SES_RESIZABLE_ASSIGN)  call index: 13
 //
-// 91:  (NONLINEAR) index:1 jacobian: true
+// 94:  (NONLINEAR) index:1 jacobian: true
 // crefs: plant.w , plant.Ts , plant.wfg , $RZ_46[1] , $RZ_46[2] , $RZ_46[3] , $RZ_46[4] , $RZ_46[5] , plant.Q[1] , plant.Q[2] , plant.Q[3] , plant.Q[4] , plant.Q[5] , plant.TIT , $FUN_1 , $RZ_50[1] , plant.TIP , plant.P , $RZ_52[1] , $RZ_52[2] , $RZ_52[3] , $RZ_52[4] , $RZ_52[5] , plant.G[1] , plant.G[2] , plant.G[3] , plant.G[4] , plant.G[5]
-// 	61:  (SES_RESIZABLE_ASSIGN)  call index: 12
+// 	64:  (SES_RESIZABLE_ASSIGN)  call index: 14
 //
-// 	62: plant.p[6]=$RZ_50[1] [Real]
-// 	63:  (SES_RESIZABLE_ASSIGN)  call index: 13
+// 	65: plant.p[6]=$RZ_50[1] [Real]
+// 	66:  (SES_RESIZABLE_ASSIGN)  call index: 15
 //
-// 	64: plant.Tfg[6] - plant.Ts (RESIDUAL)
-// 	65: plant.Tsnom - plant.Ts (RESIDUAL)
-// 	66: (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * plant.G[$i1] - plant.Q[$i1] (FOR_RESIDUAL)
-// 	67: plant.cp * plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) - plant.Q[$i1] (FOR_RESIDUAL)
-// 	68: plant.T[6] - plant.TIT (RESIDUAL)
-// 	69: sqrt(plant.TIT / plant.Tnom) - $FUN_1 (RESIDUAL)
-// 	70: plant.p[6] * plant.Kt - plant.w * $FUN_1 (RESIDUAL)
-// 	71: plant.p[6] - plant.TIP (RESIDUAL)
-// 	72: plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) - plant.P (RESIDUAL)
-// 	73: plant.Pnom * load - plant.P (RESIDUAL)
-// 	74: plant.cp * plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.Q[$i1] (FOR_RESIDUAL)
-// 	75: 0.2 * plant.NTU * plant.w ^ 0.8 - plant.G[$i1] (FOR_RESIDUAL)
+// 	67: plant.Tfg[6] - plant.Ts (RESIDUAL)
+// 	68: plant.Tsnom - plant.Ts (RESIDUAL)
+// 	69: (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * plant.G[$i1] - plant.Q[$i1] (FOR_RESIDUAL)
+// 	70: plant.cp * plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) - plant.Q[$i1] (FOR_RESIDUAL)
+// 	71: plant.T[6] - plant.TIT (RESIDUAL)
+// 	72: sqrt(plant.TIT / plant.Tnom) - $FUN_1 (RESIDUAL)
+// 	73: plant.p[6] * plant.Kt - plant.w * $FUN_1 (RESIDUAL)
+// 	74: plant.p[6] - plant.TIP (RESIDUAL)
+// 	75: plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) - plant.P (RESIDUAL)
+// 	76: plant.Pnom * load - plant.P (RESIDUAL)
+// 	77: plant.cp * plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.Q[$i1] (FOR_RESIDUAL)
+// 	78: 0.2 * plant.NTU * plant.w ^ 0.8 - plant.G[$i1] (FOR_RESIDUAL)
 // 	Jacobian idx: 2
-// 	90:  (SES_RESIZABLE_ASSIGN)  call index: 1
+// 	93:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
-// 	89: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_50[1] [Real]
-// 	88:  (SES_RESIZABLE_ASSIGN)  call index: 0
+// 	92: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_50[1] [Real]
+// 	91:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
-// 	87: $pDER_ALG_NLS_JAC_1.$RES_BND_21=$pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts [Real]
-// 	86: $pDER_ALG_NLS_JAC_1.$RES_SIM_2=-$SEED_ALG_NLS_JAC_1.plant.Ts [Real]
-// 	85:   for $i1 in 1:5 loop
+// 	90: $pDER_ALG_NLS_JAC_1.$RES_BND_21=$pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts [Real]
+// 	89: $pDER_ALG_NLS_JAC_1.$RES_SIM_2=-$SEED_ALG_NLS_JAC_1.plant.Ts [Real]
+// 	88:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_12[$i1] := (0.5 * ($pDER_ALG_NLS_JAC_1.plant.Tfg[7 - $i1] + $pDER_ALG_NLS_JAC_1.plant.Tfg[6 - $i1]) - 0.5 * ($pDER_ALG_NLS_JAC_1.plant.T[1 + $i1] + $pDER_ALG_NLS_JAC_1.plant.T[$i1])) * plant.G[$i1] + (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * $SEED_ALG_NLS_JAC_1.plant.G[$i1] - $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	84:   for $i1 in 1:5 loop
+// 	87:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_10[$i1] := plant.cp * $SEED_ALG_NLS_JAC_1.plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) + plant.cp * plant.wfg * ($pDER_ALG_NLS_JAC_1.plant.Tfg[6 - $i1] - $pDER_ALG_NLS_JAC_1.plant.Tfg[7 - $i1]) - $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	83: $pDER_ALG_NLS_JAC_1.$RES_BND_20=$pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT [Real]
-// 	82: $pDER_ALG_NLS_JAC_1.$RES_AUX_24=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $SEED_ALG_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 - $SEED_ALG_NLS_JAC_1.$FUN_1 [Real]
-// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=$pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w * $FUN_1 + plant.w * $SEED_ALG_NLS_JAC_1.$FUN_1) [Real]
-// 	80: $pDER_ALG_NLS_JAC_1.$RES_BND_22=$pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP [Real]
-// 	79: $pDER_ALG_NLS_JAC_1.$RES_SIM_6=$SEED_ALG_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_ALG_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.P [Real]
-// 	78: $pDER_ALG_NLS_JAC_1.$RES_SIM_5=-$SEED_ALG_NLS_JAC_1.plant.P [Real]
-// 	77:   for $i1 in 1:5 loop
+// 	86: $pDER_ALG_NLS_JAC_1.$RES_BND_20=$pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT [Real]
+// 	85: $pDER_ALG_NLS_JAC_1.$RES_AUX_24=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $SEED_ALG_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 - $SEED_ALG_NLS_JAC_1.$FUN_1 [Real]
+// 	84: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=$pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w * $FUN_1 + plant.w * $SEED_ALG_NLS_JAC_1.$FUN_1) [Real]
+// 	83: $pDER_ALG_NLS_JAC_1.$RES_BND_22=$pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP [Real]
+// 	82: $pDER_ALG_NLS_JAC_1.$RES_SIM_6=$SEED_ALG_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_ALG_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.P [Real]
+// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_5=-$SEED_ALG_NLS_JAC_1.plant.P [Real]
+// 	80:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_8[$i1] := plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.cp * plant.w * ($pDER_ALG_NLS_JAC_1.plant.T[$i1] - $pDER_ALG_NLS_JAC_1.plant.T[1 + $i1]) + $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	76:   for $i1 in 1:5 loop
+// 	79:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_14[$i1] := 0.2 * plant.NTU * 0.8 * plant.w ^ (-0.19999999999999996) * $SEED_ALG_NLS_JAC_1.plant.w - $SEED_ALG_NLS_JAC_1.plant.G[$i1];
 //   end for;
 //
-// 	
-// columnVars(18)
-// ----------------------
-// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_ALG_NLS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_ALG_NLS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_ALG_NLS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_ALG_NLS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_ALG_NLS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_ALG_NLS_JAC_1.plant.p[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.p index:(7) []
-// index:7: $pDER_ALG_NLS_JAC_1.plant.p[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_ALG_NLS_JAC_1.plant.p[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_ALG_NLS_JAC_1.plant.p[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_ALG_NLS_JAC_1.plant.p[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_ALG_NLS_JAC_1.plant.p[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_ALG_NLS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.T index:(13) []
-// index:13: $pDER_ALG_NLS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_ALG_NLS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_ALG_NLS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_ALG_NLS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(17) []
-// index:17: $pDER_ALG_NLS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(18) []
 //
-// 60: alias of 2
-// 59: alias of 1
+// columnVars(3)
+// ----------------------
+// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_ALG_NLS_JAC_1.plant.p (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_ALG_NLS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(3) [6]
+//
+// 95: alias of 31
+// 96: alias of 32
 // ========================================
 //
 //
@@ -891,109 +809,86 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // initialEquations: (10)
 // ========================================
-// 32: plant.T[1]=300.0 [Real]
-// 31: plant.Tfg[1]=800.0 [Real]
-// 30: plant.Ts=plant.Tsnom [Real]
-// 29: plant.Tfg[6]=plant.Ts [Real]
-// 28: plant.P=homotopy(plant.Pnom * load, plant.Pnom) [Real]
-// 27:  (SES_RESIZABLE_ASSIGN)  call index: 6
+// 1: plant.T[1]=300.0 [Real]
+// 2: plant.Tfg[1]=800.0 [Real]
+// 3: plant.Ts=plant.Tsnom [Real]
+// 4: plant.Tfg[6]=plant.Ts [Real]
+// 5: plant.P=homotopy(plant.Pnom * load, plant.Pnom) [Real]
+// 6:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
-// 26:  (SES_RESIZABLE_ASSIGN)  call index: 5
+// 7:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
-// 25:  (NONLINEAR) index:0 jacobian: true
+// 30:  (NONLINEAR) index:0 jacobian: true
 // crefs: plant.wfg , $RZ_30[1] , $RZ_30[2] , $RZ_30[3] , $RZ_30[4] , $RZ_34[1] , $RZ_34[2] , $RZ_34[3] , $RZ_34[4] , $RZ_34[5] , plant.TIP
-// 	3:  (SES_RESIZABLE_ASSIGN)  call index: 1
+// 	8:  (SES_RESIZABLE_ASSIGN)  call index: 2
 //
-// 	4:  (SES_RESIZABLE_ASSIGN)  call index: 2
+// 	9:  (SES_RESIZABLE_ASSIGN)  call index: 3
 //
-// 	5: plant.p[6]=plant.TIP [Real]
-// 	6: plant.TIT=plant.T[6] [Real]
-// 	7:  (SES_RESIZABLE_ASSIGN)  call index: 3
+// 	10: plant.p[6]=plant.TIP [Real]
+// 	11: plant.TIT=plant.T[6] [Real]
+// 	12:  (SES_RESIZABLE_ASSIGN)  call index: 4
 //
-// 	8: $FUN_1=sqrt(plant.TIT / plant.Tnom) [Real]
-// 	9: plant.w=plant.p[6] * plant.Kt / $FUN_1 [Real]
-// 	10:  (SES_RESIZABLE_ASSIGN)  call index: 4
+// 	13: $FUN_1=sqrt(plant.TIT / plant.Tnom) [Real]
+// 	14: plant.w=plant.p[6] * plant.Kt / $FUN_1 [Real]
+// 	15:  (SES_RESIZABLE_ASSIGN)  call index: 5
 //
-// 	11: (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * plant.G[$i1] - plant.Q[$i1] (FOR_RESIDUAL)
-// 	12: plant.cp * plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.Q[$i1] (FOR_RESIDUAL)
-// 	13: plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) - plant.P (RESIDUAL)
+// 	16: (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * plant.G[$i1] - plant.Q[$i1] (FOR_RESIDUAL)
+// 	17: plant.cp * plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.Q[$i1] (FOR_RESIDUAL)
+// 	18: plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) - plant.P (RESIDUAL)
 // 	Jacobian idx: 0
-// 	24:  (SES_RESIZABLE_ASSIGN)  call index: 3
+// 	29:  (SES_RESIZABLE_ASSIGN)  call index: 3
 //
-// 	23:  (SES_RESIZABLE_ASSIGN)  call index: 2
+// 	28:  (SES_RESIZABLE_ASSIGN)  call index: 2
 //
-// 	22: $pDER_INI_NLS_JAC_1.plant.p[6]=$SEED_INI_NLS_JAC_1.plant.TIP [Real]
-// 	21: $pDER_INI_NLS_JAC_1.plant.TIT=$pDER_INI_NLS_JAC_1.plant.T[6] [Real]
-// 	20:  (SES_RESIZABLE_ASSIGN)  call index: 1
+// 	27: $pDER_INI_NLS_JAC_1.plant.p[6]=$SEED_INI_NLS_JAC_1.plant.TIP [Real]
+// 	26: $pDER_INI_NLS_JAC_1.plant.TIT=$pDER_INI_NLS_JAC_1.plant.T[6] [Real]
+// 	25:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
-// 	19: $pDER_INI_NLS_JAC_1.$FUN_1=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $pDER_INI_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 [Real]
-// 	18: $pDER_INI_NLS_JAC_1.plant.w=($pDER_INI_NLS_JAC_1.plant.p[6] * plant.Kt * $FUN_1 - $pDER_INI_NLS_JAC_1.$FUN_1 * plant.p[6] * plant.Kt) / $FUN_1 ^ 2.0 [Real]
-// 	17:  (SES_RESIZABLE_ASSIGN)  call index: 0
+// 	24: $pDER_INI_NLS_JAC_1.$FUN_1=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $pDER_INI_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 [Real]
+// 	23: $pDER_INI_NLS_JAC_1.plant.w=($pDER_INI_NLS_JAC_1.plant.p[6] * plant.Kt * $FUN_1 - $pDER_INI_NLS_JAC_1.$FUN_1 * plant.p[6] * plant.Kt) / $FUN_1 ^ 2.0 [Real]
+// 	22:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
-// 	16:   for $i1 in 1:5 loop
+// 	21:   for $i1 in 1:5 loop
 //     $pDER_INI_NLS_JAC_1.$RES_SIM_12[$i1] := (0.5 * ($pDER_INI_NLS_JAC_1.plant.Tfg[7 - $i1] + $pDER_INI_NLS_JAC_1.plant.Tfg[6 - $i1]) - 0.5 * ($pDER_INI_NLS_JAC_1.plant.T[1 + $i1] + $pDER_INI_NLS_JAC_1.plant.T[$i1])) * plant.G[$i1] + (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * $pDER_INI_NLS_JAC_1.plant.G[$i1] - $pDER_INI_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	15:   for $i1 in 1:5 loop
+// 	20:   for $i1 in 1:5 loop
 //     $pDER_INI_NLS_JAC_1.$RES_SIM_8[$i1] := plant.cp * $pDER_INI_NLS_JAC_1.plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.cp * plant.w * ($pDER_INI_NLS_JAC_1.plant.T[$i1] - $pDER_INI_NLS_JAC_1.plant.T[1 + $i1]) + $pDER_INI_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	14: $pDER_INI_NLS_JAC_1.$RES_SIM_6=$pDER_INI_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $pDER_INI_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_INI_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 [Real]
-// 	
-// columnVars(31)
+// 	19: $pDER_INI_NLS_JAC_1.$RES_SIM_6=$pDER_INI_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $pDER_INI_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_INI_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 [Real]
+//
+// columnVars(8)
 // ----------------------
-// index:0: $pDER_INI_NLS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_INI_NLS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_INI_NLS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_INI_NLS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_INI_NLS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_INI_NLS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_INI_NLS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.T index:(7) []
-// index:7: $pDER_INI_NLS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_INI_NLS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_INI_NLS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_INI_NLS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_INI_NLS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_INI_NLS_JAC_1.plant.p[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.p index:(13) []
-// index:13: $pDER_INI_NLS_JAC_1.plant.p[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_INI_NLS_JAC_1.plant.p[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_INI_NLS_JAC_1.plant.p[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_INI_NLS_JAC_1.plant.p[5] (no alias)  initial: 	no arrCref index:(17) []
-// index:17: $pDER_INI_NLS_JAC_1.plant.p[6] (no alias)  initial: 	no arrCref index:(18) []
-// index:18: $pDER_INI_NLS_JAC_1.plant.TIT (no alias)  initial: 	no arrCref index:(19) []
-// index:19: $pDER_INI_NLS_JAC_1.plant.Q[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.Q index:(20) []
-// index:20: $pDER_INI_NLS_JAC_1.plant.Q[2] (no alias)  initial: 	no arrCref index:(21) []
-// index:21: $pDER_INI_NLS_JAC_1.plant.Q[3] (no alias)  initial: 	no arrCref index:(22) []
-// index:22: $pDER_INI_NLS_JAC_1.plant.Q[4] (no alias)  initial: 	no arrCref index:(23) []
-// index:23: $pDER_INI_NLS_JAC_1.plant.Q[5] (no alias)  initial: 	no arrCref index:(24) []
-// index:24: $pDER_INI_NLS_JAC_1.$FUN_1 (no alias)  initial: 	no arrCref index:(25) []
-// index:25: $pDER_INI_NLS_JAC_1.plant.w (no alias)  initial: 	no arrCref index:(26) []
-// index:26: $pDER_INI_NLS_JAC_1.plant.G[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.G index:(27) []
-// index:27: $pDER_INI_NLS_JAC_1.plant.G[2] (no alias)  initial: 	no arrCref index:(28) []
-// index:28: $pDER_INI_NLS_JAC_1.plant.G[3] (no alias)  initial: 	no arrCref index:(29) []
-// index:29: $pDER_INI_NLS_JAC_1.plant.G[4] (no alias)  initial: 	no arrCref index:(30) []
-// index:30: $pDER_INI_NLS_JAC_1.plant.G[5] (no alias)  initial: 	no arrCref index:(31) []
+// index:0: $pDER_INI_NLS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_INI_NLS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_INI_NLS_JAC_1.plant.p (no alias)  initial: 	no arrCref index:(3) [6]
+// index:18: $pDER_INI_NLS_JAC_1.plant.TIT (no alias)  initial: 	no arrCref index:(4) []
+// index:19: $pDER_INI_NLS_JAC_1.plant.Q (no alias)  initial: 	no arrCref index:(5) [5]
+// index:24: $pDER_INI_NLS_JAC_1.$FUN_1 (no alias)  initial: 	no arrCref index:(6) []
+// index:25: $pDER_INI_NLS_JAC_1.plant.w (no alias)  initial: 	no arrCref index:(7) []
+// index:26: $pDER_INI_NLS_JAC_1.plant.G (no alias)  initial: 	no arrCref index:(8) [5]
 //
-// 2:  (SES_RESIZABLE_ASSIGN)  call index: 0
+// 31:  (SES_RESIZABLE_ASSIGN)  call index: 6
 //
-// 1: plant.pin=plant.p[1] [Real]
+// 32: plant.pin=plant.p[1] [Real]
 // ========================================
 //
 //
 //
 // initialEquations_lambda0: (16)
 // ========================================
-// 58: plant.w=1.0 [Real]
-// 57: plant.wfg=1.0 [Real]
-// 56: alias of 32
-// 55: alias of 31
-// 54:  (SES_RESIZABLE_ASSIGN)  call index: 4
+// 33: plant.w=1.0 [Real]
+// 34: plant.wfg=1.0 [Real]
+// 35: alias of 1
+// 36: alias of 2
+// 37:  (SES_RESIZABLE_ASSIGN)  call index: 5
 //
-// 53:  (SES_RESIZABLE_ASSIGN)  call index: 11
+// 38:  (SES_RESIZABLE_ASSIGN)  call index: 7
 //
-// 52:  (SES_RESIZABLE_ASSIGN)  call index: 10
+// 39:  (SES_RESIZABLE_ASSIGN)  call index: 8
 //
-// 51:  (LINEAR) index:0 jacobian: true
+// 50:  (LINEAR) index:0 jacobian: true
 // 	variables:
 // index:41: $RZ_38[1] (no alias)  initial: 	arrCref:$RZ_38 index:(42) []
 // index:42: $RZ_38[2] (no alias)  initial: 	no arrCref index:(43) []
@@ -1006,60 +901,46 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // index:39: $RZ_42[4] (no alias)  initial: 	no arrCref index:(40) []
 // index:40: $RZ_42[5] (no alias)  initial: 	no arrCref index:(41) []
 // 	b-vector:
-// 	41:  (SES_RESIZABLE_ASSIGN)  call index: 7
+// 	40:  (SES_RESIZABLE_ASSIGN)  call index: 9
 //
-// 	42:  (SES_RESIZABLE_ASSIGN)  call index: 8
+// 	41:  (SES_RESIZABLE_ASSIGN)  call index: 10
 //
-// 	43:  (SES_RESIZABLE_ASSIGN)  call index: 9
+// 	42:  (SES_RESIZABLE_ASSIGN)  call index: 11
 //
-// 	44: plant.cp * plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) - plant.Q[$i1] (FOR_RESIDUAL)
-// 	45: plant.cp * plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.Q[$i1] (FOR_RESIDUAL)
+// 	43: plant.cp * plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) - plant.Q[$i1] (FOR_RESIDUAL)
+// 	44: plant.cp * plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.Q[$i1] (FOR_RESIDUAL)
 // 	Jacobian idx: 1
-// 	50:  (SES_RESIZABLE_ASSIGN)  call index: 2
+// 	49:  (SES_RESIZABLE_ASSIGN)  call index: 2
 //
-// 	49:  (SES_RESIZABLE_ASSIGN)  call index: 1
+// 	48:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
-// 	48:  (SES_RESIZABLE_ASSIGN)  call index: 0
+// 	47:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
-// 	47:   for $i1 in 1:5 loop
+// 	46:   for $i1 in 1:5 loop
 //     $pDER_INI_0_LS_JAC_1.$RES_SIM_10[$i1] := plant.cp * plant.wfg * ($pDER_INI_0_LS_JAC_1.plant.Tfg[6 - $i1] - $pDER_INI_0_LS_JAC_1.plant.Tfg[7 - $i1]) - $pDER_INI_0_LS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	46:   for $i1 in 1:5 loop
+// 	45:   for $i1 in 1:5 loop
 //     $pDER_INI_0_LS_JAC_1.$RES_SIM_8[$i1] := plant.cp * plant.w * ($pDER_INI_0_LS_JAC_1.plant.T[$i1] - $pDER_INI_0_LS_JAC_1.plant.T[1 + $i1]) + $pDER_INI_0_LS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	
-// columnVars(17)
+//
+// columnVars(3)
 // ----------------------
-// index:0: $pDER_INI_0_LS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_INI_0_LS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_INI_0_LS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_INI_0_LS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_INI_0_LS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_INI_0_LS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_INI_0_LS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.T index:(7) []
-// index:7: $pDER_INI_0_LS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_INI_0_LS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_INI_0_LS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_INI_0_LS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_INI_0_LS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_INI_0_LS_JAC_1.plant.Q[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.Q index:(13) []
-// index:13: $pDER_INI_0_LS_JAC_1.plant.Q[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_INI_0_LS_JAC_1.plant.Q[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_INI_0_LS_JAC_1.plant.Q[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_INI_0_LS_JAC_1.plant.Q[5] (no alias)  initial: 	no arrCref index:(17) []
+// index:0: $pDER_INI_0_LS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_INI_0_LS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_INI_0_LS_JAC_1.plant.Q (no alias)  initial: 	no arrCref index:(3) [5]
 // 	simJac:
 //
 //
-// 40: plant.TIT=plant.T[6] [Real]
-// 39: $FUN_1=sqrt(plant.TIT / plant.Tnom) [Real]
-// 38: plant.p[6]=plant.w * $FUN_1 / plant.Kt [Real]
-// 37: plant.TIP=plant.p[6] [Real]
-// 36: plant.P=plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) [Real]
-// 35: plant.Ts=plant.Tfg[6] [Real]
-// 34: alias of 2
-// 33: alias of 1
+// 51: plant.TIT=plant.T[6] [Real]
+// 52: $FUN_1=sqrt(plant.TIT / plant.Tnom) [Real]
+// 53: plant.p[6]=plant.w * $FUN_1 / plant.Kt [Real]
+// 54: plant.TIP=plant.p[6] [Real]
+// 55: plant.P=plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) [Real]
+// 56: plant.Ts=plant.Tfg[6] [Real]
+// 57: alias of 31
+// 58: alias of 32
 //
 // removedInitialEquations:
 // ========================================
@@ -1091,205 +972,153 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // generic calls:
 // ========================================
-// single generic call 0 {$i1 in 5:-1:1}
-//   plant.p[$i1] = 0.2 * plant.kf * plant.w ^ 2.0 + plant.p[1 + $i1];
-// single generic call 1 {$i0 in 2:1:5}
-//   plant.Tfg[$i0] = $RZ_30[-1 + $i0];
-// single generic call 2 {$i1 in 2:1:6}
-//   plant.T[$i1] = $RZ_34[-1 + $i1];
-// single generic call 3 {$i1 in 1:1:5}
-//   plant.Q[$i1] = plant.cp * plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]);
-// single generic call 4 {$i1 in 1:1:5}
-//   plant.G[$i1] = 0.2 * plant.NTU * plant.w ^ 0.8;
-// single generic call 5 {$i1 in 2:1:6}
-//   $RZ_34[-1 + $i1] = plant.T[$i1];
-// single generic call 6 {$i0 in 2:1:5}
+// single generic call 0 {$i0 in 2:1:5}
 //   $RZ_30[-1 + $i0] = plant.Tfg[$i0];
+// single generic call 1 {$i1 in 2:1:6}
+//   $RZ_34[-1 + $i1] = plant.T[$i1];
+// single generic call 2 {$i0 in 2:1:5}
+//   plant.Tfg[$i0] = $RZ_30[-1 + $i0];
+// single generic call 3 {$i1 in 2:1:6}
+//   plant.T[$i1] = $RZ_34[-1 + $i1];
+// single generic call 4 {$i1 in 1:1:5}
+//   plant.Q[$i1] = plant.cp * plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]);
+// single generic call 5 {$i1 in 1:1:5}
+//   plant.G[$i1] = 0.2 * plant.NTU * plant.w ^ 0.8;
+// single generic call 6 {$i1 in 5:-1:1}
+//   plant.p[$i1] = 0.2 * plant.kf * plant.w ^ 2.0 + plant.p[1 + $i1];
 // single generic call 7 {$i2 in 2:1:6}
-//   plant.Tfg[$i2] = $RZ_38[-1 + $i2];
-// single generic call 8 {$i3 in 2:1:6}
-//   plant.T[$i3] = $RZ_42[-1 + $i3];
-// single generic call 9 {$i1 in 1:1:5}
-//   plant.Q[$i1] = (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * plant.G[$i1];
-// single generic call 10 {$i3 in 2:1:6}
-//   $RZ_42[-1 + $i3] = plant.T[$i3];
-// single generic call 11 {$i2 in 2:1:6}
 //   $RZ_38[-1 + $i2] = plant.Tfg[$i2];
+// single generic call 8 {$i3 in 2:1:6}
+//   $RZ_42[-1 + $i3] = plant.T[$i3];
+// single generic call 9 {$i2 in 2:1:6}
+//   plant.Tfg[$i2] = $RZ_38[-1 + $i2];
+// single generic call 10 {$i3 in 2:1:6}
+//   plant.T[$i3] = $RZ_42[-1 + $i3];
+// single generic call 11 {$i1 in 1:1:5}
+//   plant.Q[$i1] = (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * plant.G[$i1];
 // single generic call 12 {$i4 in 2:1:6}
-//   plant.Tfg[$i4] = $RZ_46[-1 + $i4];
-// single generic call 13 {$i6 in 2:1:6}
-//   plant.T[$i6] = $RZ_52[-1 + $i6];
-// single generic call 14 {$i6 in 2:1:6}
-//   $RZ_52[-1 + $i6] = plant.T[$i6];
-// single generic call 15 {$i4 in 2:1:6}
 //   $RZ_46[-1 + $i4] = plant.Tfg[$i4];
+// single generic call 13 {$i6 in 2:1:6}
+//   $RZ_52[-1 + $i6] = plant.T[$i6];
+// single generic call 14 {$i4 in 2:1:6}
+//   plant.Tfg[$i4] = $RZ_46[-1 + $i4];
+// single generic call 15 {$i6 in 2:1:6}
+//   plant.T[$i6] = $RZ_52[-1 + $i6];
 // jacobianEquations:
 // ========================================
 //
 // jacobianMatrices:
 // ========================================
 // 	Jacobian idx: 0
-// 	24:  (SES_RESIZABLE_ASSIGN)  call index: 3
+// 	29:  (SES_RESIZABLE_ASSIGN)  call index: 3
 //
-// 	23:  (SES_RESIZABLE_ASSIGN)  call index: 2
+// 	28:  (SES_RESIZABLE_ASSIGN)  call index: 2
 //
-// 	22: $pDER_INI_NLS_JAC_1.plant.p[6]=$SEED_INI_NLS_JAC_1.plant.TIP [Real]
-// 	21: $pDER_INI_NLS_JAC_1.plant.TIT=$pDER_INI_NLS_JAC_1.plant.T[6] [Real]
-// 	20:  (SES_RESIZABLE_ASSIGN)  call index: 1
+// 	27: $pDER_INI_NLS_JAC_1.plant.p[6]=$SEED_INI_NLS_JAC_1.plant.TIP [Real]
+// 	26: $pDER_INI_NLS_JAC_1.plant.TIT=$pDER_INI_NLS_JAC_1.plant.T[6] [Real]
+// 	25:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
-// 	19: $pDER_INI_NLS_JAC_1.$FUN_1=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $pDER_INI_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 [Real]
-// 	18: $pDER_INI_NLS_JAC_1.plant.w=($pDER_INI_NLS_JAC_1.plant.p[6] * plant.Kt * $FUN_1 - $pDER_INI_NLS_JAC_1.$FUN_1 * plant.p[6] * plant.Kt) / $FUN_1 ^ 2.0 [Real]
-// 	17:  (SES_RESIZABLE_ASSIGN)  call index: 0
+// 	24: $pDER_INI_NLS_JAC_1.$FUN_1=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $pDER_INI_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 [Real]
+// 	23: $pDER_INI_NLS_JAC_1.plant.w=($pDER_INI_NLS_JAC_1.plant.p[6] * plant.Kt * $FUN_1 - $pDER_INI_NLS_JAC_1.$FUN_1 * plant.p[6] * plant.Kt) / $FUN_1 ^ 2.0 [Real]
+// 	22:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
-// 	16:   for $i1 in 1:5 loop
+// 	21:   for $i1 in 1:5 loop
 //     $pDER_INI_NLS_JAC_1.$RES_SIM_12[$i1] := (0.5 * ($pDER_INI_NLS_JAC_1.plant.Tfg[7 - $i1] + $pDER_INI_NLS_JAC_1.plant.Tfg[6 - $i1]) - 0.5 * ($pDER_INI_NLS_JAC_1.plant.T[1 + $i1] + $pDER_INI_NLS_JAC_1.plant.T[$i1])) * plant.G[$i1] + (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * $pDER_INI_NLS_JAC_1.plant.G[$i1] - $pDER_INI_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	15:   for $i1 in 1:5 loop
+// 	20:   for $i1 in 1:5 loop
 //     $pDER_INI_NLS_JAC_1.$RES_SIM_8[$i1] := plant.cp * $pDER_INI_NLS_JAC_1.plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.cp * plant.w * ($pDER_INI_NLS_JAC_1.plant.T[$i1] - $pDER_INI_NLS_JAC_1.plant.T[1 + $i1]) + $pDER_INI_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	14: $pDER_INI_NLS_JAC_1.$RES_SIM_6=$pDER_INI_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $pDER_INI_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_INI_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 [Real]
-// 	
-// columnVars(31)
+// 	19: $pDER_INI_NLS_JAC_1.$RES_SIM_6=$pDER_INI_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $pDER_INI_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_INI_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 [Real]
+//
+// columnVars(8)
 // ----------------------
-// index:0: $pDER_INI_NLS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_INI_NLS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_INI_NLS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_INI_NLS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_INI_NLS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_INI_NLS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_INI_NLS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.T index:(7) []
-// index:7: $pDER_INI_NLS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_INI_NLS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_INI_NLS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_INI_NLS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_INI_NLS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_INI_NLS_JAC_1.plant.p[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.p index:(13) []
-// index:13: $pDER_INI_NLS_JAC_1.plant.p[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_INI_NLS_JAC_1.plant.p[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_INI_NLS_JAC_1.plant.p[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_INI_NLS_JAC_1.plant.p[5] (no alias)  initial: 	no arrCref index:(17) []
-// index:17: $pDER_INI_NLS_JAC_1.plant.p[6] (no alias)  initial: 	no arrCref index:(18) []
-// index:18: $pDER_INI_NLS_JAC_1.plant.TIT (no alias)  initial: 	no arrCref index:(19) []
-// index:19: $pDER_INI_NLS_JAC_1.plant.Q[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.Q index:(20) []
-// index:20: $pDER_INI_NLS_JAC_1.plant.Q[2] (no alias)  initial: 	no arrCref index:(21) []
-// index:21: $pDER_INI_NLS_JAC_1.plant.Q[3] (no alias)  initial: 	no arrCref index:(22) []
-// index:22: $pDER_INI_NLS_JAC_1.plant.Q[4] (no alias)  initial: 	no arrCref index:(23) []
-// index:23: $pDER_INI_NLS_JAC_1.plant.Q[5] (no alias)  initial: 	no arrCref index:(24) []
-// index:24: $pDER_INI_NLS_JAC_1.$FUN_1 (no alias)  initial: 	no arrCref index:(25) []
-// index:25: $pDER_INI_NLS_JAC_1.plant.w (no alias)  initial: 	no arrCref index:(26) []
-// index:26: $pDER_INI_NLS_JAC_1.plant.G[1] (no alias)  initial: 	arrCref:$pDER_INI_NLS_JAC_1.plant.G index:(27) []
-// index:27: $pDER_INI_NLS_JAC_1.plant.G[2] (no alias)  initial: 	no arrCref index:(28) []
-// index:28: $pDER_INI_NLS_JAC_1.plant.G[3] (no alias)  initial: 	no arrCref index:(29) []
-// index:29: $pDER_INI_NLS_JAC_1.plant.G[4] (no alias)  initial: 	no arrCref index:(30) []
-// index:30: $pDER_INI_NLS_JAC_1.plant.G[5] (no alias)  initial: 	no arrCref index:(31) []
+// index:0: $pDER_INI_NLS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_INI_NLS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_INI_NLS_JAC_1.plant.p (no alias)  initial: 	no arrCref index:(3) [6]
+// index:18: $pDER_INI_NLS_JAC_1.plant.TIT (no alias)  initial: 	no arrCref index:(4) []
+// index:19: $pDER_INI_NLS_JAC_1.plant.Q (no alias)  initial: 	no arrCref index:(5) [5]
+// index:24: $pDER_INI_NLS_JAC_1.$FUN_1 (no alias)  initial: 	no arrCref index:(6) []
+// index:25: $pDER_INI_NLS_JAC_1.plant.w (no alias)  initial: 	no arrCref index:(7) []
+// index:26: $pDER_INI_NLS_JAC_1.plant.G (no alias)  initial: 	no arrCref index:(8) [5]
 // 	Jacobian idx: 1
-// 	50:  (SES_RESIZABLE_ASSIGN)  call index: 2
+// 	49:  (SES_RESIZABLE_ASSIGN)  call index: 2
 //
-// 	49:  (SES_RESIZABLE_ASSIGN)  call index: 1
+// 	48:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
-// 	48:  (SES_RESIZABLE_ASSIGN)  call index: 0
+// 	47:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
-// 	47:   for $i1 in 1:5 loop
+// 	46:   for $i1 in 1:5 loop
 //     $pDER_INI_0_LS_JAC_1.$RES_SIM_10[$i1] := plant.cp * plant.wfg * ($pDER_INI_0_LS_JAC_1.plant.Tfg[6 - $i1] - $pDER_INI_0_LS_JAC_1.plant.Tfg[7 - $i1]) - $pDER_INI_0_LS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	46:   for $i1 in 1:5 loop
+// 	45:   for $i1 in 1:5 loop
 //     $pDER_INI_0_LS_JAC_1.$RES_SIM_8[$i1] := plant.cp * plant.w * ($pDER_INI_0_LS_JAC_1.plant.T[$i1] - $pDER_INI_0_LS_JAC_1.plant.T[1 + $i1]) + $pDER_INI_0_LS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	
-// columnVars(17)
+//
+// columnVars(3)
 // ----------------------
-// index:0: $pDER_INI_0_LS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_INI_0_LS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_INI_0_LS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_INI_0_LS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_INI_0_LS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_INI_0_LS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_INI_0_LS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.T index:(7) []
-// index:7: $pDER_INI_0_LS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_INI_0_LS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_INI_0_LS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_INI_0_LS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_INI_0_LS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_INI_0_LS_JAC_1.plant.Q[1] (no alias)  initial: 	arrCref:$pDER_INI_0_LS_JAC_1.plant.Q index:(13) []
-// index:13: $pDER_INI_0_LS_JAC_1.plant.Q[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_INI_0_LS_JAC_1.plant.Q[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_INI_0_LS_JAC_1.plant.Q[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_INI_0_LS_JAC_1.plant.Q[5] (no alias)  initial: 	no arrCref index:(17) []
+// index:0: $pDER_INI_0_LS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_INI_0_LS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_INI_0_LS_JAC_1.plant.Q (no alias)  initial: 	no arrCref index:(3) [5]
 // 	Jacobian idx: 2
-// 	90:  (SES_RESIZABLE_ASSIGN)  call index: 1
+// 	93:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
-// 	89: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_50[1] [Real]
-// 	88:  (SES_RESIZABLE_ASSIGN)  call index: 0
+// 	92: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_50[1] [Real]
+// 	91:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
-// 	87: $pDER_ALG_NLS_JAC_1.$RES_BND_21=$pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts [Real]
-// 	86: $pDER_ALG_NLS_JAC_1.$RES_SIM_2=-$SEED_ALG_NLS_JAC_1.plant.Ts [Real]
-// 	85:   for $i1 in 1:5 loop
+// 	90: $pDER_ALG_NLS_JAC_1.$RES_BND_21=$pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts [Real]
+// 	89: $pDER_ALG_NLS_JAC_1.$RES_SIM_2=-$SEED_ALG_NLS_JAC_1.plant.Ts [Real]
+// 	88:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_12[$i1] := (0.5 * ($pDER_ALG_NLS_JAC_1.plant.Tfg[7 - $i1] + $pDER_ALG_NLS_JAC_1.plant.Tfg[6 - $i1]) - 0.5 * ($pDER_ALG_NLS_JAC_1.plant.T[1 + $i1] + $pDER_ALG_NLS_JAC_1.plant.T[$i1])) * plant.G[$i1] + (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * $SEED_ALG_NLS_JAC_1.plant.G[$i1] - $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	84:   for $i1 in 1:5 loop
+// 	87:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_10[$i1] := plant.cp * $SEED_ALG_NLS_JAC_1.plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) + plant.cp * plant.wfg * ($pDER_ALG_NLS_JAC_1.plant.Tfg[6 - $i1] - $pDER_ALG_NLS_JAC_1.plant.Tfg[7 - $i1]) - $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	83: $pDER_ALG_NLS_JAC_1.$RES_BND_20=$pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT [Real]
-// 	82: $pDER_ALG_NLS_JAC_1.$RES_AUX_24=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $SEED_ALG_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 - $SEED_ALG_NLS_JAC_1.$FUN_1 [Real]
-// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=$pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w * $FUN_1 + plant.w * $SEED_ALG_NLS_JAC_1.$FUN_1) [Real]
-// 	80: $pDER_ALG_NLS_JAC_1.$RES_BND_22=$pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP [Real]
-// 	79: $pDER_ALG_NLS_JAC_1.$RES_SIM_6=$SEED_ALG_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_ALG_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.P [Real]
-// 	78: $pDER_ALG_NLS_JAC_1.$RES_SIM_5=-$SEED_ALG_NLS_JAC_1.plant.P [Real]
-// 	77:   for $i1 in 1:5 loop
+// 	86: $pDER_ALG_NLS_JAC_1.$RES_BND_20=$pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT [Real]
+// 	85: $pDER_ALG_NLS_JAC_1.$RES_AUX_24=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $SEED_ALG_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 - $SEED_ALG_NLS_JAC_1.$FUN_1 [Real]
+// 	84: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=$pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w * $FUN_1 + plant.w * $SEED_ALG_NLS_JAC_1.$FUN_1) [Real]
+// 	83: $pDER_ALG_NLS_JAC_1.$RES_BND_22=$pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP [Real]
+// 	82: $pDER_ALG_NLS_JAC_1.$RES_SIM_6=$SEED_ALG_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_ALG_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.P [Real]
+// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_5=-$SEED_ALG_NLS_JAC_1.plant.P [Real]
+// 	80:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_8[$i1] := plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (plant.T[$i1] - plant.T[1 + $i1]) + plant.cp * plant.w * ($pDER_ALG_NLS_JAC_1.plant.T[$i1] - $pDER_ALG_NLS_JAC_1.plant.T[1 + $i1]) + $SEED_ALG_NLS_JAC_1.plant.Q[$i1];
 //   end for;
 //
-// 	76:   for $i1 in 1:5 loop
+// 	79:   for $i1 in 1:5 loop
 //     $pDER_ALG_NLS_JAC_1.$RES_SIM_14[$i1] := 0.2 * plant.NTU * 0.8 * plant.w ^ (-0.19999999999999996) * $SEED_ALG_NLS_JAC_1.plant.w - $SEED_ALG_NLS_JAC_1.plant.G[$i1];
 //   end for;
 //
-// 	
-// columnVars(18)
+//
+// columnVars(3)
 // ----------------------
-// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.Tfg index:(1) []
-// index:1: $pDER_ALG_NLS_JAC_1.plant.Tfg[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_ALG_NLS_JAC_1.plant.Tfg[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_ALG_NLS_JAC_1.plant.Tfg[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_ALG_NLS_JAC_1.plant.Tfg[5] (no alias)  initial: 	no arrCref index:(5) []
-// index:5: $pDER_ALG_NLS_JAC_1.plant.Tfg[6] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_ALG_NLS_JAC_1.plant.p[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.p index:(7) []
-// index:7: $pDER_ALG_NLS_JAC_1.plant.p[2] (no alias)  initial: 	no arrCref index:(8) []
-// index:8: $pDER_ALG_NLS_JAC_1.plant.p[3] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $pDER_ALG_NLS_JAC_1.plant.p[4] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $pDER_ALG_NLS_JAC_1.plant.p[5] (no alias)  initial: 	no arrCref index:(11) []
-// index:11: $pDER_ALG_NLS_JAC_1.plant.p[6] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $pDER_ALG_NLS_JAC_1.plant.T[1] (no alias)  initial: 	arrCref:$pDER_ALG_NLS_JAC_1.plant.T index:(13) []
-// index:13: $pDER_ALG_NLS_JAC_1.plant.T[2] (no alias)  initial: 	no arrCref index:(14) []
-// index:14: $pDER_ALG_NLS_JAC_1.plant.T[3] (no alias)  initial: 	no arrCref index:(15) []
-// index:15: $pDER_ALG_NLS_JAC_1.plant.T[4] (no alias)  initial: 	no arrCref index:(16) []
-// index:16: $pDER_ALG_NLS_JAC_1.plant.T[5] (no alias)  initial: 	no arrCref index:(17) []
-// index:17: $pDER_ALG_NLS_JAC_1.plant.T[6] (no alias)  initial: 	no arrCref index:(18) []
+// index:0: $pDER_ALG_NLS_JAC_1.plant.Tfg (no alias)  initial: 	no arrCref index:(1) [6]
+// index:6: $pDER_ALG_NLS_JAC_1.plant.p (no alias)  initial: 	no arrCref index:(2) [6]
+// index:12: $pDER_ALG_NLS_JAC_1.plant.T (no alias)  initial: 	no arrCref index:(3) [6]
 // 	Jacobian idx: 3
-// 	
+//
 // 	Jacobian idx: 5
-// 	
+//
 // 	Jacobian idx: 6
-// 	
+//
 // 	Jacobian idx: 7
-// 	
+//
 // 	Jacobian idx: 8
-// 	
+//
 // 	Jacobian idx: 9
-// 	
+//
 // 	Jacobian idx: 4
-// 	
+//
 // 	Jacobian idx: 10
-// 	
+//
 // 	Jacobian idx: 11
-// 	
+//
 // 	Jacobian idx: 12
-// 	
+//
 //
 // modelInfo:
 // ========================================
@@ -1382,9 +1211,9 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // -----------
 //
 // Function: initialSimplified
-// 	outVars: isInitialLambda0 (Boolean, )  , 
-// 	functionArguments: 
-// 	variableDeclarations: isInitialLambda0 (Boolean, )  , 
+// 	outVars: isInitialLambda0 (Boolean, )  ,
+// 	functionArguments:
+// 	variableDeclarations: isInitialLambda0 (Boolean, )  ,
 // true
 // ""
 // false

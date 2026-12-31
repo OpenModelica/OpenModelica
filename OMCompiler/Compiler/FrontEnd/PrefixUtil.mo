@@ -77,17 +77,5 @@ algorithm
   end match;
 end writeComponentPrefix;
 
-public function hasSubs "Function: crefHaveSubs
-  Checks whether Prefix has any subscripts, recursive "
-  input DAE.ComponentPrefix pre;
-  output Boolean ob;
-algorithm
-  ob := match pre
-    case DAE.PRE(subscripts = {}) then hasSubs(pre.next);
-    case DAE.PRE() then true;
-    else false;
-  end match;
-end hasSubs;
-
 annotation(__OpenModelica_Interface="frontend");
 end PrefixUtil;

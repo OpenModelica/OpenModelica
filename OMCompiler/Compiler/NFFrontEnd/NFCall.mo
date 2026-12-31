@@ -351,8 +351,7 @@ public
       Function.isBuiltin(fn),
       Function.isImpure(fn),
       Function.isFunctionPointer(fn),
-      Function.inlineBuiltin(fn),
-      DAE.NO_TAIL()
+      Function.inlineBuiltin(fn)
     );
 
     call := TYPED_CALL(fn, returnType, variability, purity, args, ca);
@@ -404,8 +403,9 @@ public
     MatchedFunction matchedFunc;
     Variability var, arg_var;
     Purity pur, arg_pur;
-    Type ty;
+    Type ty, arg_ty;
     Expression arg_exp;
+    Boolean no_event_arg = false "true for e.g. f(noEvent(x > 0))";
   algorithm
     matchedFunc := checkMatchingFunctions(call, context, info, vectorize);
 
@@ -417,12 +417,17 @@ public
     pur := if Function.isImpure(func) then Purity.IMPURE else Purity.PURE;
 
     for a in typed_args loop
-      TypedArg.TYPED_ARG(value = arg_exp, var = arg_var, purity = arg_pur) := a;
+      TypedArg.TYPED_ARG(value = arg_exp, ty = arg_ty, var = arg_var, purity = arg_pur) := a;
       args := arg_exp :: args;
       var := Prefixes.variabilityMax(var, arg_var);
       pur := Prefixes.purityMin(pur, arg_pur);
+      no_event_arg := no_event_arg or arg_var == Variability.CONTINUOUS and Type.isDiscrete(arg_ty);
     end for;
     args := listReverseInPlace(args);
+
+    if not MatchedFunction.isVectorized(matchedFunc) then
+      checkInputSizes(func, args, info);
+    end if;
 
     ty := Function.returnType(func);
     ty := resolvePolymorphicReturnType(func, typed_args, ty);
@@ -435,7 +440,10 @@ public
       // Mark external functions with parameter expressions as non-structural,
       // to avoid them being marked as structural unnecessarily.
       var := Variability.NON_STRUCTURAL_PARAMETER;
-    elseif Type.isDiscrete(ty) and var == Variability.CONTINUOUS then
+    end if;
+
+    if Type.isDiscrete(ty) and var == Variability.CONTINUOUS and
+       not (no_event_arg or InstContext.inNoEvent(context)) then
       // Functions that return a discrete type, e.g. Integer, should probably be
       // treated as implicitly discrete if the arguments are continuous.
       var := Variability.IMPLICITLY_DISCRETE;
@@ -492,6 +500,32 @@ public
           fail();
     end match;
   end retypeCall;
+
+  function evaluateFieldType
+    "Replaces inputs and local variables of the function in the type of a field
+     of a record returned by the call."
+    input output Type ty;
+    input Call call;
+  protected
+    ParameterTree ptree;
+  algorithm
+    () := match (ty, call)
+      case (Type.ARRAY(), TYPED_CALL())
+        guard List.any(ty.dimensions, isFunctionDim)
+        algorithm
+          ptree := buildParameterTree(call.fn, call.arguments, ParameterTree.EMPTY());
+
+          for dim in ty.dimensions loop
+            ptree := addLocalVariables(Dimension.sizeExp(dim), call.fn, ptree);
+          end for;
+
+          ty := evaluateCallType(ty, call.fn, call.arguments, ptree = ptree);
+        then
+          ();
+
+      else ();
+    end match;
+  end evaluateFieldType;
 
   function typeOf
     input NFCall call;
@@ -1454,7 +1488,6 @@ public
           DAE.REDUCTION(
             DAE.REDUCTIONINFO(
               Function.name(NFBuiltinFuncs.ARRAY_FUNC),
-              Absyn.COMBINE(),
               Type.toDAE(call.ty),
               NONE(),
               fold_id,
@@ -1470,7 +1503,6 @@ public
           DAE.REDUCTION(
             DAE.REDUCTIONINFO(
               Function.name(call.fn),
-              Absyn.COMBINE(),
               Type.toDAE(call.ty),
               Util.applyOption(call.defaultExp, Expression.toDAEValue),
               fold_id,
@@ -1542,9 +1574,13 @@ public
 
       case TYPED_CALL(fn = Function.FUNCTION(path = Absyn.IDENT(name = name)))
         then match name
+          case "cat" then false;
           case "der" then false;
+          case "diagonal" then false;
           case "pre" then false;
           case "previous" then false;
+          case "promote" then false;
+          case "transpose" then false;
           else true;
         end match;
 
@@ -3388,10 +3424,15 @@ protected
       exactMatches := MatchedFunction.getExactMatches(matchedFunctions);
 
       if listEmpty(exactMatches) then
+        // A match with type conversion is preferred over a vectorized match.
+        exactMatches := list(mf for mf guard not MatchedFunction.isVectorized(mf) in matchedFunctions);
+      end if;
+
+      if listEmpty(exactMatches) then
         exactMatches := MatchedFunction.getExactVectorizedMatches(matchedFunctions);
       end if;
 
-      if listLength(exactMatches) > 1 then
+      if listLength(exactMatches) <> 1 then
         Error.addSourceMessage(Error.AMBIGUOUS_MATCHING_FUNCTIONS_NFINST,
           {typedString(call), Function.candidateFuncListString(list(mfn.func for mfn in matchedFunctions))}, info);
           fail();
@@ -3878,6 +3919,135 @@ protected
       else ty;
     end match;
   end evaluateCallType;
+
+  function checkInputSizes
+    "Checks the sizes of inputs that depend on the arguments, such as x[n] or
+     x[:, size(x, 1)]. They are not known when the function is matched."
+    input Function fn;
+    input list<Expression> args;
+    input SourceInfo info;
+  protected
+    ParameterTree ptree = ParameterTree.EMPTY();
+    Expression arg;
+    list<Expression> rest_args = args;
+    Type input_ty, arg_ty;
+    list<Dimension> dims, arg_dims;
+    Integer index = 0;
+  algorithm
+    for i in fn.inputs loop
+      arg :: rest_args := rest_args;
+      index := index + 1;
+      input_ty := InstNode.getType(i);
+      dims := Type.arrayDims(input_ty);
+
+      if List.any(dims, isExpDim) then
+        ptree := buildParameterTree(fn, args, ptree);
+        dims := list(inputSize(d, ptree) for d in dims);
+        arg_ty := Expression.typeOf(arg);
+        arg_dims := Type.arrayDims(arg_ty);
+
+        if listLength(dims) == listLength(arg_dims) and not List.any(arg_dims, Dimension.isResizable) and
+           not List.isEqualOnTrue(dims, arg_dims, Dimension.isEqual) then
+          Error.addSourceMessageAndFail(Error.ARG_TYPE_MISMATCH,
+            {intString(index), AbsynUtil.pathString(fn.path), InstNode.name(i),
+             Expression.toString(arg), Type.toString(arg_ty),
+             Type.toString(Type.liftArrayLeftList(Type.arrayElementType(input_ty), dims))}, info);
+        end if;
+      end if;
+    end for;
+  end checkInputSizes;
+
+  function isExpDim
+    input Dimension dim;
+    output Boolean res;
+  algorithm
+    res := match dim
+      case Dimension.EXP() then true;
+      else false;
+    end match;
+  end isExpDim;
+
+  function inputSize
+    "The size of an input, or unknown if it depends on more than literals and
+     known sizes. Parameters are not evaluated, to keep them changeable."
+    input output Dimension dim;
+    input ParameterTree ptree;
+  protected
+    Expression exp;
+  algorithm
+    dim := match dim
+      case Dimension.EXP()
+        algorithm
+          exp := SimplifyExp.simplify(Expression.map(dim.exp, function evaluateCallTypeDimExp(ptree = ptree)));
+        then
+          if Expression.isInteger(exp) then Dimension.fromInteger(Expression.toInteger(exp)) else Dimension.UNKNOWN();
+
+      else dim;
+    end match;
+  end inputSize;
+
+  function isFunctionDim
+    "True if the dimension refers to an input or a local variable of a function."
+    input Dimension dim;
+    output Boolean res;
+  algorithm
+    res := match dim
+      case Dimension.EXP() then Expression.contains(dim.exp, function isFunctionVariable(name = ""));
+      else false;
+    end match;
+  end isFunctionDim;
+
+  function addLocalVariables
+    "Adds the bindings of the local variables that the expression uses."
+    input Expression exp;
+    input Function fn;
+    input output ParameterTree ptree;
+  protected
+    String name;
+    Binding binding;
+    Expression binding_exp;
+  algorithm
+    for l in fn.locals loop
+      name := InstNode.name(l);
+
+      if isNone(ParameterTree.getOpt(ptree, name)) and Expression.contains(exp, function isFunctionVariable(name = name)) then
+        // Avoid endless recursion if the binding depends on the variable itself.
+        ptree := ParameterTree.add(ptree, name, Expression.EMPTY(InstNode.getType(l)));
+        Typing.typeComponentBinding(l, NFInstContext.FUNCTION);
+        binding := Component.getBinding(InstNode.component(l));
+
+        if Binding.isTyped(binding) then
+          binding_exp := Binding.getExp(binding);
+          ptree := addLocalVariables(binding_exp, fn, ptree);
+          binding_exp := Expression.map(binding_exp, function evaluateCallTypeDimExp(ptree = ptree));
+          ptree := ParameterTree.add(ptree, name, binding_exp, ParameterTree.addConflictReplace);
+        end if;
+      end if;
+    end for;
+  end addLocalVariables;
+
+  function isFunctionVariable
+    "True for a reference to a variable that is declared in a function, and that
+     has the given name if it isn't empty. The nodes of a redeclared record field
+     aren't the ones of the function, so they can't be compared."
+    input Expression exp;
+    input String name;
+    output Boolean res;
+  protected
+    InstNode node;
+  algorithm
+    res := match exp
+      case Expression.CREF(cref = ComponentRef.CREF())
+        algorithm
+          node := ComponentRef.node(ComponentRef.last(exp.cref));
+        then
+          InstNode.isComponent(node) and
+          Restriction.isFunction(InstNode.restriction(InstNode.explicitParent(node))) and
+          (stringEmpty(name) or InstNode.name(node) == name);
+
+      else false;
+    end match;
+  end isFunctionVariable;
 
   function evaluateCallTypeDim
     input output Dimension dim;

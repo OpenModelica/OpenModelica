@@ -85,9 +85,12 @@ runScript(modelTesting);getErrorString();
 //
 // Files Equal!
 // [Modelica 4.1.0+maint.om/Electrical/Spice3.mo:8781:9-8781:70:writable] Warning: Output parameter out_c.m_tBrkdwnV was not assigned a value. This is deprecated and will become an error in future releases.
-// Notification: Tearing is skipped for linear strong component 22: solving it torn to 24 iteration variables is estimated at 24592 flops against 9517 for the untorn system of size 113.
-// Notification: Tearing is skipped for linear strong component 128: solving it torn to 30 iteration variables is estimated at 23630 flops against 10665 for the untorn system of size 126.
-// Notification: Tearing is skipped for linear strong component 175: solving it torn to 28 iteration variables is estimated at 19232 flops against 9517 for the untorn system of size 113.
+// Notification: Tearing is skipped for linear strong component 44: solving it torn to 26 iteration variables is estimated at 27837 flops against 10665 for the untorn system of size 126.
+// Notification: Tearing is skipped for linear strong component 88: solving it torn to 26 iteration variables is estimated at 30109 flops against 10665 for the untorn system of size 126.
+// Notification: Tearing is skipped for linear strong component 128: solving it torn to 30 iteration variables is estimated at 23722 flops against 10665 for the untorn system of size 126.
+// Notification: Tearing is skipped for linear strong component 149: solving it torn to 30 iteration variables is estimated at 23608 flops against 10665 for the untorn system of size 126.
+// Notification: Tearing is skipped for linear strong component 165: solving it torn to 30 iteration variables is estimated at 23944 flops against 10665 for the untorn system of size 126.
+// Notification: Tearing is skipped for linear strong component 175: solving it torn to 28 iteration variables is estimated at 21449 flops against 9517 for the untorn system of size 113.
 //
 // "true
 // "

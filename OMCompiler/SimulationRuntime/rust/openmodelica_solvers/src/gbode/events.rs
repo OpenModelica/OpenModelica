@@ -41,10 +41,11 @@ impl Gbode {
     /// in the interval and return its time (C returns the right end of the final
     /// bracket, so the event is not missed).
     fn find_root(&mut self, ode: &mut dyn Ode, mut a: f64, mut b: f64) -> Result<f64> {
-        let ttol = MINIMAL_STEP_SIZE + MINIMAL_STEP_SIZE * abs(b - a);
+        let min_step = MINIMAL_STEP_SIZE * crate::time_scale(self.start_time, self.stop_time);
+        let ttol = min_step + MINIMAL_STEP_SIZE * abs(b - a);
         let mut n = crate::bisection_iterations(b - a, ttol);
         self.zc_backup.copy_from_slice(&self.zc);
-        while abs(b - a) > MINIMAL_STEP_SIZE && n > 0 {
+        while abs(b - a) > min_step && n > 0 {
             n -= 1;
             let c = 0.5 * (a + b);
             self.zc_at(ode, c)?;

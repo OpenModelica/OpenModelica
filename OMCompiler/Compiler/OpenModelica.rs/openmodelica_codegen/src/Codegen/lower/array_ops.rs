@@ -64,6 +64,7 @@ fn array_elem(e: &DAE::Exp) -> Result<Option<Arc<SigTy>>> {
 pub(super) fn is_array_builtin(name: &str, argv: &[&metamodelica::Ref<DAE::Exp>]) -> Result<bool> {
     Ok(match (name, argv.len()) {
         ("fill" | "zeros" | "ones", _) => true,
+        ("argmin" | "argmax", 1) => true,
         ("sum" | "product" | "min" | "max", 1) => array_elem(argv[0])?.is_some(),
         (
             "identity" | "diagonal" | "transpose" | "ndims" | "scalar" | "vector" | "matrix" | "symmetric" | "skew",

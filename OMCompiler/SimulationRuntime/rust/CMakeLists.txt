@@ -37,6 +37,8 @@ else()
   set(_simrt_profile_dir debug)
 endif()
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../Compiler/.cmake/rust_cargo.cmake)
+
 # Cross-compiling (RUST_OMC_TARGET, as the omc's own cross build uses): cargo
 # needs a driver that knows the target's toolchain, and the same MSVC/macOS SDK
 # the C libraries here were built against.
@@ -53,21 +55,14 @@ if(RUST_OMC_TARGET)
     # Both cargo-zigbuild and build.rs read the SDK from SDKROOT; handed over
     # below, where _simrt_env exists.
     set(_simrt_sdkroot ${CMAKE_OSX_SYSROOT})
-  elseif(RUST_OMC_TARGET MATCHES "linux-gnu$")
-    # Another Linux architecture needs no cargo driver, just the cross linker --
-    # the same one the C half of this build uses.
-    string(TOUPPER ${RUST_OMC_TARGET} _simrt_target_env)
-    string(REPLACE "-" "_" _simrt_target_env ${_simrt_target_env})
-    set(_simrt_linker_env
-        "CARGO_TARGET_${_simrt_target_env}_LINKER=${CMAKE_C_COMPILER}"
-        "PKG_CONFIG_ALLOW_CROSS=1"
-        "PKG_CONFIG_LIBDIR=/usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/pkgconfig:/usr/share/pkgconfig")
+  elseif(RUST_OMC_TARGET MATCHES "(linux-gnu|freebsd)$")
+    omc_cargo_cross_env(_simrt_linker_env)
   else()
     message(WARNING
       "RUST_OMC_TARGET=${RUST_OMC_TARGET}: libSimulationRuntimeRust will be built "
       "with a plain `cargo build --target`, which needs a linker for that target "
       "on PATH. Only *-windows-msvc (cargo-xwin), *-apple-darwin "
-      "(cargo-zigbuild) and *-linux-gnu are wired.")
+      "(cargo-zigbuild), *-linux-gnu and *-freebsd are wired.")
   endif()
 endif()
 
@@ -101,14 +96,13 @@ set(_simrt_a ${_simrt_fmu_target_dir}/${_simrt_artifact_subdir}/${CMAKE_STATIC_L
 # arguments, and a `:` is a Windows drive letter.
 set(_simrt_headers "${CMAKE_CURRENT_SOURCE_DIR}/../c")
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/../../Compiler/.cmake/rust_cargo.cmake)
 set(_simrt_env ${CMAKE_COMMAND} -E env "OMC_SIMRT_INCLUDE_DIRS=${_simrt_headers}"
     ${OMC_RUST_PROFILE_ENV})
 if(_simrt_sdkroot)
   list(APPEND _simrt_env "SDKROOT=${_simrt_sdkroot}")
 endif()
 if(_simrt_linker_env)
-  list(APPEND _simrt_env "${_simrt_linker_env}")
+  list(APPEND _simrt_env ${_simrt_linker_env})
 endif()
 omc_cargo_target_cpu_env(_simrt_cpu_env)
 if(_simrt_cpu_env)
@@ -297,9 +291,11 @@ set(_simrt_fmu_sources ${CMAKE_INSTALL_DATAROOTDIR}/omc/sources/rust)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.lock
         DESTINATION ${_simrt_fmu_sources}/SimulationRuntime/rust
         COMPONENT fmu)
-foreach(_simrt_fmu_crate src daskr minpack openmodelica_arrow_writer openmodelica_mat_reader
+foreach(_simrt_fmu_crate src daskr minpack openmodelica_arrow_writer openmodelica_datarecon
+                         openmodelica_init_file openmodelica_mat_reader
                          openmodelica_mat_writer openmodelica_nls openmodelica_plt_writer
-                         openmodelica_regex openmodelica_sim_meta openmodelica_simulation_runtime
+                         openmodelica_regex openmodelica_result_diff openmodelica_sim_meta
+                         openmodelica_simulation_runtime
                          openmodelica_solvers)
   install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${_simrt_fmu_crate}/
           DESTINATION ${_simrt_fmu_sources}/SimulationRuntime/rust/${_simrt_fmu_crate}

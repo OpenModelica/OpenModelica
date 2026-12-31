@@ -1,0 +1,68 @@
+// name: constantCallArrayOutput
+// keywords: CSE wrapFunctionCalls array
+// status: correct
+// teardown_command: rm -rf SortedInputs.M*
+//
+// The call has constant arguments, and its first output is an array of
+// elements of different components, #16839.
+//
+
+loadString("package SortedInputs
+  connector RealInput = input Real;
+  connector RealOutput = output Real;
+
+  function sort
+    input Real u[:];
+    output Real y[size(u, 1)];
+    output Integer idx[size(u, 1)];
+  algorithm
+    (y, idx) := Modelica.Math.Vectors.sort(u);
+  end sort;
+
+  block Sort
+    RealInput u[3];
+    RealOutput y[3];
+    Integer idx[3];
+  equation
+    (y, idx) = sort(u);
+  end Sort;
+
+  block Add
+    RealInput u;
+    RealOutput y;
+    parameter Real k = 1;
+  equation
+    y = u + k*time;
+  end Add;
+
+  model M
+    Add add[3];
+  protected
+    Sort s(u = {3, 1, 2});
+  equation
+    connect(s.y, add.u);
+  end M;
+end SortedInputs;"); loadModel(Modelica, {"4.1.0"}); getErrorString();
+simulate(SortedInputs.M, stopTime=1); getErrorString();
+val(add[1].u, 0); val(add[2].u, 0); val(add[3].u, 0);
+val(add[1].y, 1); val(add[2].y, 1); val(add[3].y, 1);
+
+// Result:
+// true
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SortedInputs.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SortedInputs.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.0
+// 2.0
+// 3.0
+// 2.0
+// 3.0
+// 4.0
+// endResult

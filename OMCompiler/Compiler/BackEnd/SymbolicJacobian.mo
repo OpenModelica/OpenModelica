@@ -1392,7 +1392,41 @@ else
 end try;
 end createFMIModelDerivativesForInitialization;
 
-protected function createLinearModelMatrices "This function creates the linear model matrices column-wise
+protected function addStateOutputs
+  "Adds a variable y with y = x for each output x that is a state, because the
+   Jacobian for a state is the one of its derivative."
+  input BackendDAE.BackendDAE inDAE "with one equation system";
+  output BackendDAE.BackendDAE outDAE;
+protected
+  BackendDAE.EqSystem syst;
+  BackendDAE.Shared shared;
+  BackendDAE.Var output_var;
+algorithm
+  BackendDAE.DAE({syst}, shared) := inDAE;
+
+  for var in BackendVariable.varList(syst.orderedVars) loop
+    if BackendVariable.isStateVar(var) and BackendVariable.isVarOnTopLevelAndOutput(var) then
+      output_var := BackendVariable.makeVar(SymbolicJacobianUtil.stateOutputCref(var.varName));
+      syst.orderedVars := BackendVariable.addVar(output_var, syst.orderedVars);
+      syst.orderedEqs := BackendEquation.add(BackendDAE.EQUATION(Expression.crefExp(output_var.varName),
+        Expression.crefExp(var.varName), var.source, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC), syst.orderedEqs);
+    end if;
+  end for;
+
+  outDAE := BackendDAE.DAE({BackendDAEUtil.clearEqSyst(syst)}, shared);
+end addStateOutputs;
+
+protected function stateOutput
+  "Returns the variable of addStateOutputs for an output that is a state."
+  input output BackendDAE.Var var;
+  input BackendDAE.Variables vars;
+algorithm
+  if BackendVariable.isStateVar(var) then
+    var := BackendVariable.getVarSingle(SymbolicJacobianUtil.stateOutputCref(var.varName), vars);
+  end if;
+end stateOutput;
+
+function createLinearModelMatrices "This function creates the linear model matrices column-wise
   author: wbraun"
   input BackendDAE.BackendDAE inBackendDAE;
   input Boolean useOptimica;
@@ -1423,6 +1457,7 @@ algorithm
       algorithm
         backendDAE2 := BackendDAEUtil.copyBackendDAE(backendDAE);
         backendDAE2 := BackendDAEUtil.collapseIndependentBlocks(backendDAE2);
+        backendDAE2 := addStateOutputs(backendDAE2);
         backendDAE2 := BackendDAEUtil.transformBackendDAE(backendDAE2,SOME((BackendDAE.NO_INDEX_REDUCTION(),BackendDAE.EXACT())),NONE(),NONE());
         BackendDAE.DAE({BackendDAE.EQSYSTEM(orderedVars = v)}, BackendDAE.SHARED(globalKnownVars = globalKnownVars)) := backendDAE2;
 
@@ -1433,7 +1468,7 @@ algorithm
         inputvars := List.select(knvarlst,BackendVariable.isInput);
         paramvars := List.select(knvarlst, BackendVariable.isParam);
         inputvars2 := List.select(knvarlst,BackendVariable.isVarOnTopLevelAndInput);
-        outputvars := List.select(varlst, BackendVariable.isVarOnTopLevelAndOutput);
+        outputvars := list(stateOutput(var, v) for var guard BackendVariable.isVarOnTopLevelAndOutput(var) in varlst);
 
         statesarr := BackendVariable.listVar1(states);
         inputvarsarr := BackendVariable.listVar1(inputvars);
@@ -1673,6 +1708,7 @@ algorithm
         backendDAE := BackendDAEUtil.setFunctionTree(backendDAE, funcs);
 
         backendDAE := optimizeJacobianMatrix(backendDAE,comref_differentiatedVars,comref_vars);
+        funcs := BackendDAEUtil.getFunctions(backendDAE.shared);
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("analytical Jacobians -> generated Jacobian DAE time: " + realString(clock()) + "\n");
         end if;
@@ -1894,7 +1930,7 @@ protected
   DAE.ComponentRef derivedCref;
 algorithm
   derivedCref := Differentiate.createSeedCrefName(indiffVar, inMatrixName);
-  outSeedVar := BackendDAE.VAR(derivedCref, BackendDAE.STATE_DER(), DAE.INPUT(), DAE.NON_PARALLEL(), ComponentReference.crefLastType(derivedCref), NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(),DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), true, false, false);
+  outSeedVar := BackendDAE.VAR(derivedCref, BackendDAE.STATE_DER(), DAE.INPUT(), DAE.NON_PARALLEL(), ComponentReference.crefLastType(derivedCref), NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(),DAE.NON_CONNECTOR(), true, false, false);
 end createSeedVars;
 
 protected function createAllDiffedVars "author: wbraun"
@@ -2643,7 +2679,8 @@ algorithm
     end if;
 
     // prepare vars and equations for BackendDAE
-    shared := BackendDAEUtil.createEmptyShared(BackendDAE.ALGEQSYSTEM(), einfo);
+    // homotopy() and initial() depend on the kind of the system
+    shared := BackendDAEUtil.createEmptyShared(if BackendDAEUtil.isInitializationDAE(inShared) then BackendDAE.INITIALSYSTEM() else BackendDAE.ALGEQSYSTEM(), einfo);
     shared := BackendDAEUtil.setSharedGlobalKnownVars(shared, globalKnownVars);
     shared := BackendDAEUtil.setSharedFunctionTree(shared, funcs);
     backendDAE := BackendDAE.DAE({BackendDAEUtil.createEqSystem(dependentVars, eqns)}, shared);
@@ -2775,8 +2812,8 @@ algorithm
         (compeqns, compvars) := getStateSetCompVarEqns(inComps, marked, inEqns, inVars);
         // remove the state set equation
         compeqns := List.select(compeqns, removeStateSetEqn);
-        // the residuals are scalar, split the tuple equations
-        compeqns := List.flatten(list(splitTupleEquation(eq) for eq in compeqns));
+        // the residuals are scalar, split the tuple and array equations
+        compeqns := List.flatten(list(splitEquation(eq) for eq in compeqns));
         // remove the state candidates to geht the other vars
         hs := List.fold(crvars, BaseHashSet.add, HashSet.emptyHashSet());
         compvars := List.select1(compvars, removeStateSetStates, hs);
@@ -2900,13 +2937,14 @@ algorithm
   end for;
 end getStateSetCompVarEqns;
 
-protected function splitTupleEquation
-  "Splits (a, b) = f(x) into a = f(x)[1]; b = f(x)[2], skipping wildcards."
+protected function splitEquation
+  "Splits (a, b) = f(x) and {a, b} = f(x) into scalar equations, skipping
+   wildcards."
   input BackendDAE.Equation eqn;
   output list<BackendDAE.Equation> eqns = {};
 protected
   list<DAE.Exp> lhs, rhs;
-  DAE.Exp r;
+  DAE.Exp r, e1, e2;
 algorithm
   _ := match eqn
     case BackendDAE.COMPLEX_EQUATION(left = DAE.TUPLE(PR = lhs))
@@ -2915,8 +2953,17 @@ algorithm
         for l in lhs loop
           r :: rhs := rhs;
           if not Expression.isWild(l) then
-            eqns := BackendEquation.generateEquation(l, r, eqn.source, eqn.attr) :: eqns;
+            eqns := listAppend(listReverse(splitEquation(BackendEquation.generateEquation(l, r, eqn.source, eqn.attr))), eqns);
           end if;
+        end for;
+        eqns := listReverse(eqns);
+      then ();
+    case BackendDAE.ARRAY_EQUATION()
+      algorithm
+        for subs in Expression.rangesToSubscripts(Expression.dimensionSizesSubscripts(eqn.dimSize)) loop
+          (e1, _) := ExpressionSimplify.simplify(Expression.applyExpSubscripts(eqn.left, subs));
+          (e2, _) := ExpressionSimplify.simplify(Expression.applyExpSubscripts(eqn.right, subs));
+          eqns := BackendDAE.EQUATION(e1, e2, eqn.source, eqn.attr) :: eqns;
         end for;
         eqns := listReverse(eqns);
       then ();
@@ -2925,7 +2972,7 @@ algorithm
         eqns := {eqn};
       then ();
   end match;
-end splitTupleEquation;
+end splitEquation;
 
 protected function createResidualSetEquations
   input list<BackendDAE.Equation> iEqs;

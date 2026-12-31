@@ -1,0 +1,88 @@
+// name:     testStateOutput
+// keywords: symbolic linearization, output, state
+// status:   correct
+// teardown_command: rm -rf StateOutputs* linearized_model.mo output.log
+//
+// Outputs that are states, see issue #8679.
+//
+
+setCommandLineOptions("--generateSymbolicLinearization"); getErrorString();
+loadString("
+model StateOutputs
+  output Real z;
+  output Real q1(start = 1, fixed = true);
+  Real q2(start = 2, fixed = true);
+  output Real q3(start = 3, fixed = true);
+  input Real u;
+equation
+  der(q1) = 11*q1 + 12*q2 + 13*q3 + 14*u;
+  der(q2) = 21*q1 + 22*q2 + 23*q3 + 24*u;
+  der(q3) = 31*q1 + 32*q2 + 33*q3 + 34*u;
+  z = 41*q1 + 42*q2 + 43*q3 + 44*u;
+end StateOutputs;
+"); getErrorString();
+
+linearize(StateOutputs, stopTime = 0.0); getErrorString();
+readFile("linearized_model.mo");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "StateOutputs_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'StateOutputs', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | info    | Linearization will be performed at point of time: 0.000000
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// LOG_STDOUT        | info    | Linear model is created.
+// "
+// end SimulationResult;
+// ""
+// "model linearized_model \"StateOutputs\"
+//   parameter Integer n = 3 \"number of states\";
+//   parameter Integer m = 1 \"number of inputs\";
+//   parameter Integer p = 3 \"number of outputs\";
+//
+//   parameter Real x0[n] = {1, 2, 3};
+//   parameter Real u0[m] = {0};
+//
+//   parameter Real A[n, n] =
+// 	[11, 12, 13;
+// 	21, 22, 23;
+// 	31, 32, 33];
+//
+//   parameter Real B[n, m] =
+// 	[14;
+// 	24;
+// 	34];
+//
+//   parameter Real C[p, n] =
+// 	[1, 0, 0;
+// 	0, 0, 1;
+// 	41, 42, 43];
+//
+//   parameter Real D[p, m] =
+// 	[0;
+// 	0;
+// 	44];
+//
+//
+//   Real x[n](start=x0);
+//   input Real u[m](start=u0);
+//   output Real y[p];
+//
+//   Real 'x_q1' = x[1];
+//   Real 'x_q2' = x[2];
+//   Real 'x_q3' = x[3];
+//   Real 'u_u' = u[1];
+//   Real 'y_q1' = y[1];
+//   Real 'y_q3' = y[2];
+//   Real 'y_z' = y[3];
+// equation
+//   der(x) = A * x + B * u;
+//   y = C * x + D * u;
+// end linearized_model;
+// "
+// endResult

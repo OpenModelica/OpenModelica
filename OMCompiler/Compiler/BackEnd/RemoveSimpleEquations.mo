@@ -56,6 +56,7 @@ public import DAE;
 protected
 import AvlSetInt;
 import BackendDAEUtil;
+import CheckModel;
 import BackendDump;
 import BackendEquation;
 import BackendVariable;
@@ -137,17 +138,21 @@ protected type StartValues =
   tuple<Option<DAE.StartOrigin>, list<tuple<Option<DAE.Exp>, DAE.ComponentRef>>>
   "strongest origin seen so far, start values with that origin";
 
+protected type NominalValues =
+  tuple<Option<DAE.StartOrigin>, list<tuple<DAE.Exp, DAE.ComponentRef>>>
+  "strongest origin seen so far, nominal values with that origin";
+
 protected type VarSetAttributes =
   tuple<
     Boolean,
     StartValues,
-    list<tuple<DAE.Exp, DAE.ComponentRef>>,
+    NominalValues,
     tuple<Option<DAE.Exp>,
           Option<DAE.Exp>>,
     Boolean
   > "fixed, startvalues, nominal, (min, max), discrete";
 
-protected constant VarSetAttributes EMPTYVARSETATTRIBUTES = (false, (NONE(), {}), {}, (NONE(), NONE()), false);
+protected constant VarSetAttributes EMPTYVARSETATTRIBUTES = (false, (NONE(), {}), (NONE(), {}), (NONE(), NONE()), false);
 
 // =============================================================================
 // Starting point for preOpt and postOpt removeSimpleEquations module
@@ -1597,6 +1602,7 @@ algorithm
       DAE.Type ty;
 
     case(_, (vars, shared, eqns, seqns, index, mT, _))
+      guard not (ComponentReference.crefHasVariableSubs(cr1) or ComponentReference.crefHasVariableSubs(cr2))
       algorithm
         if Flags.isSet(Flags.DEBUG_ALIAS) then
           BackendDump.debugStrCrefStrCrefStr("Alias Equation ", cr1, " = ", cr2, " found. Negated lhs[" + boolString(negatedCr1) + "] = rhs[" + boolString(negatedCr2) + "].\n");
@@ -1645,11 +1651,6 @@ algorithm
     case _
       algorithm
         (oVars as _::_, oIndexs) := BackendVariable.getVarShared(cr, shared);
-        if ComponentReference.crefIsScalarWithVariableSubs(cr) then
-        //waurich: We don't support this case properly at the moment. Don't assign an alias.
-          oVars := {};
-          oIndexs := {};
-        end if;
       then
         (oVars, oIndexs, true, false);
   end matchcontinue;
@@ -2077,6 +2078,7 @@ algorithm
       algorithm
         // alias
         (negated, cra) := aliasExp(exp);
+        false := ComponentReference.crefHasVariableSubs(cra);
         // get Variables
         globalKnownVars := BackendVariable.daeGlobalKnownVars(shared);
         (vars2, ilst2) := BackendVariable.getVar(cra, globalKnownVars);
@@ -2328,7 +2330,6 @@ protected function getAliasCircular "author: Frenkel TUD 2012-12
   output Option<Integer> oConst;
 protected
   DAE.ComponentRef cr;
-  String msg;
 algorithm
   oConst := matchcontinue (negate, iUnremovable)
     // valid circular equality
@@ -2347,10 +2348,7 @@ algorithm
 
     else
       algorithm
-        msg := "Circular Equalities Detected for Variables:\n";
-        msg := circularEqualityMsg(stack, currIdx, containerArr, msg);
-        // report error
-        Error.addMessage(Error.INTERNAL_ERROR, {msg});
+        Error.addMessage(Error.REDUNDANT_EQUALITIES, {circularEqualityMsg(stack, currIdx, containerArr)});
       then fail();
   end matchcontinue;
 end getAliasCircular;
@@ -2359,52 +2357,41 @@ protected function circularEqualityMsg "author: Frenkel TUD 2013-05, adrpo"
   input list<Integer> stack;
   input Integer iR;
   input array<SimpleContainer> simpleeqnsarr;
-  input String iMsg;
-  output String oMsg;
+  output String msg;
 protected
-  list<String> lst;
-  String msg;
-algorithm
-  lst := circularEqualityMsg_dispatch(stack, iR, simpleeqnsarr);
-  msg := stringDelimitList(lst, "\n");
-  msg := stringAppendList({iMsg, msg, "\n"});
-  oMsg := msg;
-end circularEqualityMsg;
-
-protected function circularEqualityMsg_dispatch "author: Frenkel TUD 2013-05, adrpo"
-  input list<Integer> stack;
-  input Integer iR;
-  input array<SimpleContainer> simpleeqnsarr;
-  output list<String> oMsg = {};
-protected
+  list<String> eqs = {};
 algorithm
   for r in stack loop
     if r == iR then
       break;
     end if;
-
-    for n in getVarsNames(simpleeqnsarr[r]) loop
-      oMsg := ComponentReferenceBasics.printComponentRefStr(n) :: oMsg;
-    end for;
-    oMsg := "----------------------------------" :: oMsg;
+    eqs := equalityStr(simpleeqnsarr[r]) :: eqs;
   end for;
+  msg := stringDelimitList(eqs, "\n");
+end circularEqualityMsg;
 
-  listReverseInPlace(oMsg);
-end circularEqualityMsg_dispatch;
-
-protected function getVarsNames "author: Frenkel TUD 2013-05"
-  input SimpleContainer iS;
-  output list<DAE.ComponentRef> names;
+protected function equalityStr
+  input SimpleContainer container;
+  output String str;
+protected
+  function aliasStr
+    input DAE.ComponentRef cr1;
+    input DAE.ComponentRef cr2;
+    input Boolean negated;
+    output String str;
+  protected
+    String op = if not negated then "" elseif Types.isBooleanOrSubTypeBoolean(ComponentReference.crefLastType(cr2)) then "not " else "-";
+  algorithm
+    str := "  " + ComponentReferenceBasics.printComponentRefStr(cr1) + " = " + op + ComponentReferenceBasics.printComponentRefStr(cr2);
+  end aliasStr;
 algorithm
-  names := match iS
-    local
-      DAE.ComponentRef cr1, cr2;
-    case ALIAS(cr1=cr1, cr2=cr2) then {cr1, cr2};
-    case PARAMETERALIAS(unknowncr=cr1, paramcr=cr2) then {cr1, cr2};
-    case TIMEALIAS(cr1=cr1,cr2=cr2) algorithm  then {cr1, cr2};
-    case TIMEINDEPENTVAR(cr=cr1) then {cr1};
+  str := match container
+    case ALIAS() then aliasStr(container.cr1, container.cr2, container.negatedCr1 <> container.negatedCr2);
+    case PARAMETERALIAS() then aliasStr(container.unknowncr, container.paramcr, container.negatedCr1 <> container.negatedCr2);
+    case TIMEALIAS() then aliasStr(container.cr1, container.cr2, container.negatedCr1 <> container.negatedCr2);
+    case TIMEINDEPENTVAR() then "  " + ComponentReferenceBasics.printComponentRefStr(container.cr) + " = " + ExpressionBasics.printExpStr(container.exp);
   end match;
-end getVarsNames;
+end equalityStr;
 
 protected function getAlias3 "
 apply some heuristics which variable should be kept in the system. quantify some properties, distributes some points.
@@ -2527,14 +2514,28 @@ algorithm
       false := BackendVariable.isVarOnTopLevelAndOutput(var);
       false := BackendVariable.isVarOnTopLevelAndInput(var);
       false := BackendVariable.varHasUncertainValueRefine(var) and BackendDAEUtil.isDataReconciliationEnabled();
-      cr := ComponentReferenceBasics.crefStripLastSubs(cr);
-      b := not UnorderedSet.contains(cr, unReplaceable);
+      b := not (UnorderedSet.contains(ComponentReferenceBasics.crefStripLastSubs(cr), unReplaceable) or
+                UnorderedSet.contains(ComponentReference.crefStripSubs(cr), unReplaceable));
     then (true, b);
 
     else
     then (false, false);
   end matchcontinue;
 end replaceableAlias;
+
+protected function algorithmOutputKey
+  "The element of the set of unreplaceable variables for an output of an algorithm.
+   Another variable can replace the output, but it remains an unknown if its value is
+   known, because the algorithm computes it too."
+  input DAE.ComponentRef cr;
+  output DAE.ComponentRef key = DAE.CREF_QUAL("$algorithm", DAE.T_UNKNOWN_DEFAULT, {}, cr);
+end algorithmOutputKey;
+
+protected function isAlgorithmOutput
+  input BackendDAE.Var var;
+  input UnorderedSet<DAE.ComponentRef> unReplaceable;
+  output Boolean b = UnorderedSet.contains(algorithmOutputKey(BackendVariable.varCref(var)), unReplaceable);
+end isAlgorithmOutput;
 
 protected function handleSet "author: Frenkel TUD 2012-12
   traverse an equations system to remove simple equations"
@@ -2571,6 +2572,8 @@ algorithm
       BackendDAE.Shared shared;
       BackendVarTransform.VariableReplacements repl;
       VarSetAttributes vsattr;
+      Boolean fixedset;
+      StartValues startvalues;
       list<Integer> rows;
       Option<DAE.Exp> oexp;
 
@@ -2587,6 +2590,7 @@ algorithm
        exp2 := negateExpression(negated, exp, exp, " PARAMETERALIAS ");
        v := BackendVariable.getVarAt(iVars, i1);
        (replaceable_, replaceble1) := replaceableAlias(v, unReplaceable); // (isreplaceable, isNotInUnreplaceblaHashMap)
+       replaceable_ := replaceable_ and not isAlgorithmOutput(v, unReplaceable);
        (vars, eqnslst, shared, repl) := handleSetVar(replaceable_ and replaceble1, SOME(DAE.RCONST(0.0)), v, i1, eqnAttributes, exp2, iMT, iVars, iEqnslst, ishared, iRepl);
        expcr := Expression.crefExp(cr1);
        pv := BackendVariable.getVarSharedAt(i2, ishared);
@@ -2595,6 +2599,14 @@ algorithm
        rows := List.removeOnTrue(r, intEq, iMT[i1]);
        arrayUpdate(iMT, i1, {});
        (vars, eqnslst, shared, repl, vsattr) := traverseAliasTree(rows, i1, exp, SOME(expcr), negated, SOME(DAE.RCONST(0.0)), mark, simpleeqnsarr, iMT, unReplaceable, vars, eqnslst, shared, repl, vsattr);
+       (fixedset, startvalues, _, _, _) := vsattr;
+       // the fixed start value of an alias variable determines a parameter with fixed = false
+       if fixedset and BackendVariable.isParam(pv) and not BackendVariable.varFixed(pv) then
+         (v, warnAliasConflicts) := mergeStartFixedAttributes(BackendVariable.setVarStartValueOption(pv, NONE()), fixedset, startvalues, shared);
+         pv := BackendVariable.setBindExp(pv, SOME(BackendVariable.varStartValueType(v)));
+         pv := BackendVariable.setVarFixed(pv, true);
+         shared := BackendVariable.addGlobalKnownVarDAE(pv, shared);
+       end if;
      then
        (vars, eqnslst, shared, repl);
 
@@ -2611,6 +2623,7 @@ algorithm
        exp1 := negateExpression(negated, exp, exp, " timealias ");
        v := BackendVariable.getVarAt(iVars, i1);
        (replaceable_, replaceble1) := replaceableAlias(v, unReplaceable); // (isreplaceable, isNotInUnreplaceblaHashMap)
+       replaceable_ := replaceable_ and not isAlgorithmOutput(v, unReplaceable);
        dexp := negateExpression(negated, exp, DAE.RCONST(1.0), " timealias der ");
        (vars, eqnslst, shared, repl) := handleSetVar(replaceable_ and replaceble1, SOME(dexp), v, i1, eqnAttributes, exp1, iMT, iVars, iEqnslst, ishared, iRepl);
        expcr := Expression.crefExp(cr1);
@@ -2629,6 +2642,7 @@ algorithm
        arrayUpdate(simpleeqnsarr, r, setVisited(mark, s));
        v as BackendDAE.VAR(varName=cr) := BackendVariable.getVarAt(iVars, i);
        (replaceable_, replaceble1) := replaceableAlias(v, unReplaceable); // (isreplaceable, isNotInUnreplaceblaHashMap)
+       replaceable_ := replaceable_ and not isAlgorithmOutput(v, unReplaceable);
        (vars, shared, isState, eqnslst) := optMoveVarShared(replaceable_, v, i, eqnAttributes, exp, BackendVariable.addGlobalKnownVarDAE, iMT, iVars, ishared, iEqnslst);
        constExp := Expression.isConstValue(exp);
        // add to replacements if constant
@@ -2652,6 +2666,7 @@ algorithm
        v as BackendDAE.VAR(varName=cr) := BackendVariable.getVarAt(iVars, i);
        exp := if Types.isRealOrSubTypeReal(ComponentReference.crefLastType(cr)) then DAE.RCONST(0.0) else DAE.ICONST(0);
        (replaceable_, replaceble1) := replaceableAlias(v, unReplaceable); // (isreplaceable, isNotInUnreplaceblaHashMap)
+       replaceable_ := replaceable_ and not isAlgorithmOutput(v, unReplaceable);
        (vars, shared, isState, eqnslst) := optMoveVarShared(replaceable_, v, i, eqnAttributes, exp, BackendVariable.addGlobalKnownVarDAE, iMT, iVars, ishared, iEqnslst);
        constExp := Expression.isConstValue(exp);
        // add to replacements if constant
@@ -2955,6 +2970,10 @@ algorithm
         negated := boolOr(negatedCr2, negatedCr1);
         v as BackendDAE.VAR(varName=cr) := BackendVariable.getVarAt(iVars, i);
         (replaceable_, replaceble1) := replaceableAlias(v, unReplaceable); // (isreplaceable, isNotInUnreplaceblaHashMap)
+        // The derivative of a known value is constant.
+        if isSome(derReplaceState) and Expression.isConst(Util.getOption(derReplaceState)) then
+          replaceable_ := replaceable_ and not isAlgorithmOutput(v, unReplaceable);
+        end if;
         crexp := Expression.crefExp(cr);
         // negate if necessary
         globalnegated1 := if negated then not globalnegated else globalnegated;
@@ -3042,7 +3061,7 @@ protected
   Boolean fixed, fixedset, discreteset;
   Option<DAE.Exp> start;
   Option<DAE.StartOrigin> origin;
-  list<tuple<DAE.Exp, DAE.ComponentRef>> nominalset;
+  NominalValues nominalset;
   tuple<Option<DAE.Exp>, Option<DAE.Exp>> minmaxset;
   StartValues startvalues;
 algorithm
@@ -3199,28 +3218,44 @@ end mergeStartFixedAttributes;
 
 protected function addNominalValue
   input BackendDAE.Var inVar;
-  input list<tuple<DAE.Exp, DAE.ComponentRef>> iNominal;
-  output list<tuple<DAE.Exp, DAE.ComponentRef>> oNominal;
+  input NominalValues iNominal;
+  output NominalValues oNominal;
 protected
   DAE.Exp nominal;
   DAE.ComponentRef cr;
+  Option<DAE.StartOrigin> origin, setorigin;
+  list<tuple<DAE.Exp, DAE.ComponentRef>> values;
+  Integer cmp;
 algorithm
   try
     nominal := BackendVariable.varNominalValue(inVar);
     cr := BackendVariable.varCref(inVar);
-    oNominal := (nominal, cr)::iNominal;
+    origin := BackendVariable.varNominalOrigin(inVar);
+    (setorigin, values) := iNominal;
+    cmp := BackendVariable.startOriginCompare(origin, setorigin);
+    if cmp < 0 or listEmpty(values) then
+      oNominal := (origin, {(nominal, cr)});
+    elseif cmp == 0 then
+      oNominal := (setorigin, (nominal, cr) :: values);
+    else
+      oNominal := iNominal;
+    end if;
   else
     oNominal := iNominal;
   end try;
 end addNominalValue;
 
 protected function mergeNominalAttribute
-  input list<tuple<DAE.Exp, DAE.ComponentRef>> nominalList;
+  input NominalValues nominalValues;
   input BackendDAE.Var inVar;
   input BackendDAE.Variables globalKnownVars;
   output BackendDAE.Var outVar;
   output Boolean warnAliasConflicts = false;
+protected
+  Option<DAE.StartOrigin> origin;
+  list<tuple<DAE.Exp, DAE.ComponentRef>> nominalList;
 algorithm
+  (origin, nominalList) := nominalValues;
   outVar := matchcontinue nominalList
     local
       DAE.Exp e;
@@ -3240,6 +3275,9 @@ algorithm
         warnAliasConflicts := not Flags.isSet(Flags.ALIAS_CONFLICTS);
       then selectFreeValue1(nominalList, "Alias set with conflicting nominal values\n", "nominal", BackendVariable.setVarNominalValue, inVar, globalKnownVars);
   end matchcontinue;
+  if not listEmpty(nominalList) then
+    outVar := BackendVariable.setVarNominalOrigin(outVar, origin);
+  end if;
 end mergeNominalAttribute;
 
 protected function addMinMaxAttribute "author: Frenkel TUD 2012-12"
@@ -3375,7 +3413,7 @@ algorithm
   outVars := matchcontinue(inAttributes, inShared)
     local
       Boolean fixedset, discreteset, isdiscrete, b1=false, b2=false;
-      list<tuple<DAE.Exp, DAE.ComponentRef>> nominalset;
+      NominalValues nominalset;
       tuple<Option<DAE.Exp>, Option<DAE.Exp>> minmaxset;
       StartValues startvalues;
       BackendDAE.Var v = inVar;
@@ -4311,6 +4349,9 @@ algorithm
     case (eqn as BackendDAE.ALGORITHM(alg=DAE.ALGORITHM_STMTS(statementLst=stmts)), hs)
       algorithm
         hs := List.fold(stmts, addUnreplaceableFromWhenStmt, hs);
+        for cr in CheckModel.algorithmOutputs(eqn.alg, eqn.expand) loop
+          hs := addCref(algorithmOutputKey(cr), hs);
+        end for;
       then (eqn, hs);
     else (inEq,inHs);
   end match;
@@ -4353,8 +4394,7 @@ algorithm
       hs := addCref(cr, inHS);
     then hs;
 
-    else
-    then inHS;
+    else addUnreplaceableFromStmt(inStmt, inHS);
   end matchcontinue;
 end addUnreplaceableFromWhenStmt;
 
@@ -4377,7 +4417,7 @@ algorithm
 
     case DAE.STMT_TUPLE_ASSIGN(expExpLst=expExpLst) algorithm
       crlst := List.flatten(List.map(expExpLst, Expression.extractCrefsFromExp));
-      crlst := List.map(crlst, ComponentReferenceBasics.crefStripLastSubs);
+      crlst := list(ComponentReferenceBasics.crefStripLastSubs(c) for c guard not ComponentReference.isWild(c) in crlst);
       hs := List.fold(crlst, addCref, inHS);
     then hs;
 
@@ -4386,10 +4426,27 @@ algorithm
       hs := addCref(cr, inHS);
     then hs;
 
-    else
-    then inHS;
+    case DAE.STMT_FOR() then List.fold(inStmt.statementLst, addUnreplaceableFromStmt, inHS);
+    case DAE.STMT_PARFOR() then List.fold(inStmt.statementLst, addUnreplaceableFromStmt, inHS);
+    case DAE.STMT_WHILE() then List.fold(inStmt.statementLst, addUnreplaceableFromStmt, inHS);
+    case DAE.STMT_IF()
+      then addUnreplaceableFromElse(inStmt.else_, List.fold(inStmt.statementLst, addUnreplaceableFromStmt, inHS));
+
+    else inHS;
   end match;
 end addUnreplaceableFromStmt;
+
+protected function addUnreplaceableFromElse
+  input DAE.Else els;
+  input output UnorderedSet<DAE.ComponentRef> hs;
+algorithm
+  hs := match els
+    case DAE.ELSEIF()
+      then addUnreplaceableFromElse(els.else_, List.fold(els.statementLst, addUnreplaceableFromStmt, hs));
+    case DAE.ELSE() then List.fold(els.statementLst, addUnreplaceableFromStmt, hs);
+    else hs;
+  end match;
+end addUnreplaceableFromElse;
 
 protected function addUnreplaceableFromWhen "This is a helper function for addUnreplaceableFromWhenEqn."
   input BackendDAE.WhenEquation inWEqn;
@@ -4438,8 +4495,10 @@ algorithm
         crefLst := Expression.getAllCrefs(e);
         hs := iHs;
         for left in crefLst loop
-          left := ComponentReferenceBasics.crefStripLastSubs(left);
-          hs := addCref(left, hs);
+          if not ComponentReference.isWild(left) then
+            left := ComponentReferenceBasics.crefStripLastSubs(left);
+            hs := addCref(left, hs);
+          end if;
         end for;
       then addUnreplaceableFromWhenOps(rest, hs);
     else
@@ -4497,14 +4556,23 @@ algorithm
 
     case (DAE.CREF_QUAL(ident=name, identType=ty, subscriptLst=subs, componentRef=cr), SOME(pcr)) algorithm
       (_, b) := Expression.traverseExpTopDownSubs(subs, Expression.traversingComponentRefPresent, false);
-      pcr := if b then ComponentReference.crefPrependIdent(pcr, name, {}, ty) else pcr;
-      unReplaceable := if b then addCref(pcr, iUnreplaceable) else iUnreplaceable;
+      unReplaceable := iUnreplaceable;
+      if b then
+        unReplaceable := addCref(ComponentReference.crefStripSubs(ComponentReference.joinCrefs(pcr, inCref)), unReplaceable);
+        pcr := ComponentReference.crefPrependIdent(pcr, name, {}, ty);
+        unReplaceable := addCref(pcr, unReplaceable);
+      end if;
       pcr := ComponentReference.crefPrependIdent(pcr, name, subs, ty);
     then traverseCrefUnreplaceable(cr, SOME(pcr), unReplaceable);
 
     case (DAE.CREF_QUAL(ident=name, identType=ty, subscriptLst=subs, componentRef=cr), NONE()) algorithm
       (_, b) := Expression.traverseExpTopDownSubs(subs, Expression.traversingComponentRefPresent, false);
-      unReplaceable := if b then addCref(DAE.CREF_IDENT(name, ty, {}), iUnreplaceable) else iUnreplaceable;
+      unReplaceable := iUnreplaceable;
+      if b then
+        unReplaceable := addCref(DAE.CREF_IDENT(name, ty, {}), unReplaceable);
+        // x[i].y can be any of the variables x[1].y, x[2].y, ...
+        unReplaceable := addCref(ComponentReference.crefStripSubs(inCref), unReplaceable);
+      end if;
     then traverseCrefUnreplaceable(cr, SOME(DAE.CREF_IDENT(name, ty, subs)), unReplaceable);
 
     case (DAE.CREF_IDENT(ident=name, identType=ty, subscriptLst=subs), SOME(pcr)) algorithm

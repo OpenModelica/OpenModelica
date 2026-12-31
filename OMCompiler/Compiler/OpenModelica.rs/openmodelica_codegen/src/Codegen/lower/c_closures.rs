@@ -32,7 +32,16 @@ fn scalar(t: &SigTy) -> bool {
 /// Whether native code passes and calls a function value of type `t`.
 pub(crate) fn lowered(t: &SigTy) -> bool {
     matches!(t, SigTy::Func { params, results }
-        if params.iter().all(c_runtime::c_param) && results.iter().all(c_runtime::c_value) && results.len() <= 1)
+        if params.iter().chain(results.iter()).all(c_runtime::c_value))
+}
+
+/// Whether `e` is a call through a function value, or an output of one.
+pub(super) fn is_call(e: &DAE::Exp) -> bool {
+    match e {
+        DAE::Exp::CALL { attr, .. } => attr.isFunctionPointerCall,
+        DAE::Exp::TSUB { exp, .. } => is_call(exp),
+        _ => false,
+    }
 }
 
 /// A function value passed to a function: a local that points at its closure.
@@ -92,7 +101,7 @@ fn env_member(t: &SigTy) -> Result<(u32, u32)> {
     match t {
         SigTy::Real => Ok((8, 8)),
         SigTy::Int | SigTy::Bool => Ok((4, 4)),
-        SigTy::Ptr => Ok((c_layout::ptr_size(), c_layout::ptr_size())),
+        SigTy::Ptr | SigTy::Func { .. } => Ok((c_layout::ptr_size(), c_layout::ptr_size())),
         _ if c_arrays::scalar_array(t).is_some() => Ok((c_arrays::base_array_size(), 8)),
         _ if flat_fields(t).is_some() => Ok((c_runtime::c_struct(flat_fields(t).ok_or("")?).size, 8)),
         _ => match c_records::struct_record(t) {
@@ -108,6 +117,47 @@ fn by_address(t: &SigTy) -> bool {
     c_arrays::scalar_array(t).is_some() || flat_fields(t).is_some() || c_records::struct_record(t).is_some()
 }
 
+/// The function that a function value refers to.
+struct Target {
+    name: String,
+    params: Vec<SigTy>,
+    call: Arc<CFn>,
+    /// The local of a function variable, which points at its closure.
+    variable: Option<u32>,
+}
+
+fn target(ctx: &FnCtx, path: &Absyn::Path, orig: &DAE::Type) -> Result<Target> {
+    if closures::applies_variable(orig) {
+        let Absyn::Path::IDENT { name } = path else {
+            return Err("Codegen: function value not lowered");
+        };
+        return match ctx.locals.get(name.as_str()) {
+            Some((local, t @ SigTy::Func { params, results })) if lowered(t) => Ok(Target {
+                name: openmodelica_util::System::unquoteIdentifier(name.clone()).to_string(),
+                params: params.to_vec(),
+                call: Arc::new(c_runtime::c_signature(String::new(), params, results)),
+                variable: Some(*local),
+            }),
+            _ => Err("Codegen: function value not lowered"),
+        };
+    }
+    let mangled = mangle(path)?;
+    let functions = ctx
+        .c_function(&mangled)
+        .ok_or("Codegen: function value of a function that is not one of the C functions")?;
+    let f = &functions[&mangled];
+    if f.constructor || !f.results.iter().all(c_runtime::c_value) {
+        note_decline(|| format!("function value of {mangled}: its outputs"));
+        return Err("Codegen: function value not lowered");
+    }
+    Ok(Target {
+        name: f.name.strip_prefix("omc_").unwrap_or(&f.name).to_string(),
+        params: f.params.clone(),
+        call: f.call.clone(),
+        variable: None,
+    })
+}
+
 /// `omc_closure` of `path` with `exps` applied; a function reference without
 /// arguments applied is C's `boxvar_<f>`: the function itself, no environment.
 fn emit_closure(
@@ -117,19 +167,7 @@ fn emit_closure(
     ty: &DAE::Type,
     orig: &DAE::Type,
 ) -> Result<u32> {
-    let mangled = mangle(path)?;
-    let functions = ctx
-        .c_function(&mangled)
-        .ok_or("Codegen: function value of a function that is not one of the C functions")?;
-    let f = &functions[&mangled];
-    if f.constructor
-        || f.results.len() > 1
-        || !f.params.iter().all(scalar_or_array)
-        || !f.results.iter().all(c_runtime::c_value)
-    {
-        note_decline(|| format!("function value of {mangled}: its inputs or outputs"));
-        return Err("Codegen: function value not lowered");
-    }
+    let f = target(ctx, path, orig)?;
     let call = f.call.clone();
     let clo = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(Op::CScratch(CLOSURE_SIZE));
@@ -139,10 +177,10 @@ fn emit_closure(
     ctx.emit(Op::PtrStore(0));
     let t = closures::reference_sigty(ty)?;
     if !lowered(&t) {
-        note_decline(|| format!("function value of {mangled}: its type"));
+        note_decline(|| format!("function value of {}: its type", f.name));
         return Err("Codegen: function value not lowered");
     }
-    let SigTy::Func { params, .. } = t else {
+    let SigTy::Func { params, results } = t else {
         return Err("Codegen: function value not lowered");
     };
     if matches!(ty, DAE::Type::T_FUNCTION_REFERENCE_FUNC { .. }) {
@@ -173,9 +211,19 @@ fn emit_closure(
         offs.push(size);
         size += n;
     }
+    let variable = f.variable.map(|local| {
+        let off = size.next_multiple_of(c_layout::ptr_size());
+        size = off + c_layout::ptr_size();
+        (local, off)
+    });
     let env = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(Op::CScratch(size.next_multiple_of(8).max(8)));
     ctx.emit(I::LocalSet(env));
+    if let Some((local, off)) = variable {
+        ctx.emit(I::LocalGet(env));
+        ctx.emit(I::LocalGet(local));
+        ctx.emit(Op::PtrStore(off));
+    }
     for ((i, e), off) in applied.iter().zip(exps).zip(&offs) {
         let t = &f.params[*i];
         // The environment holds the value in its C type.
@@ -183,6 +231,13 @@ fn emit_closure(
             DAE::Exp::BOX { exp } => exp,
             _ => *e,
         };
+        if matches!(t, SigTy::Func { .. }) {
+            let v = emit_value(ctx, e)?;
+            ctx.emit(I::LocalGet(env));
+            ctx.emit(I::LocalGet(v));
+            ctx.emit(Op::PtrStore(*off));
+            continue;
+        }
         if let Some(fields) = flat_fields(t) {
             let fields = fields.clone();
             let vals = compile_flat(ctx, e, &fields)?;
@@ -195,13 +250,7 @@ fn emit_closure(
             continue;
         }
         if let Some(l) = c_records::struct_record(t) {
-            // C builds a boxed record of a closure as a record value.
-            let src = match &**e {
-                DAE::Exp::METARECORDCALL { args, fieldNames, .. } => {
-                    c_records::compile_record_exp(ctx, t, args, fieldNames)?
-                }
-                _ => c_records::compile_struct(ctx, e)?,
-            };
+            let src = c_records::compile_struct(ctx, e)?;
             let dst = ctx.alloc_temp(VTy::Ptr);
             ctx.emit(I::LocalGet(env));
             ctx.emit(I::I32Const(*off as i32));
@@ -225,43 +274,56 @@ fn emit_closure(
         coerce(ctx, w, t.wty());
         ctx.emit(c_runtime::scalar_store(t.vty(), *off));
     }
-    // `closure<N>_<f>([result,] threadData, env, <residual arguments>)`.
-    let name = format!(
-        "closure{}_{}",
-        CLOSURES.fetch_add(1, Ordering::Relaxed),
-        f.name.strip_prefix("omc_").unwrap_or(&f.name)
-    );
+    // `closure<N>_<f>([result,] threadData, env, <residual arguments>, <outputs after the first>)`.
+    let name = format!("closure{}_{}", CLOSURES.fetch_add(1, Ordering::Relaxed), f.name);
     let sret = call.agg.as_ref().and_then(|a| a.result.clone());
     let td = sret.is_some() as u32;
     let mut thunk_params = vec![VTy::Ptr; td as usize + 2];
     thunk_params.extend(params.iter().map(SigTy::vty));
+    let first_out = thunk_params.len() as u32;
+    thunk_params.extend(results.iter().skip(1).map(|_| VTy::Ptr));
     let result = call.result;
-    let mut ops: Vec<Op> = Vec::new();
-    if sret.is_some() {
-        ops.push(I::LocalGet(0).into());
-    }
-    ops.push(I::LocalGet(td).into());
+    let mut args: Vec<Op> = Vec::new();
     for (i, t) in f.params.iter().enumerate() {
         match applied.iter().position(|a| *a == i) {
             Some(k) if by_address(t) => {
-                ops.push(I::LocalGet(td + 1).into());
-                ops.push(I::I32Const(offs[k] as i32).into());
-                ops.push(I::I32Add.into());
+                args.push(I::LocalGet(td + 1).into());
+                args.push(I::I32Const(offs[k] as i32).into());
+                args.push(I::I32Add.into());
             }
             Some(k) => {
-                ops.push(I::LocalGet(td + 1).into());
-                ops.push(c_runtime::scalar_load(t.vty(), offs[k]));
+                args.push(I::LocalGet(td + 1).into());
+                args.push(c_runtime::scalar_load(t.vty(), offs[k]));
             }
             None => {
                 let r = residual
                     .iter()
                     .position(|n| *n == all[i])
                     .ok_or("Codegen: function value disagrees with the function")?;
-                ops.push(I::LocalGet(td + 2 + r as u32).into());
+                args.push(I::LocalGet(td + 2 + r as u32).into());
             }
         }
     }
-    ops.push(Op::CCall(call));
+    args.extend((first_out..thunk_params.len() as u32).map(|p| I::LocalGet(p).into()));
+    let dest = sret.is_some().then_some(0);
+    let mut locals = Vec::new();
+    let mut ops = match variable {
+        Some((_, off)) => {
+            let clo = thunk_params.len() as u32;
+            locals = vec![VTy::Ptr; 3];
+            locals.extend(result);
+            let mut body: Vec<Op> = vec![I::LocalGet(td + 1).into(), Op::PtrLoad(off), I::LocalSet(clo).into()];
+            body.extend(indirect(&call, [clo, clo + 1, clo + 2, clo + 3], dest, td, &args));
+            body
+        }
+        None => {
+            let mut body: Vec<Op> = dest.map(|d| I::LocalGet(d).into()).into_iter().collect();
+            body.push(I::LocalGet(td).into());
+            body.extend(args);
+            body.push(Op::CCall(call));
+            body
+        }
+    };
     ops.push(I::End.into());
     let agg = sret.map(|r| {
         Arc::new(CAggSig {
@@ -281,7 +343,7 @@ fn emit_closure(
             name,
             params: thunk_params,
             result,
-            locals: Vec::new(),
+            locals,
             ops,
             agg,
         })
@@ -293,11 +355,6 @@ fn emit_closure(
     ctx.emit(I::LocalGet(env));
     ctx.emit(Op::PtrStore(ENV));
     Ok(clo)
-}
-
-/// An external object is captured as its pointer.
-fn scalar_or_array(t: &SigTy) -> bool {
-    scalar(t) || *t == SigTy::Ptr || by_address(t)
 }
 
 /// A call through the function value in the variable `name`, with outputs as
@@ -357,35 +414,53 @@ pub(super) fn emit_call(
 /// arguments after `threadData` (and the environment).
 pub(super) fn emit_indirect(ctx: &mut FnCtx, clo: u32, call: &CFn, dest: Option<u32>, vals: &[u32]) {
     let (env, fnp) = (ctx.alloc_temp(VTy::Ptr), ctx.alloc_temp(VTy::Ptr));
-    ctx.emit(I::LocalGet(clo));
-    ctx.emit(Op::PtrLoad(ENV));
-    ctx.emit(I::LocalSet(env));
-    ctx.emit(I::LocalGet(clo));
-    ctx.emit(Op::PtrLoad(FN));
-    ctx.emit(I::LocalSet(fnp));
-    let result = call.result.map(|vt| ctx.alloc_temp(vt));
-    let emit = |ctx: &mut FnCtx, with_env: bool| {
+    let result = call.result.map_or(0, |vt| ctx.alloc_temp(vt));
+    let args: Vec<Op> = vals.iter().map(|v| I::LocalGet(*v).into()).collect();
+    for op in indirect(call, [clo, env, fnp, result], dest, ctx.thread_data, &args) {
+        ctx.emit(op);
+    }
+}
+
+/// The code of [`emit_indirect`]. The locals are the closure, and temporaries
+/// for its environment, its function and the result; `args` pushes the arguments.
+fn indirect(
+    call: &CFn,
+    [clo, env, fnp, result]: [u32; 4],
+    dest: Option<u32>,
+    thread_data: u32,
+    args: &[Op],
+) -> Vec<Op> {
+    let mut ops: Vec<Op> = vec![
+        I::LocalGet(clo).into(),
+        Op::PtrLoad(ENV),
+        I::LocalSet(env).into(),
+        I::LocalGet(clo).into(),
+        Op::PtrLoad(FN),
+        I::LocalSet(fnp).into(),
+        I::LocalGet(env).into(),
+        Op::CSize(0),
+        I::I32Eq.into(),
+        I::If(we::BlockType::Empty).into(),
+    ];
+    for with_env in [false, true] {
         let mut params = call.params.to_vec();
         let mut agg = call.agg.as_deref().map(|a| (a.params.clone(), a.result.clone()));
         if with_env {
+            ops.push(I::Else.into());
             let at = dest.is_some() as usize + 1;
             params.insert(at, VTy::Ptr);
             if let Some((p, _)) = agg.as_mut() {
                 p.insert(at, None);
             }
         }
-        if let Some(d) = dest {
-            ctx.emit(I::LocalGet(d));
-        }
-        ctx.emit_thread_data();
+        ops.extend(dest.map(|d| I::LocalGet(d).into()));
+        ops.push(I::LocalGet(thread_data).into());
         if with_env {
-            ctx.emit(I::LocalGet(env));
+            ops.push(I::LocalGet(env).into());
         }
-        for v in vals {
-            ctx.emit(I::LocalGet(*v));
-        }
-        ctx.emit(I::LocalGet(fnp));
-        ctx.emit(Op::CCallPtr(Arc::new(CFn {
+        ops.extend_from_slice(args);
+        ops.push(I::LocalGet(fnp).into());
+        ops.push(Op::CCallPtr(Arc::new(CFn {
             name: "".into(),
             params: params.into(),
             result: call.result,
@@ -397,19 +472,13 @@ pub(super) fn emit_indirect(ctx: &mut FnCtx, clo: u32, call: &CFn, dest: Option<
                 })
             }),
         })));
-        if let Some(t) = result {
-            ctx.emit(I::LocalSet(t));
+        if call.result.is_some() {
+            ops.push(I::LocalSet(result).into());
         }
-    };
-    ctx.emit(I::LocalGet(env));
-    ctx.emit(Op::CSize(0));
-    ctx.emit(I::I32Eq);
-    ctx.emit(I::If(we::BlockType::Empty));
-    emit(ctx, false);
-    ctx.emit(I::Else);
-    emit(ctx, true);
-    ctx.emit(I::End);
-    if let Some(t) = result {
-        ctx.emit(I::LocalGet(t));
     }
+    ops.push(I::End.into());
+    if call.result.is_some() {
+        ops.push(I::LocalGet(result).into());
+    }
+    ops
 }

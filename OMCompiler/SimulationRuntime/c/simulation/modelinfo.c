@@ -32,6 +32,7 @@
 #include "simulation_info_json.h"
 #include "simulation_runtime.h"
 #include "../util/omc_mmap.h"
+#include "../util/omc_str_utils.h"
 #include "../util/omc_strdup.h"
 #include "solver/model_help.h"
 
@@ -60,20 +61,22 @@ static size_t fileSize(const char *filename) {
   return sz;
 }
 
+static FILE* openOutputFile(const char *outputPath, const char *filename, const char *mode)
+{
+  char *fullFileName = omc_asprintf("%s%s", outputPath, filename);
+  FILE *f = omc_fopen(fullFileName, mode);
+  free(fullFileName);
+  return f;
+}
+
 static void indent(FILE *fout, int n) {
   while(n--) fputc(' ', fout);
 }
 
 static void convertProfileData(const char *outputPath, const char *prefix, int numFnsAndBlocks)
 {
-  const char* fullFileName;
-  if (0 > GC_asprintf(&fullFileName, "%s%s", outputPath, prefix)) {
-    raiseStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
-    return;
-  }
-  size_t len = strlen(fullFileName);
-  char *inBinaryInt = (char*)malloc(sizeof(char)*(len + 14));
-  char *inBinaryReal = (char*)malloc(sizeof(char)*(len + 15));
+  char *inBinaryInt = omc_asprintf("%s%s_prof.intdata", outputPath, prefix);
+  char *inBinaryReal = omc_asprintf("%s%s_prof.realdata", outputPath, prefix);
   FILE *finInt, *finReal, *fout;
   int fail = 0;
   size_t intRowSize = sizeof(uint32_t)*(1+numFnsAndBlocks);
@@ -83,12 +86,6 @@ static void convertProfileData(const char *outputPath, const char *prefix, int n
   /* There seems to be a very small performance gain from using mmap here.
    * But it is not worse than in-memory and may be paged out on low memory. */
   omc_mmap_write intMap,realMap;
-
-  memcpy(inBinaryInt,fullFileName,len);
-  memcpy(inBinaryReal,fullFileName,len);
-  omc_rc_release((void*) fullFileName);
-  strcpy(inBinaryInt + len, "_prof.intdata");
-  strcpy(inBinaryReal + len, "_prof.realdata");
 
   intMap = omc_mmap_open_write(inBinaryInt,0);
   intData = (uint32_t*)intMap.data;
@@ -358,24 +355,12 @@ static void printProfilingDataHeader(FILE *fout, DATA *data) {
 int printModelInfo(DATA *data, threadData_t *threadData, const char *outputPath, const char *filename, const char *plotfile, const char *plotFormat, const char *method, const char *outputFormat, const char *outputFilename)
 {
   static char buf[256];
-  const char* fullFileName;
-  if (0 > GC_asprintf(&fullFileName, "%s%s", outputPath, filename)) {
-    raiseStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
-    return -1;
-  }
-  FILE *fout = omc_fopen(fullFileName, "w");
-  omc_rc_release((void*) fullFileName);
+  FILE *fout = openOutputFile(outputPath, filename, "w");
   FILE *plotCommands;
   time_t t;
   int i;
 #if defined(__MINGW32__) || defined(_MSC_VER) || defined(NO_PIPE)
-  const char* fullPlotFile;
-  if (0 > GC_asprintf(&fullPlotFile, "%s%s", outputPath, plotfile)) {
-    raiseStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
-    return -1;
-  }
-  plotCommands = omc_fopen(fullPlotFile, "w");
-  omc_rc_release((void*) fullPlotFile);
+  plotCommands = openOutputFile(outputPath, plotfile, "w");
 #else
   plotCommands = popen("gnuplot", "w");
 #endif
@@ -611,13 +596,7 @@ static void printJSONProfileBlocks(FILE *fout, DATA *data) {
 int printModelInfoJSON(DATA *data, threadData_t *threadData, const char *outputPath, const char *filename, const char *outputFilename)
 {
   char buf[256];
-  const char* fullFileName;
-  if (0 > GC_asprintf(&fullFileName, "%s%s", outputPath, filename)) {
-    raiseStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
-    return -1;
-  }
-  FILE *fout = omc_fopen(fullFileName, "wb");
-  omc_rc_release((void*) fullFileName);
+  FILE *fout = openOutputFile(outputPath, filename, "wb");
   time_t t;
   long i;
   double totalTimeEqs = 0;
@@ -639,7 +618,7 @@ int printModelInfoJSON(DATA *data, threadData_t *threadData, const char *outputP
     return -1;
   }
   for (i=data->modelData->modelDataXml.nFunctions; i<data->modelData->modelDataXml.nFunctions + data->modelData->modelDataXml.nProfileBlocks; i++) {
-    if (modelInfoGetEquation(&data->modelData->modelDataXml,i).parent == 0) {
+    if (modelInfoGetEquationIndexByProfileBlock(&data->modelData->modelDataXml, i-data->modelData->modelDataXml.nFunctions).parent == 0) {
       /* The equation has no parent. The sum of all such equations is
        * the total time of the profiled blocks including the children. */
       totalTimeEqs += rt_total(i + SIM_TIMER_FIRST_FUNCTION);

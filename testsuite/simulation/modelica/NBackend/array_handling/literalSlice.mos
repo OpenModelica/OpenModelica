@@ -1,0 +1,63 @@
+// name: literalSlice
+// keywords: NewBackend, array, slice, subscript
+// status: correct
+//
+// Slices with a constant range next to a variable index.
+//
+
+loadString("
+model literalSlice
+  parameter Real W[3, 3] = {{100, 0, 3}, {200, 2000, 5}, {500, 1000, 8}};
+  parameter Real V[3, 2, 3] = {{{100*i + 10*j + k for k in 1:3} for j in 1:2} for i in 1:3};
+  Real row[2];
+  Real column[2];
+  Real ends[2];
+  Real part[2, 2];
+  Real total;
+  discrete Real sampled[2];
+  Integer i(start = 1, fixed = true);
+initial equation
+  sampled = W[i, 2:3];
+equation
+  row = W[i, 1:2];
+  column = W[2:3, i];
+  ends = W[i, {1, 3}];
+  part = V[i, 1:2, 2:3];
+  total = sum(W[i, 1:2]);
+  when {time > 0.3, time > 0.6} then
+    i = pre(i) + 1;
+    sampled = W[i, 1:2];
+  end when;
+end literalSlice;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(literalSlice, stopTime = 1.0, numberOfIntervals = 10); getErrorString();
+
+{val(row[1], 0.0), val(row[2], 0.0), val(row[1], 0.5), val(row[2], 0.5), val(row[1], 1.0), val(row[2], 1.0)};
+{val(column[1], 0.0), val(column[2], 0.0), val(column[1], 1.0), val(column[2], 1.0)};
+{val(ends[1], 0.5), val(ends[2], 0.5)};
+{val(part[1, 1], 0.5), val(part[1, 2], 0.5), val(part[2, 1], 0.5), val(part[2, 2], 0.5)};
+{val(total, 0.0), val(total, 0.5), val(total, 1.0)};
+{val(sampled[1], 0.0), val(sampled[2], 0.0), val(sampled[1], 0.5), val(sampled[2], 0.5)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "literalSlice_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 10, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'literalSlice', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {100.0, 0.0, 200.0, 2000.0, 500.0, 1000.0}
+// {200.0, 500.0, 5.0, 8.0}
+// {200.0, 5.0}
+// {212.0, 213.0, 222.0, 223.0}
+// {100.0, 2200.0, 1500.0}
+// {0.0, 3.0, 200.0, 2000.0}
+// endResult

@@ -41,11 +41,6 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
                 return c_records::compile_member(ctx, componentRef);
             }
             if ctx.native_fn.is_some()
-                && let Some(wty) = c_arrays::compile_record_element_member(ctx, componentRef)?
-            {
-                return Ok(wty);
-            }
-            if ctx.native_fn.is_some()
                 && let Some(wty) = c_arrays::compile_cref(ctx, componentRef)?
             {
                 return Ok(wty);
@@ -400,11 +395,13 @@ pub(super) fn operand_sigty(e1: &DAE::Exp, e2: &DAE::Exp) -> Result<SigTy> {
 /// The value expression an identity builtin wraps. C's `daeExpCall` returns the
 /// argument's own expression for these, so the call's type *is* the argument's --
 /// which matters where the frontend left the call itself untyped.
-fn identity_builtin_arg(exp: &DAE::Exp) -> Option<metamodelica::Ref<DAE::Exp>> {
+pub(super) fn identity_builtin_arg(exp: &DAE::Exp) -> Option<metamodelica::Ref<DAE::Exp>> {
     let DAE::Exp::CALL { path, expLst, .. } = exp else {
         return None;
     };
-    let name = AbsynUtil::pathLastIdent(&path);
+    let Absyn::Path::IDENT { name } = &**path else {
+        return None;
+    };
     let args: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
     match (name.as_str(), args.len()) {
         ("smooth", 2) => Some(args[1].clone()),

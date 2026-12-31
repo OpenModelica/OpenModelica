@@ -1,0 +1,52 @@
+// name: StructuredNames
+// keywords: FMI 2.0, FMI 3.0, export, structured names, clocked, enumeration, Boolean
+// status: correct
+// teardown_command: rm -rf StructuredNames.fmu StructuredNames.log StructuredNames.xml StructuredNames_*
+//
+// FMI 2.0.5, section 2.2.9: der is the only operator in a structured name, and
+// array indices are unsigned integers. FMI 3.0 has the same grammar.
+//
+
+loadString("
+model StructuredNames
+  type E = enumeration(one, two);
+  Real x[E](each start = 1, each fixed = true);
+  Real b[Boolean] = {time, 2*time};
+  Real 'it\\'s'(start = 0);
+  Real z[2](each start = 0);
+  output Real y = x[E.two] + b[true];
+equation
+  der(x) = -x;
+  when Clock(0.1) then
+    'it\\'s' = previous('it\\'s') + sample(time);
+    z = previous(z) + sample(b);
+  end when;
+end StructuredNames;
+"); getErrorString();
+names := {"name=\"x[[]2[]]\"", "name=\"der[(]x[[]1[]][)]\"", "name=\"b[[]1[]]\"", "name=\"b[[]2[]]\"",
+  "name=\"'previous[(]z[[]2[]][)]'\"", "name=\"'previous[(][\\]'it[\\][\\][\\]'s[\\]'[)]'\"",
+  "E[.]", "[[]true", "name=\"previous"};
+buildModelFMU(StructuredNames, version = "2.0", fmuType = "me"); getErrorString();
+system("unzip -cqq StructuredNames.fmu modelDescription.xml > StructuredNames.xml");
+{regexBool(readFile("StructuredNames.xml"), n) for n in names};
+buildModelFMU(StructuredNames, version = "3.0", fmuType = "me"); getErrorString();
+system("unzip -cqq StructuredNames.fmu modelDescription.xml > StructuredNames.xml");
+{regexBool(readFile("StructuredNames.xml"), n) for n in names};
+
+// Result:
+// true
+// ""
+// {"name=\"x[[]2[]]\"", "name=\"der[(]x[[]1[]][)]\"", "name=\"b[[]1[]]\"", "name=\"b[[]2[]]\"", "name=\"'previous[(]z[[]2[]][)]'\"", "name=\"'previous[(][\\]'it[\\][\\][\\]'s[\\]'[)]'\"", "E[.]", "[[]true", "name=\"previous"}
+// "StructuredNames.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// {true, true, true, true, true, true, false, false, false}
+// "StructuredNames.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// {true, true, true, true, false, true, false, false, false}
+// endResult

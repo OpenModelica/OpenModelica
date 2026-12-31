@@ -1,0 +1,41 @@
+// name:     fmi2_newdiscretestates_reinit
+// keywords: FMI 2.0 export fmi2NewDiscreteStates reinit valuesOfContinuousStatesChanged
+// status:   correct
+// teardown_command: rm -rf fmi2_newdiscretestates_reinit.fmu fmi2_newdiscretestates_reinit.fmutmp/ fmi2_newdiscretestates_reinit*.log fmi2_newdiscretestates_reinit_info.json fmi2_newdiscretestates_reinit_out.txt
+//
+// The FMU tells the importer that an event changed the continuous states. An
+// event that does not change them is not reported.
+
+loadString("
+model fmi2_newdiscretestates_reinit
+  Real x(start = 0, fixed = true);
+  Real y(start = 1, fixed = true);
+  discrete output Integer n(start = 0, fixed = true);
+equation
+  der(x) = 1;
+  der(y) = -y;
+  when x > 0.25 then
+    reinit(x, 0);
+  end when;
+  when time > 0.7 then
+    n = pre(n) + 1;
+  end when;
+end fmi2_newdiscretestates_reinit;
+"); getErrorString();
+buildModelFMU(fmi2_newdiscretestates_reinit, version = "2.0", fmuType = "me"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" fmi2_newdiscretestates_reinit.py fmi2_newdiscretestates_reinit.fmu fmi2_newdiscretestates_reinit_out.txt > fmi2_newdiscretestates_reinit.log 2>&1"); getErrorString();
+readFile("fmi2_newdiscretestates_reinit_out.txt"); getErrorString();
+// Result:
+// true
+// ""
+// "fmi2_newdiscretestates_reinit.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "time=0.250001 x=0.250001 -> x=0 valuesOfContinuousStatesChanged=1
+// time=0.700001 x=0.2 -> x=0.2 valuesOfContinuousStatesChanged=0
+// "
+// ""
+// endResult

@@ -1,0 +1,56 @@
+// name:     UnitCheck27
+// keywords: unit check, function call
+// status:   correct
+//
+// The expected unit of an argument is the unit of the input, not the unit of
+// the result. An argument can also be inconsistent itself.
+//
+
+loadString("
+package UnitCheck27
+  function head
+    input Real V_flow(unit = \"m3/s\");
+    output Real h(unit = \"m\");
+  algorithm
+    h := 60 - 100*V_flow;
+  end head;
+
+  model Consistent
+    parameter Real V(unit = \"m3/s\") = 1;
+    parameter Real d(unit = \"m\") = head(V*1.1) - head(V);
+  end Consistent;
+
+  model Inconsistent
+    parameter Real V(unit = \"m3/s\") = 1;
+    parameter Real p(unit = \"Pa\") = 1;
+    parameter Real d1(unit = \"m\") = head(V + p) - head(V);
+    parameter Real d2(unit = \"m\") = head(p) - head(V);
+  end Inconsistent;
+end UnitCheck27;
+"); getErrorString();
+
+setCommandLineOptions("--unitChecking"); getErrorString();
+checkModel(UnitCheck27.Consistent); getErrorString();
+checkModel(UnitCheck27.Inconsistent); getErrorString();
+// Result:
+// true
+// ""
+// true
+// ""
+// "Check of UnitCheck27.Consistent completed successfully.
+// The model is globally balanced with 0 equation(s) and variable(s).
+// 0 of these are trivial equation(s)."
+// ""
+// "Check of UnitCheck27.Inconsistent completed successfully with 4 warning(s).
+// The model is globally balanced with 0 equation(s) and variable(s).
+// 0 of these are trivial equation(s)."
+// "[<interactive>:18:5-18:58:writable] Warning: The following equation is INCONSISTENT due to specified unit information: d1 = UnitCheck27.head(V + p) - UnitCheck27.head(V)
+// Warning: The units of following sub-expressions need to be equal:
+// - sub-expression \"V\" has unit \"m3/s\"
+// - sub-expression \"p\" has unit \"Pa\"
+// [<interactive>:19:5-19:54:writable] Warning: The following equation is INCONSISTENT due to specified unit information: d2 = UnitCheck27.head(p) - UnitCheck27.head(V)
+// Warning: The units of following sub-expressions need to be equal:
+// - sub-expression \"p\" has unit \"Pa\"
+// - sub-expression \"UnitCheck27.head().V_flow\" has unit \"m3/s\"
+// "
+// endResult

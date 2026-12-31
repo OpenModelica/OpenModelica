@@ -2231,7 +2231,7 @@ author: ptaeuber FHB 2013-2016"
 protected
   Integer size, tornsize;
   array<Integer> ass1, ass2, mapIncRowEqn, eqnNonlinPoints;
-  array<list<Integer>> mapEqnIncRow;
+  array<list<Integer>> mapEqnIncRow, calls;
   list<Integer> OutTVars, residual, residual_coll, order, unsolvables, discreteVars, tSel_always, tSel_alwaysByUser, tSel_prefer, tSel_avoid, tSel_never, tSel_withStart;
   BackendDAE.InnerEquations innerEquations;
   BackendDAE.EqSystem subsyst;
@@ -2317,6 +2317,8 @@ algorithm
 
   // Get advanced adjacency matrix (determine how the variables occur in the equations)
   (me,meT,mapEqnIncRow,mapIncRowEqn) := BackendDAEUtil.getAdjacencyMatrixEnhancedScalar(subsyst,ishared,false);
+  calls := callsOfResults(eqn_lst, vars, size);
+  solveResultsInCall(calls, mapIncRowEqn, me, meT);
   if debug then execStat("Tearing.CellierTearing -> 1.5"); end if;
 
   // Determine unsolvable vars to consider solvability
@@ -2421,7 +2423,7 @@ algorithm
   // the copy entirely (meTFull is then never read).
   meTFull := if forceDegree1 then arrayCopy(meT) else meT;
   // First pass: plain Cellier tearing, never forced.
-  (OutTVars, order) := CellierTearing2(false,m,mt,me,meT,ass1,ass2,unsolvables,{},discreteVars,tSel_always,tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,order,mapEqnIncRow,mapIncRowEqn,eqnNonlinPoints,false);
+  (OutTVars, order) := CellierTearing2(false,m,mt,me,meT,ass1,ass2,unsolvables,{},discreteVars,tSel_always,tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,order,calls,mapEqnIncRow,mapIncRowEqn,eqnNonlinPoints,false);
   if Flags.isSet(Flags.TEARING_DUMPVERBOSE) then
     print("\nEND of CellierTearing2\n" + BORDER + "\n\n");
   end if;
@@ -2442,13 +2444,14 @@ algorithm
     m := Array.map(m,deleteNegativeEntries);
     mt := Array.map(mt,deleteNegativeEntries);
     (me,meT,mapEqnIncRow,mapIncRowEqn) := BackendDAEUtil.getAdjacencyMatrixEnhancedScalar(subsyst,ishared,false);
+    solveResultsInCall(calls, mapIncRowEqn, me, meT);
     unsolvables := getUnsolvableVars(size,meT);
     eqnNonlinPoints := arrayCreate(size, -1);
     getEquationNonlinearityPoints(eqnNonlinPoints, me, size);
     ass1 := arrayCreate(size,-1);
     ass2 := arrayCreate(size,-1);
     order := {};
-    (OutTVars, order) := CellierTearing2(false,m,mt,me,meT,ass1,ass2,unsolvables,{},discreteVars,tSel_always,tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,order,mapEqnIncRow,mapIncRowEqn,eqnNonlinPoints,true);
+    (OutTVars, order) := CellierTearing2(false,m,mt,me,meT,ass1,ass2,unsolvables,{},discreteVars,tSel_always,tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,order,calls,mapEqnIncRow,mapIncRowEqn,eqnNonlinPoints,true);
   end if;
 
   // check if tearing makes sense
@@ -2505,6 +2508,7 @@ algorithm
 
     // Get advanced adjacency matrix (determine if the equations are solvable for the variables)
     (me,meT,mapEqnIncRow,mapIncRowEqn) := BackendDAEUtil.getAdjacencyMatrixEnhancedScalar(subsyst,ishared,true);
+    solveResultsInCall(calls, mapIncRowEqn, me, meT);
 
     // Determine unsolvable vars to consider solvability
     unsolvables := getUnsolvableVars(size,meT);
@@ -2535,7 +2539,7 @@ algorithm
     end if;
     // ticket #15433: the degree-1 forcing is only applied to the strict set (above) when its plain
     // pass is singular; never force the casual/dynamic set.
-    (OutTVars, order) := CellierTearing2(false,m,mt,me,meT,ass1,ass2,unsolvables,{},discreteVars,tSel_always,tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,order,mapEqnIncRow,mapIncRowEqn,eqnNonlinPoints,false);
+    (OutTVars, order) := CellierTearing2(false,m,mt,me,meT,ass1,ass2,unsolvables,{},discreteVars,tSel_always,tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,order,calls,mapEqnIncRow,mapIncRowEqn,eqnNonlinPoints,false);
     if Flags.isSet(Flags.TEARING_DUMPVERBOSE) then
       print("\nEND of CellierTearing2\n" + BORDER + "\n\n");
     end if;
@@ -2614,6 +2618,72 @@ algorithm
     print("\nEND of CellierTearing\n" + BORDER + "\n\n");
   end if;
 end CellierTearing;
+
+protected function callsOfResults
+  "The equations with the function calls that compute a variable together with
+  others. An iteration on one of the results needs all others as iteration
+  variables, too."
+  input list<BackendDAE.Equation> eqns;
+  input BackendDAE.Variables vars;
+  input Integer size;
+  output array<list<Integer>> calls = arrayCreate(size, {});
+protected
+  DAE.Exp result;
+  list<Integer> indices;
+  Integer eq_index = 0;
+algorithm
+  for eqn in eqns loop
+    eq_index := eq_index + 1;
+    result := match eqn
+      case BackendDAE.COMPLEX_EQUATION(right = DAE.CALL(attr = DAE.CALL_ATTR(builtin = false))) then eqn.left;
+      case BackendDAE.COMPLEX_EQUATION(left = DAE.CALL(attr = DAE.CALL_ATTR(builtin = false))) then eqn.right;
+      case BackendDAE.ARRAY_EQUATION(right = DAE.CALL(attr = DAE.CALL_ATTR(builtin = false))) then eqn.left;
+      case BackendDAE.ARRAY_EQUATION(left = DAE.CALL(attr = DAE.CALL_ATTR(builtin = false))) then eqn.right;
+      else DAE.ICONST(0);
+    end match;
+
+    (_, indices) := BackendVariable.getVarLst(Expression.extractUniqueCrefsFromExp(result), vars);
+    if listLength(indices) > 1 then
+      for i in indices loop
+        calls[i] := eq_index :: calls[i];
+      end for;
+    end if;
+  end for;
+end callsOfResults;
+
+protected function solveResultsInCall
+  "Marks the results of a call as unsolvable in all other equations."
+  input array<list<Integer>> calls "see callsOfResults";
+  input array<Integer> mapIncRowEqn;
+  input BackendDAE.AdjacencyMatrixEnhanced me;
+  input BackendDAE.AdjacencyMatrixTEnhanced meT;
+algorithm
+  for var in 1:arrayLength(calls) loop
+    if not listEmpty(calls[var]) then
+      meT[var] := list(unsolvableOutsideOfCall(e, Util.tuple31(e), calls[var], mapIncRowEqn) for e in meT[var]);
+    end if;
+  end for;
+
+  for eqn in 1:arrayLength(me) loop
+    me[eqn] := list(if Util.tuple31(e) > 0 and not listEmpty(calls[Util.tuple31(e)]) then
+        unsolvableOutsideOfCall(e, eqn, calls[Util.tuple31(e)], mapIncRowEqn) else e for e in me[eqn]);
+  end for;
+end solveResultsInCall;
+
+protected function unsolvableOutsideOfCall
+  input output BackendDAE.AdjacencyMatrixElementEnhancedEntry entry;
+  input Integer eqn;
+  input list<Integer> calls;
+  input array<Integer> mapIncRowEqn;
+protected
+  Integer index;
+  BackendDAE.Constraints cons;
+algorithm
+  if eqn > 0 and not listMember(mapIncRowEqn[eqn], calls) then
+    (index, _, cons) := entry;
+    entry := (index, BackendDAE.SOLVABILITY_UNSOLVABLE(), cons);
+  end if;
+end unsolvableOutsideOfCall;
 
 
 protected function tearingSelect
@@ -2806,6 +2876,7 @@ protected function CellierTearing2 " function to call tearing heuristic and matc
   input BackendDAE.AdjacencyMatrixTEnhanced meTIn;
   input array<Integer> ass1In,ass2In;
   input list<Integer> Unsolvables,tvarsIn,discreteVars,tSel_always,tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,orderIn;
+  input array<list<Integer>> calls "see callsOfResults";
   input array<list<Integer>> mapEqnIncRow;
   input array<Integer> mapIncRowEqn;
   input array<Integer> eqnNonlinPoints;
@@ -2834,7 +2905,7 @@ algorithm
       if Flags.isSet(Flags.TEARING_DUMPVERBOSE) then
         print("\n" + BORDER + "\nBEGINNING of selectTearingVar\n\n");
       end if;
-      tvar := selectTearingVar(meIn,meTIn,mIn,mtIn,ass1In,ass2In,discreteVars,tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,mapEqnIncRow,mapIncRowEqn);
+      tvar := selectTearingVar(meIn,meTIn,mIn,mtIn,ass1In,ass2In,discreteVars,tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,calls,mapEqnIncRow,mapIncRowEqn);
       if debug then execStat("Tearing.CellierTearing2 - 1.0"); end if;
       if Flags.isSet(Flags.TEARING_DUMPVERBOSE) then
         print("\nEND of selectTearingVar\n" + BORDER + "\n\n");
@@ -2884,7 +2955,7 @@ algorithm
       if debug then execStat("Tearing.CellierTearing2 - 1 done"); end if;
 
       // repeat until system is causal
-      (tvars, order) := CellierTearing2(causal,mIn,mtIn,meIn,meTIn,ass1In,ass2In,unsolvables,tvars,discreteVars,tSel_always,tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,order,mapEqnIncRow,mapIncRowEqn,eqnNonlinPoints,forceDegree1);
+      (tvars, order) := CellierTearing2(causal,mIn,mtIn,meIn,meTIn,ass1In,ass2In,unsolvables,tvars,discreteVars,tSel_always,tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,order,calls,mapEqnIncRow,mapIncRowEqn,eqnNonlinPoints,forceDegree1);
 
    then
      (tvars,order);
@@ -2943,7 +3014,7 @@ algorithm
       if debug then execStat("Tearing.CellierTearing2 - 2"); end if;
 
       // repeat until system is causal
-      (tvars, order) := CellierTearing2(causal,mIn,mtIn,meIn,meTIn,ass1In,ass2In,unsolvables,tvars,discreteVars,{},tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,order,mapEqnIncRow,mapIncRowEqn,eqnNonlinPoints,forceDegree1);
+      (tvars, order) := CellierTearing2(causal,mIn,mtIn,meIn,meTIn,ass1In,ass2In,unsolvables,tvars,discreteVars,{},tSel_prefer,tSel_avoid,tSel_never,tSel_withStart,order,calls,mapEqnIncRow,mapIncRowEqn,eqnNonlinPoints,forceDegree1);
 
    then
      (tvars, order);
@@ -2961,11 +3032,12 @@ protected function selectTearingVar
   input array<Integer> ass1In,ass2In;
   input list<Integer> discreteVars,tSel_prefer,tSel_avoid,tSel_never;
   input list<Integer> tSel_withStart "preferred among the equally good candidates of the heuristic";
+  input array<list<Integer>> calls "see callsOfResults";
   input array<list<Integer>> mapEqnIncRow;
   input array<Integer> mapIncRowEqn;
   output Integer OutTVar;
 protected
-  list<Integer> potentials, withStart;
+  list<Integer> potentials, withStart, results, others, never = tSel_never;
   String heuristic;
   TearingHeuristic tearingHeuristic;
 algorithm
@@ -2994,9 +3066,15 @@ algorithm
     print("Chosen Heuristic: " + heuristic + "\n\n\n");
   end if;
 
+  // use the result of a call only if there is no other variable
+  (others, results) := List.splitOnTrue(getUnassigned(ass1In), function isNoResult(calls = calls));
+  if not listEmpty(results) and not listEmpty(List.setDifferenceIntN(others, listAppend(discreteVars, tSel_never), arrayLength(ass1In))) then
+    never := listAppend(results, tSel_never);
+  end if;
+
   // get potential tearing variables
   try
-    potentials := tearingHeuristic(m,mt,me,meT,ass1In,ass2In,discreteVars,tSel_prefer,tSel_avoid,tSel_never,mapEqnIncRow,mapIncRowEqn);
+    potentials := tearingHeuristic(m,mt,me,meT,ass1In,ass2In,discreteVars,tSel_prefer,tSel_avoid,never,mapEqnIncRow,mapIncRowEqn);
     withStart := list(v for v guard listMember(v, tSel_withStart) in potentials);
     OutTVar := listHead(if listEmpty(withStart) then potentials else withStart);
   else
@@ -3012,6 +3090,12 @@ algorithm
     print("\nEND of TearingHeuristic\n" + BORDER + "\n\n");
   end if;
 end selectTearingVar;
+
+protected function isNoResult
+  input Integer var;
+  input array<list<Integer>> calls;
+  output Boolean b = listEmpty(calls[var]);
+end isNoResult;
 
 
 protected partial function TearingHeuristic "Heuristic to find a preferably good tearing variable; interface function"

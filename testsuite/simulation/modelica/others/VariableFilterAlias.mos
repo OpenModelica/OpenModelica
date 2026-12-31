@@ -1,0 +1,69 @@
+// name: VariableFilterAlias
+// keywords: variableFilter, alias
+// status: correct
+// teardown_command: rm -rf VariableFilterAlias VariableFilterAlias.exe VariableFilterAlias.c VariableFilterAlias.o VariableFilterAlias.libs VariableFilterAlias.log VariableFilterAlias.makefile VariableFilterAlias_* output.log
+//
+// The variable that an alias in the result file points to must match the
+// filter to be in the file, too.
+//
+
+loadString("
+model VariableFilterAlias
+  Real x(start = 1, fixed = true);
+  Real b1 = x;
+  Real b2 = -x;
+  Real y = sin(time) + x;
+  Real b3 = y;
+  Integer k(start = 0, fixed = true);
+  Integer b4 = k;
+equation
+  der(x) = -x;
+  when time > 0.5 then
+    k = pre(k) + 1;
+  end when;
+end VariableFilterAlias;
+"); getErrorString();
+simulate(VariableFilterAlias, variableFilter = "b.*"); getErrorString();
+readSimulationResultVars("VariableFilterAlias_res.mat");
+{abs(val(b1, 1) - exp(-1)) < 1e-4, abs(val(b2, 1) + exp(-1)) < 1e-4, abs(val(b3, 1) - sin(1) - exp(-1)) < 1e-4, val(b4, 1) == 1};
+simulate(VariableFilterAlias, variableFilter = "b.*", outputFormat = "csv"); getErrorString();
+readSimulationResultVars("VariableFilterAlias_res.csv");
+{abs(val(b2, 1) + exp(-1)) < 1e-4, val(b4, 1) == 1};
+simulate(VariableFilterAlias, variableFilter = "b[24]", outputFormat = "plt"); getErrorString();
+readSimulationResultVars("VariableFilterAlias_res.plt");
+{abs(val(b2, 1) + exp(-1)) < 1e-4, val(b4, 1) == 1};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "VariableFilterAlias_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'VariableFilterAlias', options = '', outputFormat = 'mat', variableFilter = 'b.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {"b1", "b2", "b3", "b4", "time"}
+// {true, true, true, true}
+// record SimulationResult
+//     resultFile = "VariableFilterAlias_res.csv",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'VariableFilterAlias', options = '', outputFormat = 'csv', variableFilter = 'b.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {"time", "b3", "b1", "b2", "b4"}
+// {true, true}
+// record SimulationResult
+//     resultFile = "VariableFilterAlias_res.plt",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'VariableFilterAlias', options = '', outputFormat = 'plt', variableFilter = 'b[24]', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {"b4", "b2", "time"}
+// {true, true}
+// endResult

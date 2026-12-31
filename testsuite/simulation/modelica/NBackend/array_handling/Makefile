@@ -4,6 +4,7 @@ TESTFILES = \
 resizableDummyBoxes.mos \
 sumArrayConstructor.mos \
 sumElementSolve.mos \
+literalSlice.mos \
 emptyArrayReduction.mos \
 identityRealCast.mos \
 sumRecordArraySlice.mos \
@@ -16,7 +17,10 @@ nestedForConnectRange.mos \
 sparsityMatrixResidual.mos \
 forNestedElseIf.mos \
 forSliceRowMajor.mos \
+range_step.mos \
 sliceRangeSparsity.mos \
+sliced_state_start.mos \
+subscript_bounds.mos \
 sparsityForArrayBody.mos \
 fillArrayConstructor.mos \
 mergedPipeSparsity.mos \
@@ -74,16 +78,19 @@ resizableDiffIteratorArray.mos \
 resizableOverrideDerived.mos \
 resizableFixedSize.mos \
 resizableAliasStart.mos \
+packageConstantStart.mos \
 resizableStartSize.mos \
 resizableCvodeSparse.mos \
 resizablePartialLoops.mos \
 resizableArrayJacobian.mos \
+mergedBoundNominal.mos \
 mergedStreamNominal.mos \
 resizableMergedJacobian.mos \
 resizableLoopBlocks.mos \
 resizableTearStart.mos \
 resizableCalcSizeParam.mos \
 resizableEmptyRange.mos \
+resizableFixedSizes.mos \
 resizableReverseRange.mos \
 resizableReversedIndex.mos \
 resizableEmptyInitSlice.mos \
@@ -172,10 +179,12 @@ BenchmarksForResizeableArrays.Resizable.CascadedFirstOrder4_Resizable.mos\
 BenchmarksForResizeableArrays.Resizable.CascadedFirstOrder_Resizable.mos\
 BenchmarksForResizeableArrays.Resizable.FiltersInSeries_Resizable.mos \
 arrayStartSlice.mos \
+componentArraySizes.mos \
 componentArraySlicedStart.mos \
 resizableConnectDeleted.mos \
 EmptyArrayInComponentArray.mos \
 sparsityRowsArrayComponents.mos \
+arrayExpressionForms.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

@@ -1,0 +1,67 @@
+// name: whenArrayElements
+// keywords: NewBackend, when, array, initialization
+// status: correct
+//
+// When-equations assign the elements of an array one by one.
+// The initial values of pre(x) have a loop over the elements.
+//
+
+loadString("
+model whenArrayElements
+  discrete Real x[2];
+  Integer n[3];
+  discrete Real a[2, 2];
+  discrete Real y[2](start = {3, 4});
+equation
+  when time > 0.3 then
+    x[1] = pre(x[1]) + 1;
+    x[2] = 2;
+  end when;
+  when time > 0.2 then
+    n[1] = 5;
+  end when;
+  when time > 0.6 then
+    n[2] = pre(n[1]) + 1;
+    n[3] = 7;
+  end when;
+  when time > 0.4 then
+    a[1, 1] = 1;
+    a[1, 2] = 2;
+    a[2, 1] = 3;
+  end when;
+  when time > 0.7 then
+    a[2, 2] = a[1, 2] + 4;
+  end when;
+  when time > 0.5 then
+    y[1] = pre(y[2]);
+    y[2] = 9;
+  end when;
+end whenArrayElements;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(whenArrayElements, stopTime = 1.0, numberOfIntervals = 10); getErrorString();
+
+{val(x[1], 0.0), val(x[2], 0.0), val(x[1], 1.0), val(x[2], 1.0)};
+{val(n[1], 0.0), val(n[1], 0.5), val(n[2], 0.5), val(n[2], 1.0), val(n[3], 1.0)};
+{val(a[1, 1], 0.0), val(a[1, 1], 1.0), val(a[1, 2], 1.0), val(a[2, 1], 1.0), val(a[2, 2], 0.5), val(a[2, 2], 1.0)};
+{val(y[1], 0.0), val(y[2], 0.0), val(y[1], 1.0), val(y[2], 1.0)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "whenArrayElements_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 10, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'whenArrayElements', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.0, 0.0, 1.0, 2.0}
+// {0.0, 5.0, 0.0, 6.0, 7.0}
+// {0.0, 1.0, 2.0, 3.0, 0.0, 6.0}
+// {3.0, 4.0, 4.0, 9.0}
+// endResult

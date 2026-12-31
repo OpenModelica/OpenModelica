@@ -14,10 +14,12 @@ partialNestedFor.mos \
 minimalTearing_simple.mos \
 minimalTearingFunctionAlias.mos \
 loopSizeOne.mos \
+matrixVectorResidual.mos \
 guruTearing1.mos \
 guruTearing2.mos \
 impliedInner.mos \
 nonlinearContinuousLoop.mos \
+conditionNonlinearLoop.mos \
 torn2DForResidualIndex.mos \
 cellierArray.mos \
 cellierZeroElement.mos \
@@ -29,6 +31,7 @@ loopResidualDenominatorSum.mos \
 linearSystemResidualIndex.mos \
 minimalTearingDiscrete.mos \
 recordEquationRhs.mos \
+aliasTearing.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

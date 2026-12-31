@@ -1,0 +1,32 @@
+// name:     AbortSlowSolver
+// keywords: abortSlowSimulation, noEvent, chattering, ida, dassl
+// status:   correct
+// teardown_command: rm -rf AbortSlowSolver AbortSlowSolver.exe AbortSlowSolver.libs AbortSlowSolver.log AbortSlowSolver.makefile AbortSlowSolver_* AbortSlowSolver.c AbortSlowSolver.o output.log
+//
+// The solution slides along x = 0. Without events, the solver takes about 1e9
+// steps for it, which -abortSlowSimulation has to stop.
+//
+
+loadString("
+model AbortSlowSolver
+  Real x(start = 0.5, fixed = true);
+equation
+  der(x) = (if noEvent(x > 0) then -1 else 1) + 0.1*sin(time);
+end AbortSlowSolver;
+"); getErrorString();
+
+echo(false);
+r1 := simulate(AbortSlowSolver, stopTime = 5, numberOfIntervals = 1, method = "ida", simflags = "-abortSlowSimulation -alarm=100");
+r2 := simulate(AbortSlowSolver, stopTime = 5, numberOfIntervals = 1, method = "dassl", simflags = "-abortSlowSimulation -alarm=100");
+getErrorString();
+echo(true);
+regexBool(r1.messages, "Aborting the slow simulation: 100000 solver steps from time 0.51[0-9]* to 0.51[0-9]* are less than 0.005,");
+regexBool(r2.messages, "Aborting the slow simulation: 100000 solver steps from time 0.51[0-9]* to 0.51[0-9]* are less than 0.005,");
+
+// Result:
+// true
+// ""
+// true
+// true
+// true
+// endResult

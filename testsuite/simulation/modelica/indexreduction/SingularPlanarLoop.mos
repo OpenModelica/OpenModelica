@@ -16,10 +16,30 @@ getErrorString();
 // true
 // record SimulationResult
 //     resultFile = "",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-06, method = 'auto', fileNamePrefix = 'SingularPlanarLoop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SingularPlanarLoop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
 //     messages = "Failed to build model: SingularPlanarLoop"
 // end SimulationResult;
-// "Error: Internal error IndexReduction.pantelidesIndexReduction failed! System is structurally singular and cannot be handled because the number of unassigned equations is larger than the number of states. Use -d=bltdump to get more information.
+// "[Modelica 4.1.0+maint.om/Mechanics/MultiBody/Parts/FixedTranslation.mo:92:3-92:60:writable] Error: Model is structurally singular, error found sorting equations
+//   77: revolute3.frame_b.r_0[1] = Modelica.Mechanics.MultiBody.Frames.resolve1(Modelica.Mechanics.MultiBody.Frames.Orientation({{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}, {0.0, 0.0, 0.0}), {0.0, 0.0, 1.0})[1]
+//   88: revolute3.frame_b.r_0[1] = bodyshape3.body.frame_a.r_0[1] + Modelica.Mechanics.MultiBody.Frames.resolve1(Modelica.Mechanics.MultiBody.Frames.Orientation({{1.0, 0.0, 0.0}, {0.0, bodyshape3.frame_a.R.T[2,2], bodyshape3.frame_a.R.T[2,3]}, {0.0, -bodyshape3.frame_a.R.T[2,3], bodyshape3.frame_a.R.T[2,2]}}, {bodyshape3.body.w_a[1], 0.0, 0.0}), {0.0, 0.0, 1.0})[1]
+//   37: bodyshape3.body.frame_a.r_0[1] = Modelica.Mechanics.MultiBody.Frames.resolve1(Modelica.Mechanics.MultiBody.Frames.Orientation({{1.0, 0.0, 0.0}, {0.0, revolute2.frame_a.R.T[2,2], revolute2.frame_a.R.T[2,3]}, {0.0, revolute2.frame_a.R.T[3,2], revolute2.frame_a.R.T[3,3]}}, {revolute2.frame_a.R.w[1], revolute2.frame_a.R.w[2], revolute2.frame_a.R.w[3]}), {0.0, 0.0, 1.0})[1]
+//   52: -revolute2.R_rel.T[3,2] = -sin(revolute2.phi)
+//   51: revolute2.R_rel.T[3,3] = cos(revolute2.phi)
+//   69: bodyshape3.frame_a.R.T[2,3] = sin(revolute3.phi)
+//   56: revolute2.frame_a.R.T[2,2] = revolute2.R_rel.T[3,3] * bodyshape3.frame_a.R.T[2,2] + revolute2.R_rel.T[3,2] * bodyshape3.frame_a.R.T[2,3]
+//   68: bodyshape3.frame_a.R.T[2,2] = cos(revolute3.phi)
+//   58: revolute2.frame_a.R.T[3,2] = revolute2.R_rel.T[3,2] * bodyshape3.frame_a.R.T[2,2] - revolute2.R_rel.T[3,3] * bodyshape3.frame_a.R.T[2,3]
+//   59: revolute2.frame_a.R.T[3,3] = revolute2.R_rel.T[3,2] * bodyshape3.frame_a.R.T[2,3] + revolute2.R_rel.T[3,3] * bodyshape3.frame_a.R.T[2,2]
+//   29: bodyshape1.frame_a.R.T[2,3] = sin(revolute1.phi)
+//   57: revolute2.frame_a.R.T[2,3] = revolute2.R_rel.T[3,3] * bodyshape3.frame_a.R.T[2,3] - revolute2.R_rel.T[3,2] * bodyshape3.frame_a.R.T[2,2]
+//   24: 0.0 = atan2(0.0, bodyshape1.frame_a.R.T[2,2] * revolute2.frame_a.R.T[2,2] + bodyshape1.frame_a.R.T[2,3] * revolute2.frame_a.R.T[2,3])
+//   25: 0.0 = atan2(0.0, bodyshape1.frame_a.R.T[2,2] * revolute2.frame_a.R.T[3,3] - bodyshape1.frame_a.R.T[2,3] * revolute2.frame_a.R.T[3,2])
+//   28: bodyshape1.frame_a.R.T[2,2] = cos(revolute1.phi)
+//   23: 0.0 = atan2(bodyshape1.frame_a.R.T[2,2] * revolute2.frame_a.R.T[2,3] - bodyshape1.frame_a.R.T[2,3] * revolute2.frame_a.R.T[2,2], 1.0)
+// for variables
+//   27: bodyshape3.frame_b.t[2]:VARIABLE(flow=true unit = \"N.m\" )  \"Cut-torque resolved in connector frame\" type: Real [3]
+//   47: bodyshape2.frame_b.t[2]:VARIABLE(flow=true unit = \"N.m\" )  \"Cut-torque resolved in connector frame\" type: Real [3]
+//   81: bodyshape1.frame_b.t[3]:VARIABLE(flow=true unit = \"N.m\" )  \"Cut-torque resolved in connector frame\" type: Real [3]
 // Error: Internal error Transformation Module PFPlusExt index Reduction Method Pantelides failed!
 // "
 // endResult

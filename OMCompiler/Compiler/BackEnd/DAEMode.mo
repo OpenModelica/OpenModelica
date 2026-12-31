@@ -259,16 +259,8 @@ function createDAEmodeBDAE
 " This modules creates a BDAE with residual Variables."
   input BackendDAE.BackendDAE inDAE;
   output BackendDAE.BackendDAE outDAE;
-protected
-  BackendDAE.EqSystem last;
-  list<BackendDAE.EqSystem> systs;
-  BackendDAE.Shared shared;
 algorithm
-  BackendDAE.DAE(systs, shared) := BackendDAEUtil.mapEqSystem(inDAE, createDAEmodeEqSystem);
-  // The shared equations can use variables of all systems, so they come last.
-  last :: systs := listReverse(systs);
-  last := BackendEquation.requationsAddDAE(ExpandableArray.toList(shared.removedEqs), last);
-  outDAE := BackendDAE.DAE(listReverse(last :: systs), shared);
+  outDAE := BackendDAEUtil.mapEqSystem(inDAE, createDAEmodeEqSystem);
 end createDAEmodeBDAE;
 
 
@@ -413,7 +405,6 @@ algorithm
       list<BackendDAE.Equation> contEqns;
 
       DAE.Algorithm alg;
-      DAE.ElementSource source;
       DAE.Expand crefExpand;
 
       constant Boolean debug = false;
@@ -490,10 +481,10 @@ algorithm
       then
         (traverserArgs);
 
-    case ({eq as BackendDAE.ALGORITHM(alg=alg, source=source, expand=crefExpand)}, false, false, _)
+    case ({eq as BackendDAE.ALGORITHM(alg=alg, expand=crefExpand)}, false, false, _)
       algorithm
         // check that all vars
-        true := CheckModel.isCrefListAlgorithmOutput(varCrefLst, alg, source, crefExpand);
+        true := CheckModel.isCrefListAlgorithmOutput(varCrefLst, alg, crefExpand);
         new_eq := BackendEquation.setEquationAttributes(eq, BackendDAE.EQ_ATTR_DEFAULT_AUX);
         traverserArgs.newDAEVars := BackendVariable.addNewVars(vars, traverserArgs.newDAEVars);
         traverserArgs.newDAEEquations := BackendEquation.addList({new_eq}, traverserArgs.newDAEEquations);

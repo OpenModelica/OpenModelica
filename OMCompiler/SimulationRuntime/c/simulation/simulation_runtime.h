@@ -27,7 +27,7 @@
 
 /*! \file simulation_runtime.h
  *
- *  This file is a C++ header file for the simulation runtime. It contains
+ *  This file is the header file of the simulation runtime. It contains
  *  solver functions and other simulation runtime specific functions
  */
 
@@ -51,6 +51,7 @@
 extern "C" {
 #endif /* cplusplus */
 
+extern void setResultFileName(DATA *data);
 extern int initializeResultData(DATA* simData, threadData_t *threadData, int cpuTime);
 
 DLLDataDirection extern int modelTermination;     /* Becomes non-zero when simulation terminates. */
@@ -72,6 +73,7 @@ extern void printSimulationStepSize(double in_stepSize, double time);
 
 extern void communicateStatus(const char *phase, double completionPercent, double currentTime, double currentStepSize);
 extern void communicateMsg(char id, unsigned int size, const char *data);
+extern void closeCommunicationPort(void);
 
 /**
  * @brief Parses the commandline (program options) and sets some
@@ -94,6 +96,11 @@ int _main_initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_
  */
 extern int _main_SimulationRuntime(int argc, char**argv, DATA *data, threadData_t *threadData);
 
+/* _main_SimulationRuntime in steps, for a caller that has to do something else in between. */
+struct SIMULATION_RUN;
+extern int startSimulationRun(struct SIMULATION_RUN *run, int argc, char**argv, DATA *data, threadData_t *threadData);
+extern modelica_boolean advanceSimulationRun(struct SIMULATION_RUN *run, DATA *data, threadData_t *threadData, double budget);
+
 extern int _main_OptimizationRuntime(int argc, char**argv, DATA *data, threadData_t *threadData);
 
 /* The body of the main function of a generated model, for a model whose code
@@ -102,6 +109,13 @@ extern int _main_OptimizationRuntime(int argc, char**argv, DATA *data, threadDat
  * simulation and parmodDone runs after it; else both are NULL. */
 extern int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadData_t*), int daeMode, int measureTime,
                           void (*parmodInit)(DATA*, threadData_t*, size_t), void (*parmodDone)(void));
+/* omc_model_main in steps: omc_model_session_start has its arguments, and
+ * omc_model_session_advance goes on for about budgetMs milliseconds. Both
+ * return 0 while the simulation runs, 1 once it is done, 2 if the model
+ * terminated it and -1 if it failed. There is one session at a time. */
+extern int omc_model_session_start(int argc, char **argv, void (*setupDataStruc)(DATA*, threadData_t*), int daeMode, int measureTime,
+                                   void (*parmodInit)(DATA*, threadData_t*, size_t), void (*parmodDone)(void));
+extern int omc_model_session_advance(double budgetMs);
 /* The simulation loop for the callbacks of such a model. */
 struct SOLVER_INFO;
 extern int omc_performSimulation(DATA* data, threadData_t *threadData, struct SOLVER_INFO* solverInfo);

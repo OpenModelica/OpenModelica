@@ -106,16 +106,15 @@ pub(crate) fn sig_ty_quiet(ty: &DAE::Type) -> Result<SigTy> {
         DAE::Type::T_METABOXED { ty } => sig_ty_quiet(ty)?,
         // A function reference, callable with the wrapped function type's
         // signature.
-        DAE::Type::T_FUNCTION_REFERENCE_VAR { .. } | DAE::Type::T_FUNCTION_REFERENCE_FUNC { .. } => {
-            closures::reference_sigty(ty)?
-        }
+        DAE::Type::T_FUNCTION_REFERENCE_VAR { .. }
+        | DAE::Type::T_FUNCTION_REFERENCE_FUNC { .. }
+        | DAE::Type::T_FUNCTION { .. } => closures::reference_sigty(ty)?,
         DAE::Type::T_SUBTYPE_BASIC { .. } => return Err("Codegen: subtype-basic types not yet supported"),
         // Name the variant: `Err` is `&'static str`, and a quiet probe never
         // reaches `record_error`'s unparsed form.
         DAE::Type::T_UNKNOWN { .. } => return Err("Codegen: type not supported: T_UNKNOWN"),
         DAE::Type::T_CLOCK { .. } => return Err("Codegen: type not supported: Clock"),
         DAE::Type::T_NORETCALL { .. } => return Err("Codegen: type not supported: T_NORETCALL"),
-        DAE::Type::T_FUNCTION { .. } => return Err("Codegen: type not supported: T_FUNCTION"),
         DAE::Type::T_TUPLE { .. } => return Err("Codegen: type not supported: T_TUPLE"),
         DAE::Type::T_CODE { .. } => return Err("Codegen: type not supported: T_CODE"),
         DAE::Type::T_ANYTYPE { .. } => return Err("Codegen: type not supported: T_ANYTYPE"),

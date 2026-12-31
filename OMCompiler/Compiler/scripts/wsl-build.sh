@@ -5,13 +5,14 @@
 #   wsl.exe --cd <this directory> --exec sh wsl-build.sh cmake <arguments>
 # with Windows paths. The makefile, the CMakeLists.txt of the FMU and the cmake
 # arguments name Windows drives (C:/...); they become the directories WSL
-# mounts them on.
+# mounts them on. Files of WSL (//wsl.localhost/<distribution>/...) become the
+# paths in it.
 
 set -e
 usersguide=$(tr -d "\r" 2>/dev/null < usersguide-url.txt) || usersguide=https://openmodelica.org/doc/OpenModelicaUsersGuide/latest
 mnt=$(wslpath -u C:/)
 mnt=${mnt%c/}
-drives="s#(^|[^A-Za-z0-9_])([A-Za-z]):/#\\1${mnt}\\L\\2\\E/#g"
+drives="s#(^|[^A-Za-z0-9_])([A-Za-z]):/#\\1${mnt}\\L\\2\\E/#g;s#//wsl(\\.localhost|\\$)/[^/]+/#/#gI"
 
 need() {
   for tool in "$@"; do

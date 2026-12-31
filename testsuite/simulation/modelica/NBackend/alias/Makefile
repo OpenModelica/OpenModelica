@@ -1,6 +1,7 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+fixedAlias.mos \
 AliasArrayElementStart.mos \
 ArrayAliasFunctionCall.mos \
 booleanArrayNot.mos \
@@ -10,6 +11,7 @@ AliasIntegerNonTrivial.mos \
 AliasBoundsNegated.mos \
 AliasBoundsNegatedOneSided.mos \
 AliasBoundsThree.mos \
+AliasNominalPriority.mos \
 ArrayAliasBoundsNegated.mos \
 Alias.mos \
 Alias2.mos \
@@ -34,6 +36,7 @@ AliasCyclic5.mos \
 AliasCyclic6.mos \
 AliasCyclic7.mos \
 AliasCyclic8.mos \
+AliasCyclicReal.mos \
 AliasFollowUpWhen.mos \
 AliasStartPriority.mos \
 AliasArrayStartParameter.mos \

@@ -20,7 +20,6 @@ pub(crate) fn alg_statement(w: &mut W, stmt: &Ref<S>, ctx: &Context, d: &mut Dec
         S::STMT_TERMINATE { .. } => text(|w| alg_stmt_terminate(w, stmt, ctx, d))?,
         S::STMT_WHEN { .. } => text(|w| alg_stmt_when(w, stmt, ctx, d))?,
         S::STMT_BREAK { .. } => txt!("break;\n"),
-        S::STMT_CONTINUE { .. } => txt!("continue;\n"),
         S::STMT_RETURN { .. } => txt!("goto _return;\n"),
         S::STMT_NORETCALL { .. } => text(|w| alg_stmt_noretcall(w, stmt, ctx, d))?,
         S::STMT_REINIT { .. } => text(|w| alg_stmt_reinit(w, stmt, ctx, d))?,
@@ -131,7 +130,8 @@ pub(crate) fn alg_stmt_assign_record(
         S::STMT_ASSIGN {
             exp1, exp, type_: ty, ..
         } if let E::CREF { componentRef, .. } = &**exp1 => {
-            assign_rhs_exp_to_record_cref(w, componentRef, exp, ty, ctx, pre, d)?;
+            let exp = U::copySharedArrays(componentRef, exp.clone())?;
+            assign_rhs_exp_to_record_cref(w, componentRef, &exp, ty, ctx, pre, d)?;
         }
         S::STMT_ASSIGN {
             exp1, exp, type_: ty, ..
@@ -263,9 +263,9 @@ pub(crate) fn alg_stmt_assign_arr(w: &mut W, stmt: &Ref<S>, ctx: &Context, d: &m
         }
         S::STMT_ASSIGN_ARR {
             lhs: lhsexp, exp: e, ..
-        } if let E::CREF { .. } = &**lhsexp => {
+        } if let E::CREF { componentRef, .. } = &**lhsexp => {
             let mut pre = W::buffer();
-            let exp_part = dae_exp(e, ctx, &mut pre, d)?;
+            let exp_part = dae_exp(&U::copySharedArrays(componentRef, e.clone())?, ctx, &mut pre, d)?;
             let assign = text(|w| alg_stmt_assign_arr_with_rhs_exp_str(w, lhsexp, &exp_part, ctx, &mut pre, d))?;
             wr!(w; &pre, SNL, &assign);
         }
@@ -314,8 +314,15 @@ pub(crate) fn alg_stmt_assign_with_rhs_exp_str(
             let tmp = temp_decl(&exp_type_modelica(&attr.ty)?, d)?;
             wr!(w; &*pre, SNL, @rc_assign_retain(&exp_type_modelica(&attr.ty)?, &tmp, rhs_exp_str));
             w.try_iter_idx(varLst.iter(), 1, "\n", |w, i1, it| {
-                let re = dae_exp_cref_lhs(&listGet(expLst.clone(), i1)?, ctx, pre, d, false)?;
-                rc_assign_retain(w, &exp_type_array_if(&it.ty)?, &re, &cat!(&tmp, "._", &it.name))
+                assign_record_field(
+                    w,
+                    &listGet(expLst.clone(), i1)?,
+                    &it.ty,
+                    &record_member(&tmp, &it.name),
+                    ctx,
+                    pre,
+                    d,
+                )
             })?;
         }
         E::RECORD { exps: exp_lst, ty, .. }
@@ -328,8 +335,15 @@ pub(crate) fn alg_stmt_assign_with_rhs_exp_str(
             let tmp = temp_decl(&exp_type_modelica(ty)?, d)?;
             wr!(w; &*pre, SNL, @rc_assign_retain(&exp_type_modelica(ty)?, &tmp, rhs_exp_str));
             w.try_iter_idx(varLst.iter(), 1, "\n", |w, i1, it| {
-                let re = dae_exp_cref_lhs(&listGet(exp_lst.clone(), i1)?, ctx, pre, d, false)?;
-                rc_assign_retain(w, &exp_type_array_if(&it.ty)?, &re, &cat!(&tmp, "._", &it.name))
+                assign_record_field(
+                    w,
+                    &listGet(exp_lst.clone(), i1)?,
+                    &it.ty,
+                    &record_member(&tmp, &it.name),
+                    ctx,
+                    pre,
+                    d,
+                )
             })?;
         }
         _ => {
@@ -337,6 +351,78 @@ pub(crate) fn alg_stmt_assign_with_rhs_exp_str(
         }
     }
     Ok(())
+}
+
+/// `lhs = rhs`, where `rhs` is a field of a record struct. In the simulation context the fields
+/// of a record are variables of the model: the data of an array is copied into them.
+fn assign_record_field(
+    w: &mut W,
+    lhs: &Ref<E>,
+    ty: &Ref<T>,
+    rhs: &str,
+    ctx: &Context,
+    pre: &mut W,
+    d: &mut Decls,
+) -> Result<()> {
+    if is_model_aggregate(lhs, ty, ctx) {
+        let mut pre = W::buffer();
+        let assign = text(|w| alg_stmt_assign_with_rhs_exp_str(w, lhs, rhs, ctx, &mut pre, d))?;
+        wr!(w; &pre, SNL, &assign, NL);
+        Ok(())
+    } else {
+        let lhs = dae_exp_cref_lhs(lhs, ctx, pre, d, false)?;
+        rc_assign_retain(w, &exp_type_array_if(ty)?, &lhs, rhs)
+    }
+}
+
+fn assign_record_cref_field(
+    w: &mut W,
+    cr: &Ref<Cr>,
+    name: &ArcStr,
+    ty: &Ref<T>,
+    rhs: &str,
+    ctx: &Context,
+    pre: &mut W,
+    d: &mut Decls,
+) -> Result<()> {
+    let field = Expression::makeCrefExp(CR::appendStringCref(name.clone(), cr)?, ty.clone())?;
+    if is_model_aggregate(&field, ty, ctx) {
+        assign_record_field(w, &field, ty, rhs, ctx, pre, d)
+    } else {
+        let lhs = record_field_lhs(cr, name, ty, ctx, pre, d)?;
+        rc_assign_retain(w, &exp_type_array_if(ty)?, &lhs, rhs)
+    }
+}
+
+fn is_model_aggregate(lhs: &Ref<E>, ty: &Ref<T>, ctx: &Context) -> bool {
+    !matches!(ctx, Context::FUNCTION_CONTEXT { .. })
+        && matches!(&**lhs, E::CREF { .. })
+        && (matches!(&**ty, T::T_ARRAY { .. })
+            || matches!(
+                &**ty,
+                T::T_COMPLEX {
+                    complexClassType: State::RECORD { .. },
+                    ..
+                }
+            ))
+}
+
+/// The field of a record variable as lhs. The field of a subscripted record, e.g. `r[i].x` in a
+/// for-equation, is an element of the array variable `r.x`.
+fn record_field_lhs(
+    cr: &Ref<Cr>,
+    name: &ArcStr,
+    ty: &Ref<T>,
+    ctx: &Context,
+    pre: &mut W,
+    d: &mut Decls,
+) -> Result<Str> {
+    let field = CR::appendStringCref(name.clone(), cr)?;
+    if !CRB::crefSubs(cr)?.is_empty() && !matches!(&**ty, T::T_COMPLEX { .. }) {
+        Ok(dae_exp_cref_lhs(&Expression::makeCrefExp(field, ty.clone())?, ctx, pre, d, false)?.into())
+    } else {
+        context_cref(&field, ctx, pre, d, "")
+    }
 }
 
 pub(crate) fn alg_stmt_assign_record_with_rhs_exp_str(
@@ -357,12 +443,7 @@ pub(crate) fn alg_stmt_assign_record_with_rhs_exp_str(
         let tmp = temp_decl(&exp_type_modelica(ty)?, d)?;
         wr!(w; &*pre, SNL, @rc_assign_retain(&exp_type_modelica(ty)?, &tmp, rhs_exp_str));
         w.try_lines(varLst.iter(), |w, it| {
-            rc_assign_retain(
-                w,
-                &exp_type_array_if(&it.ty)?,
-                &context_cref(&CR::appendStringCref(it.name.clone(), cr)?, ctx, pre, d, "")?,
-                &cat!(&tmp, "._", &it.name),
-            )
+            assign_record_cref_field(w, cr, &it.name, &it.ty, &record_member(&tmp, &it.name), ctx, pre, d)
         })?;
     }
     Ok(())
@@ -479,6 +560,7 @@ pub(crate) fn alg_stmt_tuple_assign(w: &mut W, stmt: &Ref<S>, ctx: &Context, d: 
 
 /// (lhs1, lhs2, ...) := rhs, where rhs is a call or a tuple let.
 pub(crate) fn tuple_assign(w: &mut W, lhs: &List<Ref<E>>, rhs: &Ref<E>, ctx: &Context, d: &mut Decls) -> Result<()> {
+    let rhs = &U::unboxFunctionReferenceCall(rhs.clone())?;
     match &**rhs {
         E::CALL { attr, .. } if let T::T_TUPLE { types: ntys, .. } = &*attr.ty => {
             let mut pre = W::buffer();
@@ -491,13 +573,7 @@ pub(crate) fn tuple_assign(w: &mut W, lhs: &List<Ref<E>>, rhs: &Ref<E>, ctx: &Co
             })?;
             // The call may assign fewer variables than the function has outputs.
             let lhs_crefs2 = lhs_crefs + &", NULL".repeat(0.max(ntys.len() - lhs.len()) as usize);
-            let call = dae_exp_call_tuple(
-                &U::unboxFunctionReferenceCall(rhs.clone())?,
-                &lhs_crefs2,
-                ctx,
-                &mut pre,
-                d,
-            )?;
+            let call = dae_exp_call_tuple(rhs, &lhs_crefs2, ctx, &mut pre, d)?;
             let callassign =
                 text(|w| alg_stmt_assign_with_rhs_exp_str(w, &listHead(lhs.clone())?, &call, ctx, &mut pre, d))?;
             wr!(w; &pre, SNL, &callassign, SNL, &post_exp);
@@ -524,13 +600,7 @@ pub(crate) fn tuple_assign(w: &mut W, lhs: &List<Ref<E>>, rhs: &Ref<E>, ctx: &Co
             })?
             .into_string();
             let outputs = lhs_outputs + &", NULL".repeat(0.max(ntys.len() - lhs.len()) as usize);
-            let call_str = dae_exp_call_tuple(
-                &U::unboxFunctionReferenceCall(call.clone())?,
-                &outputs,
-                ctx,
-                &mut pre,
-                d,
-            )?;
+            let call_str = dae_exp_call_tuple(call, &outputs, ctx, &mut pre, d)?;
             let mut conv_pre = W::buffer();
             let conv = tuple_let_conversion(&listHead(elts.clone())?, &call_str, &mut conv_pre, d)?;
             let callassign =
@@ -606,12 +676,7 @@ pub(crate) fn tuple_return_variable_updates(
             let rhs_str = temp_decl(&exp_type_array_if(ty)?, d)?;
             wr!(var_copy; &*pre, SNL);
             var_copy.try_lines(varLst.iter(), |w, it| {
-                rc_assign_retain(
-                    w,
-                    &exp_type_array_if(&it.ty)?,
-                    &context_cref(&CR::appendStringCref(it.name.clone(), cr)?, ctx, pre, d, "")?,
-                    &cat!(&rhs_str, "._", &it.name),
-                )
+                assign_record_cref_field(w, cr, &it.name, &it.ty, &record_member(&rhs_str, &it.name), ctx, pre, d)
             })?;
             Ok(cat!("&", &rhs_str))
         }
@@ -627,8 +692,14 @@ pub(crate) fn tuple_return_variable_updates(
             temp_decl(&exp_type_modelica(&attr.ty)?, d)?;
             wr!(var_copy; &pre, SNL);
             var_copy.try_iter_idx(varLst.iter(), 1, "\n", |w, i1, it| {
-                let re = dae_exp(&listGet(expLst.clone(), i1)?, ctx, &mut pre, d)?;
-                rc_assign_retain(w, &exp_type_array_if(&it.ty)?, &re, &cat!(&rhs_str, "._", &it.name))
+                let lhs = listGet(expLst.clone(), i1)?;
+                let rhs = record_member(&rhs_str, &it.name);
+                if is_model_aggregate(&lhs, &it.ty, ctx) {
+                    assign_record_field(w, &lhs, &it.ty, &rhs, ctx, &mut pre, d)
+                } else {
+                    let re = dae_exp(&lhs, ctx, &mut pre, d)?;
+                    rc_assign_retain(w, &exp_type_array_if(&it.ty)?, &re, &rhs)
+                }
             })?;
             Ok(cat!("&", &rhs_str))
         }
@@ -638,8 +709,14 @@ pub(crate) fn tuple_return_variable_updates(
             temp_decl(&exp_type_modelica(ty)?, d)?;
             wr!(var_copy; &pre, SNL);
             var_copy.try_iter_idx(varLst.iter(), 1, "\n", |w, i1, it| {
-                let re = dae_exp(&listGet(exp_lst.clone(), i1)?, ctx, &mut pre, d)?;
-                rc_assign_retain(w, &exp_type_array_if(&it.ty)?, &re, &cat!(&rhs_str, "._", &it.name))
+                let lhs = listGet(exp_lst.clone(), i1)?;
+                let rhs = record_member(&rhs_str, &it.name);
+                if is_model_aggregate(&lhs, &it.ty, ctx) {
+                    assign_record_field(w, &lhs, &it.ty, &rhs, ctx, &mut pre, d)
+                } else {
+                    let re = dae_exp(&lhs, ctx, &mut pre, d)?;
+                    rc_assign_retain(w, &exp_type_array_if(&it.ty)?, &re, &rhs)
+                }
             })?;
             Ok(cat!("&", &rhs_str))
         }

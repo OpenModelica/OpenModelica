@@ -556,17 +556,14 @@ end protectedParametersFinder;
 protected type IntArray = array<Integer>;
 
 public function removeEqualRHS "author: Frenkel TUD 2011-04
-  Detects equal expressions of the form a=<exp> and b=<exp> and substitutes
-  them to get speed up."
+  For each equation a=<exp>, replaces <exp> by a in all other equations."
   input BackendDAE.BackendDAE dae;
   output BackendDAE.BackendDAE odae;
 algorithm
-  odae := BackendDAEUtil.mapEqSystem(dae,removeEqualFunctionCallsWork);
+  odae := BackendDAEUtil.mapEqSystem(dae, removeEqualRHSWork);
 end removeEqualRHS;
 
-protected function removeEqualFunctionCallsWork "author: Frenkel TUD 2011-04
-  This function detects equal function calls of the form a=f(b) and c=f(b) in
-  BackendDAE.BackendDAE to get speed up."
+protected function removeEqualRHSWork "author: Frenkel TUD 2011-04"
   input BackendDAE.EqSystem isyst;
   input BackendDAE.Shared ishared;
   output BackendDAE.EqSystem osyst;
@@ -607,7 +604,7 @@ algorithm
         syst := BackendDAEUtil.updateAdjacencyMatrix(syst, BackendDAE.NORMAL(), NONE(), changed, isInitial);
       then (syst, ishared);
   end match;
-end removeEqualFunctionCallsWork;
+end removeEqualRHSWork;
 
 protected function removeEqualFunctionCallFinder "author: Frenkel TUD 2010-12"
   input Integer pos;
@@ -1276,45 +1273,68 @@ protected function simplifyIfEquationsWork "author: Frenkel TUD 2012-07
   simplify it by using the information from evaluated parameters."
   input BackendDAE.EqSystem isyst;
   input BackendDAE.Shared ishared;
-  output BackendDAE.EqSystem osyst;
-  output BackendDAE.Shared oshared;
+  output BackendDAE.EqSystem osyst = isyst;
+  output BackendDAE.Shared oshared = ishared;
+protected
+  list<BackendDAE.Equation> eqnslst, initial_eqnslst, asserts, initial_asserts;
+  Boolean systChanged;
 algorithm
-  (osyst,oshared) := matchcontinue (isyst, ishared)
-    local
-      BackendDAE.Variables globalKnownVars;
-      BackendDAE.EquationArray eqns, initialEqs;
-      list<BackendDAE.Equation> eqnslst, asserts, initial_asserts;
-      BackendDAE.EqSystem syst;
-      BackendDAE.Shared shared;
-      Boolean systChanged;
+  // traverse equations in reverse order, than branch equations of if equaitions need no reverse
+  eqnslst := BackendEquation.equationList(isyst.orderedEqs);
+  (eqnslst,asserts,systChanged) := List.fold31(listReverse(eqnslst), simplifyIfEquationsFinder, ishared.globalKnownVars, {},{},false);
+  initial_eqnslst := BackendEquation.equationList(ishared.initialEqs);
+  (initial_eqnslst,initial_asserts,systChanged) := List.fold31(listReverse(initial_eqnslst), simplifyIfEquationsFinder, ishared.globalKnownVars, {},{},systChanged);
+  List.map_0(eqnslst, checkIfEquationSize);
+  List.map_0(initial_eqnslst, checkIfEquationSize);
 
-    case ( syst as BackendDAE.EQSYSTEM(orderedEqs=eqns),
-           shared as BackendDAE.SHARED(globalKnownVars=globalKnownVars, initialEqs=initialEqs) )
-      algorithm
-        // traverse the equations
-        eqnslst := BackendEquation.equationList(eqns);
-        // traverse equations in reverse order, than branch equations of if equaitions need no reverse
-        (eqnslst,asserts,systChanged) := List.fold31(listReverse(eqnslst), simplifyIfEquationsFinder, globalKnownVars, {},{},false);
-        syst.orderedEqs := BackendEquation.listEquation(eqnslst);
-
-        // traverse the initial equations
-        eqnslst := BackendEquation.equationList(initialEqs);
-        // traverse equations in reverse order, than branch equations of if equaitions need no reverse
-        (eqnslst,initial_asserts,true) := List.fold31(listReverse(eqnslst), simplifyIfEquationsFinder, globalKnownVars, {},{},systChanged);
-
-        // ticket #5599
-        // leave initial asserts in the initial equation block
-        // this just removes the surrounding unnecessary if condition
-        shared.initialEqs := BackendEquation.listEquation(listAppend(initial_asserts, eqnslst));
-
-        syst := BackendDAEUtil.clearEqSyst(syst);
-        syst := BackendEquation.requationsAddDAE(asserts, syst);
-      then (syst, shared);
-
-    else
-      then (isyst, ishared);
-  end matchcontinue;
+  if systChanged then
+    osyst.orderedEqs := BackendEquation.listEquation(eqnslst);
+    // ticket #5599
+    // leave initial asserts in the initial equation block
+    // this just removes the surrounding unnecessary if condition
+    oshared.initialEqs := BackendEquation.listEquation(listAppend(initial_asserts, initial_eqnslst));
+    osyst := BackendDAEUtil.clearEqSyst(osyst);
+    osyst := BackendEquation.requationsAddDAE(asserts, osyst);
+  end if;
 end simplifyIfEquationsWork;
+
+protected function checkIfEquationSize
+  "Reports an error and fails if an if-equation does not have the same number of
+   equations in all branches."
+  input BackendDAE.Equation eqn;
+algorithm
+  () := match eqn
+    local
+      list<list<BackendDAE.Equation>> branches;
+      list<Integer> sizes;
+      Integer size;
+
+    case BackendDAE.IF_EQUATION()
+      algorithm
+        branches := listAppend(eqn.eqnstrue, {eqn.eqnsfalse});
+        sizes := list(BackendEquation.equationLstSize(branch) for branch in branches);
+        size := listHead(sizes);
+        if not List.all(sizes, function intEq(i2 = size)) then
+          if listEmpty(eqn.eqnsfalse) then
+            Error.addSourceMessage(Error.IF_EQUATION_MISSING_ELSE, {},
+              ElementSource.getElementSourceFileInfo(eqn.source));
+          else
+            Error.addSourceMessage(Error.IF_EQUATION_UNBALANCED_2,
+              {"{" + stringDelimitList(List.map(sizes, intString), ",") + "}",
+               stringDelimitList(List.map(branches, BackendDump.dumpEqnsStr), "\n")},
+              ElementSource.getElementSourceFileInfo(eqn.source));
+          end if;
+          fail();
+        end if;
+        for branch in branches loop
+          List.map_0(branch, checkIfEquationSize);
+        end for;
+      then
+        ();
+
+    else ();
+  end match;
+end checkIfEquationSize;
 
 protected function simplifyIfEquationsFinder
 "author: Frenkel TUD 2012-07
@@ -1493,14 +1513,15 @@ algorithm
     local
       list<DAE.Exp> fbsExp;
       list<list<DAE.Exp>> tbsExp;
-      list<BackendDAE.Equation> eqns;
+      list<BackendDAE.Equation> eqns, solved, elseeqns1;
+      list<list<BackendDAE.Equation>> theneqns1;
       HashTable2.HashTable ht;
       list<tuple<DAE.ComponentRef,DAE.Exp>> crexplst;
 
     // true case left with condition<>false
     case _
       algorithm
-        countEquationsInBranches(theneqns,elseenqs,source);
+        countEquationsInBranches(theneqns,elseenqs);
         // simplify if eqution
         // if .. then a=.. elseif .. then a=... else a=.. end if;
         // to
@@ -1515,12 +1536,13 @@ algorithm
         eqns;
     case _
       algorithm
-        countEquationsInBranches(theneqns,elseenqs,source);
-        fbsExp := makeEquationLstToResidualExpLst(elseenqs);
-        tbsExp := List.map(theneqns, makeEquationLstToResidualExpLst);
+        countEquationsInBranches(theneqns,elseenqs);
+        (theneqns1, elseeqns1, solved) := separateSolvedIfEqns(theneqns, elseenqs, conditions, inEqAttr);
+        fbsExp := makeEquationLstToResidualExpLst(elseeqns1);
+        tbsExp := List.map(theneqns1, makeEquationLstToResidualExpLst);
         eqns := makeEquationsFromResiduals(conditions, tbsExp, fbsExp, source, inEqAttr);
       then
-        listAppend(eqns,inEqns);
+        List.append_reverse(solved, listAppend(eqns,inEqns));
 
     else BackendDAE.IF_EQUATION(conditions,theneqns,elseenqs,source,inEqAttr)::inEqns;
   end matchcontinue;
@@ -1545,7 +1567,7 @@ algorithm
       algorithm
         crexp := Expression.crefExp(cr);
       then
-       simplifySolvedIfEqns2(rest, BackendDAE.EQUATION(crexp, e, DAE.emptyElementSource, inEqAttr)::inEqns, inEqAttr);
+       simplifySolvedIfEqns2(rest, BackendEquation.generateEquation(crexp, e, DAE.emptyElementSource, inEqAttr)::inEqns, inEqAttr);
   end match;
 end simplifySolvedIfEqns2;
 
@@ -1599,24 +1621,15 @@ algorithm
       HashTable2.HashTable ht;
       HashSet.HashSet hs;
       list<BackendDAE.Equation> rest;
+      BackendDAE.Equation eq;
     case {}
       then
         iHt;
-    case BackendDAE.EQUATION(exp=DAE.CREF(componentRef=cr), scalar=e)::rest
+    case eq::rest
       algorithm
-        false := Expression.expHasCref(e, cr);
+        (cr, e) := solvedIfEqn(eq);
         hs := BaseHashSet.addUnique(cr, iHs);
         exp := BaseHashTable.get(cr, iHt);
-        exp := DAE.IFEXP(condition, e, exp);
-        ht := BaseHashTable.add((cr,exp), iHt);
-      then
-        simplifySolvedIfEqns1(condition,rest,ht, hs);
-    case BackendDAE.EQUATION(exp=DAE.UNARY(operator=DAE.UMINUS(), exp=DAE.CREF(componentRef=cr)), scalar=e)::rest
-      algorithm
-        false := Expression.expHasCref(e, cr);
-        hs := BaseHashSet.addUnique(cr, iHs);
-        exp := BaseHashTable.get(cr, iHt);
-        e := Expression.negate(e);
         exp := DAE.IFEXP(condition, e, exp);
         ht := BaseHashTable.add((cr,exp), iHt);
       then
@@ -1637,24 +1650,91 @@ algorithm
       DAE.Exp e;
       HashTable2.HashTable ht;
       list<BackendDAE.Equation> rest;
+      BackendDAE.Equation eq;
     case {}
       then
         iHt;
-    case BackendDAE.EQUATION(exp=DAE.CREF(componentRef=cr), scalar=e)::rest guard not BaseHashTable.hasKey(cr, iHt)
+    case eq::rest
       algorithm
-        false := Expression.expHasCref(e, cr);
-        ht := BaseHashTable.add((cr,e), iHt);
-      then
-        simplifySolvedIfEqnsElse(rest,ht);
-    case BackendDAE.EQUATION(exp=DAE.UNARY(operator=DAE.UMINUS(), exp=DAE.CREF(componentRef=cr)), scalar=e)::rest guard not BaseHashTable.hasKey(cr, iHt)
-      algorithm
-        false := Expression.expHasCref(e, cr);
-        e := Expression.negate(e);
+        (cr, e) := solvedIfEqn(eq);
+        false := BaseHashTable.hasKey(cr, iHt);
         ht := BaseHashTable.add((cr,e), iHt);
       then
         simplifySolvedIfEqnsElse(rest,ht);
   end match;
 end simplifySolvedIfEqnsElse;
+
+protected function separateSolvedIfEqns
+  "Merges the equations that are solved for the same variable in each branch.
+   The other equations remain in the branches, and also the scalar Real ones:
+   they have a residual, and a merge can add algebraic loops."
+  input output list<list<BackendDAE.Equation>> theneqns;
+  input output list<BackendDAE.Equation> elseeqns;
+  input list<DAE.Exp> conditions;
+  input BackendDAE.EquationAttributes eqAttr;
+  output list<BackendDAE.Equation> solved = {};
+protected
+  list<BackendDAE.Equation> rest = {};
+  list<list<BackendDAE.Equation>> branches;
+  list<DAE.Exp> exps;
+  DAE.ComponentRef cr;
+  DAE.Exp e;
+algorithm
+  for eq in elseeqns loop
+    try
+      (cr, e) := solvedIfEqn(eq);
+      false := Expression.isRealType(ComponentReference.crefTypeFull(cr));
+      (branches, exps) := List.map1_2(theneqns, takeSolvedIfEqn, cr);
+      e := Expression.makeNestedIf(conditions, exps, e);
+      solved := BackendEquation.generateEquation(Expression.crefExp(cr), e, DAE.emptyElementSource, eqAttr) :: solved;
+      theneqns := branches;
+    else
+      rest := eq :: rest;
+    end try;
+  end for;
+  elseeqns := listReverse(rest);
+end separateSolvedIfEqns;
+
+protected function takeSolvedIfEqn
+  "Removes the equation that is solved for cr, fails if there is none."
+  input list<BackendDAE.Equation> eqns;
+  input DAE.ComponentRef cr;
+  output list<BackendDAE.Equation> rest = {};
+  output DAE.Exp exp;
+protected
+  Option<DAE.Exp> found = NONE();
+  DAE.ComponentRef cr1;
+  DAE.Exp e;
+algorithm
+  for eq in eqns loop
+    try
+      true := isNone(found);
+      (cr1, e) := solvedIfEqn(eq);
+      true := ComponentReferenceBasics.crefEqual(cr1, cr);
+      found := SOME(e);
+    else
+      rest := eq :: rest;
+    end try;
+  end for;
+  SOME(exp) := found;
+  rest := listReverse(rest);
+end takeSolvedIfEqn;
+
+protected function solvedIfEqn
+  "Returns cr and e for an equation cr = e or -cr = e, fails for others."
+  input BackendDAE.Equation eq;
+  output DAE.ComponentRef cr;
+  output DAE.Exp e;
+algorithm
+  (cr, e) := match eq
+    case BackendDAE.EQUATION(exp = DAE.CREF(componentRef = cr), scalar = e) then (cr, e);
+    case BackendDAE.EQUATION(exp = DAE.UNARY(operator = DAE.UMINUS(), exp = DAE.CREF(componentRef = cr)), scalar = e)
+      then (cr, Expression.negate(e));
+    case BackendDAE.ARRAY_EQUATION(left = DAE.CREF(componentRef = cr), right = e) then (cr, e);
+    case BackendDAE.COMPLEX_EQUATION(left = DAE.CREF(componentRef = cr), right = e) then (cr, e);
+  end match;
+  false := Expression.expHasCrefNoPreOrStart(e, cr);
+end solvedIfEqn;
 
 protected function simplifyIfEquationAsserts
 "author: Frenkel TUD 2012-07
@@ -1761,52 +1841,15 @@ algorithm
 end makeIfExp;
 
 protected function countEquationsInBranches "
-Checks that the number of equations is the same in all branches
-of an if-equation"
+Returns the number of equations of an if-equation. Fails if it is not the same
+in all branches."
   input list<list<BackendDAE.Equation>> trueBranches;
   input list<BackendDAE.Equation> falseBranch;
-  input DAE.ElementSource source;
-  output Integer nrOfEquations;
+  output Integer nrOfEquations = BackendEquation.equationLstSize(falseBranch);
 algorithm
-  nrOfEquations := matchcontinue falseBranch
-    local
-      list<Boolean> b;
-      list<String> strs;
-      String str,eqstr;
-      list<Integer> nrOfEquationsBranches;
-
-    case _
-      algorithm
-        nrOfEquations := BackendEquation.equationLstSize(falseBranch);
-        nrOfEquationsBranches := List.map(trueBranches, BackendEquation.equationLstSize);
-        b := List.map1(nrOfEquationsBranches, intEq, nrOfEquations);
-        true := List.reduce(b,boolAnd);
-      then
-        nrOfEquations;
-
-    // An if-equation with non-parameter conditions must have an else-clause.
-    case {}
-      algorithm
-        Error.addSourceMessage(Error.IF_EQUATION_MISSING_ELSE, {},
-          ElementSource.getElementSourceFileInfo(source));
-      then
-        fail();
-
-    // If if-equation with non-parameter conditions must have the same number of
-    // equations in each branch.
-    case _ :: _
-      algorithm
-        nrOfEquations := BackendEquation.equationLstSize(falseBranch);
-        nrOfEquationsBranches := List.map(trueBranches, BackendEquation.equationLstSize);
-        eqstr := stringDelimitList(List.map(listAppend(trueBranches,{falseBranch}),BackendDump.dumpEqnsStr),"\n");
-        strs := List.map(nrOfEquationsBranches, intString);
-        str := stringDelimitList(strs,",");
-        str := "{" + str + "," + intString(nrOfEquations) + "}";
-        Error.addSourceMessage(Error.IF_EQUATION_UNBALANCED_2,{str,eqstr},ElementSource.getElementSourceFileInfo(source));
-      then
-        fail();
-
-  end matchcontinue;
+  for branch in trueBranches loop
+    true := BackendEquation.equationLstSize(branch) == nrOfEquations;
+  end for;
 end countEquationsInBranches;
 
 protected function makeEquationLstToResidualExpLst
@@ -2641,13 +2684,13 @@ algorithm
     case DAE.CALL(path=Absyn.IDENT(name = "change"), expLst={e})
       algorithm
         ty := Expression.typeof(e);
-      then (DAE.RELATION(e, DAE.NEQUAL(ty), DAE.CALL(Absyn.IDENT("pre"), {e}, DAE.CALL_ATTR(ty, false, true, false, false, DAE.NO_INLINE(), DAE.NO_TAIL(), DAE.NoReturn.RETURNS)), -1, NONE()), true);
+      then (DAE.RELATION(e, DAE.NEQUAL(ty), DAE.CALL(Absyn.IDENT("pre"), {e}, DAE.CALL_ATTR(ty, false, true, false, false, DAE.NO_INLINE())), -1, NONE()), true);
 
     // edge(b) = b and not pre(b)
     case DAE.CALL(path=Absyn.IDENT(name = "edge"), expLst={e})
       algorithm
         ty := Expression.typeof(e);
-      then (DAE.LBINARY(e, DAE.AND(ty), DAE.LUNARY(DAE.NOT(ty), DAE.CALL(Absyn.IDENT("pre"), {e}, DAE.CALL_ATTR(ty, false, true, false, false, DAE.NO_INLINE(), DAE.NO_TAIL(), DAE.NoReturn.RETURNS)))), true);
+      then (DAE.LBINARY(e, DAE.AND(ty), DAE.LUNARY(DAE.NOT(ty), DAE.CALL(Absyn.IDENT("pre"), {e}, DAE.CALL_ATTR(ty, false, true, false, false, DAE.NO_INLINE())))), true);
 
     else (inExp,inB);
   end matchcontinue;
@@ -2809,7 +2852,7 @@ algorithm
 
     case (BackendDAE.ALGORITHM(size=size, alg=alg as DAE.ALGORITHM_STMTS(statements), source=source, expand=crExpand, attr=attr), (vars, isInitialEquations))
       algorithm
-        crlst := CheckModel.checkAndGetAlgorithmOutputs(alg, source, crExpand);
+        crlst := CheckModel.algorithmOutputs(alg, crExpand);
         outputs := List.map(crlst, Expression.crefExp);
         statements := BackendDAEUtil.expandAlgorithmStmts(statements, outputs, vars, isInitialEquations);
       then BackendDAE.ALGORITHM(size, DAE.ALGORITHM_STMTS(statements), source, crExpand, attr);
@@ -2900,18 +2943,6 @@ protected function expandDerExp "
 protected
   Boolean failed = false;
 algorithm
-  () := match exp
-    local
-      DAE.ComponentRef cr;
-      String str;
-    case DAE.CALL(path=Absyn.IDENT(name = "der"), expLst={DAE.CALL(path=Absyn.IDENT(name = "der"), expLst={DAE.CREF(componentRef=cr)})})
-      algorithm
-        str := ComponentReference.crefStr(cr);
-        str := stringAppendList({"The model includes derivatives of order > 1 for: ", str, ". That is not supported. Adding 'Real d", str, " = der(", str, ");' *might* result in a solvable model"});
-        Error.addMessage(Error.INTERNAL_ERROR, {str});
-      then fail();
-    else ();
-  end match;
   (exp,vars) := matchcontinue exp
     local
       DAE.Exp e1, e2;
@@ -2952,6 +2983,10 @@ algorithm
         Mutable.update(inShared, shared);
         (e2, _) := ExpressionSimplify.simplify(e2);
         (_, vars) := Expression.traverseExpBottomUp(e2, derCrefsExp, vars);
+        (_, failed) := Expression.traverseExpBottomUp(e2, isHigherOrderDer, false);
+        if failed then
+          Error.addMessage(Error.HIGHER_ORDER_DERIVATIVE, {ExpressionBasics.printExpStr(exp)});
+        end if;
       then (e2, vars);
     else (exp,vars);
   end matchcontinue;
@@ -2962,6 +2997,16 @@ algorithm
     fail();
   end if;
 end expandDerExp;
+
+protected function isHigherOrderDer "Helper for expandDerExp, finds der(x, n) with n > 1."
+  input output DAE.Exp exp;
+  input output Boolean found;
+algorithm
+  found := match exp
+    case DAE.CALL(path=Absyn.IDENT(name = "der"), expLst={_, _}) then true;
+    else found;
+  end match;
+end isHigherOrderDer;
 
 protected function derCrefsExp "helper for statesExp"
   input DAE.Exp inExp;
@@ -3356,6 +3401,11 @@ algorithm
               else
                 expLst := simplifyComplexFunction2(e1);
                 arrayLst := simplifyComplexFunction2(e2);
+                if listLength(expLst) <> listLength(arrayLst) then
+                  // e.g. {x[1], x[2]} = f(y).a, which stays one array equation
+                  expLst := {e2};
+                  arrayLst := {e1};
+                end if;
                 for e_asub in arrayLst loop
                   e3 :: expLst := expLst;
                   eqn1 := BackendEquation.generateEquation(e_asub, e3, source, attr);
@@ -3380,23 +3430,13 @@ algorithm
           DAE.CALL(path=path,expLst = expLst, attr= cattr) := right;
           expLst := {};
           for e1 in left_lst loop
-            if Expression.isCref(e1) then
-              DAE.CREF(componentRef = cr) := e1;
-              if Expression.expHasCrefNoPreOrStart(right, cr) then
-                update := true;
-                cr  := ComponentReferenceBasics.makeCrefIdent(tmpVarPrefix + intString(idx), Expression.typeof(e1) , {});
-                idx := idx + 1;
-                e := Expression.crefExp(cr);
-                tmpvar := BackendVariable.makeVar(cr);
-                tmpvar := BackendVariable.setVarTS(tmpvar,SOME(BackendDAE.AVOID()));
-                vars := BackendVariable.addVar(tmpvar, vars);
-
-                eqn1 := BackendDAE.EQUATION(e, e1, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC);
-                eqns := BackendEquation.add(eqn1, eqns);
-              else
-                e := e1;
-              end if;
-            elseif Expression.isUnaryCref(e1) then
+            if Expression.isCref(e1) and not Expression.expHasCrefNoPreOrStart(right, Expression.expCref(e1)) then
+              e := e1;
+            elseif (Expression.isArrayType(Expression.typeof(e1)) or isArrayLiteral(e1)) and Types.dimensionsKnown(Expression.typeof(e1)) then
+              dims := Expression.dimensionsSizes(Expression.arrayDimension(Expression.typeof(e1)));
+              (e, idx, vars, eqns) := replaceArrayWithTmpVar(e1, dims, tmpVarPrefix, source, attr, BackendDAE.AVOID(), idx, vars, eqns);
+              update := update or not referenceEq(e, e1);
+            elseif Expression.isCref(e1) or Expression.isUnaryCref(e1) then
               update := true;
               cr  := ComponentReferenceBasics.makeCrefIdent(tmpVarPrefix + intString(idx), Expression.typeof(e1) , {});
               idx := idx + 1;
@@ -3404,14 +3444,9 @@ algorithm
               tmpvar := BackendVariable.makeVar(cr);
               tmpvar := BackendVariable.setVarTS(tmpvar,SOME(BackendDAE.AVOID()));
               vars := BackendVariable.addVar(tmpvar, vars);
+
               eqn1 := BackendDAE.EQUATION(e, e1, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC);
-              //print(BackendDump.equationString(eqn1) + "--new--\n");
               eqns := BackendEquation.add(eqn1, eqns);
-            elseif isArrayLiteral(e1) and Types.dimensionsKnown(Expression.typeof(e1)) then
-              dims := Expression.dimensionsSizes(Expression.arrayDimension(Expression.typeof(e1)));
-              (e, idx, vars, eqns) := replaceArrayLiteralWithTmpVar(e1, dims, tmpVarPrefix, source, attr, BackendDAE.AVOID(), idx, vars, eqns);
-              update := update or not referenceEq(e, e1);
-              //BackendDump.printVariables(vars);
             else
               e := e1;
             end if;
@@ -3495,13 +3530,13 @@ protected function replaceArrayLiteral
   input output BackendDAE.EquationArray eqns;
 algorithm
   if isArrayLiteral(exp) and not isVariableArrayLiteral(exp) then
-    (outExp, idx, vars, eqns) := replaceArrayLiteralWithTmpVar(exp, dims, tmpVarPrefix, source, attr, BackendDAE.NEVER(), idx, vars, eqns);
+    (outExp, idx, vars, eqns) := replaceArrayWithTmpVar(exp, dims, tmpVarPrefix, source, attr, BackendDAE.NEVER(), idx, vars, eqns);
   end if;
 end replaceArrayLiteral;
 
-protected function replaceArrayLiteralWithTmpVar
-  "Replaces an array literal with a new array variable, and adds the equations
-   for the elements of the new variable."
+protected function replaceArrayWithTmpVar
+  "Replaces an array with a new array variable, and adds the equations for the
+   elements of the new variable."
   input DAE.Exp exp;
   input list<Integer> dims "the dimensions of the array";
   input String tmpVarPrefix;
@@ -3536,7 +3571,7 @@ algorithm
     idx := idx + 1;
     outExp := arrayExp;
   end if;
-end replaceArrayLiteralWithTmpVar;
+end replaceArrayWithTmpVar;
 
 protected function isArrayLiteral
   input DAE.Exp exp;
@@ -4577,7 +4612,7 @@ protected
 algorithm
   (BackendDAE.DAE(eqs, shared), _) := BackendDAEUtil.mapEqSystemAndFold(inDAE, addTimeAsState1, 0);
   orderedVars := BackendVariable.emptyVars();
-  var := BackendDAE.VAR(DAE.crefTimeState, BackendDAE.STATE(1, NONE(), true), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), true, false, false);
+  var := BackendDAE.VAR(DAE.crefTimeState, BackendDAE.STATE(1, NONE(), true), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), true, false, false);
   var := BackendVariable.setVarFixed(var, true);
   var := BackendVariable.setVarStartValue(var, DAE.CREF(DAE.crefTime, DAE.T_REAL_DEFAULT));
   orderedVars := BackendVariable.addVar(var, orderedVars);
@@ -4874,7 +4909,7 @@ algorithm
 
   if homotopyLoopBeginning > 0 then
     // Add homotopy lambda to system
-    lambda := BackendDAE.VAR(ComponentReferenceBasics.makeCrefIdent(BackendDAE.homotopyLambda, DAE.T_REAL_DEFAULT, {}), BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), true, false, false);
+    lambda := BackendDAE.VAR(ComponentReferenceBasics.makeCrefIdent(BackendDAE.homotopyLambda, DAE.T_REAL_DEFAULT, {}), BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), true, false, false);
     system.orderedVars := BackendVariable.addVar(lambda, system.orderedVars);
     lambdaIdx := BackendVariable.varsSize(system.orderedVars);
 
@@ -5060,7 +5095,7 @@ algorithm
 
   if hasAnyHomotopy then
     // Add homotopy lambda to system
-    lambda := BackendDAE.VAR(ComponentReferenceBasics.makeCrefIdent(BackendDAE.homotopyLambda, DAE.T_REAL_DEFAULT, {}), BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), true, false, false);
+    lambda := BackendDAE.VAR(ComponentReferenceBasics.makeCrefIdent(BackendDAE.homotopyLambda, DAE.T_REAL_DEFAULT, {}), BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), true, false, false);
     system.orderedVars := BackendVariable.addVar(lambda, system.orderedVars);
   end if;
   comps := listReverse(newComps);
@@ -5213,7 +5248,7 @@ protected
 algorithm
   try
     BackendDAE.DAE(eqs=eqSysts, shared=shared) := inDAE;
-    (eqSysts, (shared, _, changed, _)) := List.mapFold(eqSysts, evalFunctions_main, (shared, 1, false, {}));
+    (eqSysts, (shared, changed, _)) := List.mapFold(eqSysts, evalFunctions_main, (shared, false, {}));
 
     if changed then
       outDAE := updateVarKinds(RemoveSimpleEquations.fastAcausal(BackendDAE.DAE(eqSysts, shared)));
@@ -5227,36 +5262,38 @@ end evalFunctions;
 
 protected function evalFunctions_main "traverses the eqSystems for function calls and tries to evaluate them"
   input BackendDAE.EqSystem eqSysIn;
-  input tuple<BackendDAE.Shared,Integer,Boolean, list<EvaluateFunctions.CallSignature>> tplIn;
+  input tuple<BackendDAE.Shared, Boolean, list<EvaluateFunctions.CallSignature>> tplIn;
   output BackendDAE.EqSystem eqSysOut;
-  output tuple<BackendDAE.Shared,Integer,Boolean, list<EvaluateFunctions.CallSignature>> tplOut;
+  output tuple<BackendDAE.Shared, Boolean, list<EvaluateFunctions.CallSignature>> tplOut;
 protected
   Boolean changed;
-  Integer sysIdx;
-  BackendDAE.Shared sharedIn, shared;
+  BackendDAE.Shared shared;
   BackendDAE.EquationArray eqs;
-  list<BackendDAE.Equation> eqLst, addEqs;
+  list<BackendDAE.Equation> eqLst = {}, addEqs = {};
+  BackendDAE.Equation eq;
   list<EvaluateFunctions.CallSignature> callSign;
   Integer recursion_limit;
 algorithm
-  (sharedIn,sysIdx,changed,callSign) := tplIn;
+  (shared,changed,callSign) := tplIn;
   BackendDAE.EQSYSTEM(orderedEqs=eqs) := eqSysIn;
-  eqLst := BackendEquation.equationList(eqs);
 
   //traverse the eqSystem for function calls
   recursion_limit := Flags.getConfigInt(Flags.EVAL_RECURSION_LIMIT);
-  (eqLst, shared, addEqs, _, changed, callSign) := List.mapFold5(eqLst, function evalFunctions_findFuncs(recursionLimit = recursion_limit), sharedIn, {}, 1, changed, callSign);
+  for e in BackendEquation.equationList(eqs) loop
+    (eq, shared, addEqs, changed, callSign) := evalFunctions_findFuncs(e, shared, addEqs, changed, callSign, recursion_limit);
+    eqLst := eq :: eqLst;
+  end for;
+  eqLst := listReverse(eqLst);
   eqs := BackendEquation.listEquation(listAppend(eqLst, addEqs));
   eqSysOut := BackendDAEUtil.setEqSystEqs(eqSysIn, eqs);
 
-  tplOut := (shared, sysIdx+1, changed, callSign);
+  tplOut := (shared, changed, callSign);
 end evalFunctions_main;
 
 protected function evalFunctions_findFuncs "traverses the lhs and rhs exps of an equation and tries to evaluate function calls "
   input output BackendDAE.Equation eqIn;
   input output BackendDAE.Shared shared;
   input output list<BackendDAE.Equation> addEqs;
-  input output Integer idx;
   input output Boolean changed;
   input output list<EvaluateFunctions.CallSignature> callSign;
   input Integer recursionLimit;
@@ -5278,22 +5315,21 @@ algorithm
         funcs := BackendDAEUtil.getFunctions(shared);
 
         if b1 then
-          (rhsExp, lhsExp, addEqs1, funcs, idx, changed1, callSign) :=
-            EvaluateFunctions.evaluateConstantFunction(exp1, exp2, funcs, idx, callSign, recursionLimit);
+          (rhsExp, lhsExp, addEqs1, funcs, changed1, callSign) :=
+            EvaluateFunctions.evaluateConstantFunction(exp1, exp2, funcs, callSign, recursionLimit);
           changed := changed or changed1;
           addEqs := listAppend(addEqs1, addEqs);
         end if;
 
         if b2 then
-          (rhsExp, lhsExp, addEqs2, funcs, idx, changed1, callSign) :=
-            EvaluateFunctions.evaluateConstantFunction(exp2, exp1, funcs, idx, callSign, recursionLimit);
+          (rhsExp, lhsExp, addEqs2, funcs, changed1, callSign) :=
+            EvaluateFunctions.evaluateConstantFunction(exp2, exp1, funcs, callSign, recursionLimit);
           changed := changed or changed1;
           addEqs := listAppend(addEqs2, addEqs);
         end if;
 
         eq := BackendEquation.generateEquation(lhsExp,rhsExp,source,attr);
         //if changed then print("FROM EQ "+BackendDump.equationString(eqIn)+"\n");print("GOT EQ "+BackendDump.equationString(eq)+"\n"); end if;
-        idx := idx+1;
       then
         eq;
     case BackendDAE.ARRAY_EQUATION()
@@ -5311,25 +5347,22 @@ algorithm
         funcs := BackendDAEUtil.getFunctions(shared);
 
         if b1 then
-          (rhsExp, lhsExp, addEqs1, funcs, idx, changed1, callSign) :=
-            EvaluateFunctions.evaluateConstantFunction(exp1, exp2, funcs, idx, callSign, recursionLimit);
+          (rhsExp, lhsExp, addEqs1, funcs, changed1, callSign) :=
+            EvaluateFunctions.evaluateConstantFunction(exp1, exp2, funcs, callSign, recursionLimit);
           changed := changed or changed1;
           addEqs := listAppend(addEqs1, addEqs);
         end if;
 
         if b2 then
-          (rhsExp, lhsExp, addEqs1, funcs, idx, changed1, callSign) :=
-            EvaluateFunctions.evaluateConstantFunction(exp2, exp1, funcs, idx, callSign, recursionLimit);
+          (rhsExp, lhsExp, addEqs1, funcs, changed1, callSign) :=
+            EvaluateFunctions.evaluateConstantFunction(exp2, exp1, funcs, callSign, recursionLimit);
           changed := changed or changed1;
           addEqs := listAppend(addEqs1, addEqs);
         end if;
 
         shared := BackendDAEUtil.setSharedFunctionTree(shared, funcs);
         eq := BackendEquation.generateEquation(lhsExp,rhsExp,source,attr);
-        //since tuple=tuple is not supported, these equations are converted into a list of simple equations
-        (eq,addEqs) := convertTupleEquations(eq,addEqs);
         //if changed then print("FROM EQ "+BackendDump.equationString(eqIn)+"\n");print("GOT EQ "+BackendDump.equationString(eq)+"\n"); end if;
-        idx := idx+1;
       then
         eq;
 
@@ -5424,40 +5457,6 @@ algorithm
     else inCrefs;
   end match;
 end findDerVarCrefs;
-
-protected function convertTupleEquations "author:Waurich TUD 2014-04
-  converts an equation tupleExp=tupleExp to several simple equations of exp=const"
-  input BackendDAE.Equation eqIn;
-  input list<BackendDAE.Equation> addEqsIn;
-  output BackendDAE.Equation eqOut;
-  output list<BackendDAE.Equation> addEqsOut;
-algorithm
-  (eqOut, addEqsOut) := match eqIn
-    local
-      list<DAE.Exp> lhs, rhs;
-      BackendDAE.Equation eq;
-      list<BackendDAE.Equation> eqs;
-
-    case BackendDAE.COMPLEX_EQUATION(left = DAE.TUPLE(lhs), right = DAE.TUPLE(rhs))
-      algorithm
-        lhs := List.mapFlat(lhs, Expression.getComplexContents);
-        rhs := List.mapFlat(rhs, Expression.getComplexContents);
-        eq :: eqs := list(makeBackendEquation(lh, rh) threaded for lh in lhs, rh in rhs);
-      then
-        (eq, listAppend(eqs, addEqsIn));
-
-    else (eqIn, addEqsIn);
-  end match;
-end convertTupleEquations;
-
-protected function makeBackendEquation "author:Waurich TUD 2014-04
-  builds a backendEquation for the lhs-exp and rhs-exp"
-  input DAE.Exp ls;
-  input DAE.Exp rs;
-  output BackendDAE.Equation eq;
-algorithm
-  eq := BackendDAE.EQUATION(rs, ls, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC);
-end makeBackendEquation;
 
 annotation(__OpenModelica_Interface="backend_opt");
 end BackendDAEOptimize;

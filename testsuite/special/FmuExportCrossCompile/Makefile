@@ -17,8 +17,11 @@ test: clean
 fmuExportCrossCompile:
 	HOME=$(CURDIR)/../../../libraries/ $(OMC) fmuExportCrossCompile.mos
 	$(MAKE) $(CROSS_FMUS:%=check-%)
+# FreeBSD binds a stat without a version to the one with the struct stat of FreeBSD 11.
+	@readelf -W --dyn-syms BouncingBall.fmutmp/binaries/x86_64-freebsd/BouncingBall.so | grep -q ' stat@FBSD_1.5'
 # LAPACK is in the FMU; macOS has it.
 	$(call assert-binary,LeastSquares.fmutmp/binaries/linux64/libopenblas.so.0,ELF 64-bit .*shared object,x86-64)
+	$(call assert-binary,LeastSquares.fmutmp/binaries/x86_64-freebsd/libopenblas.so.0,ELF 64-bit .*shared object,x86-64.*FreeBSD)
 	$(call assert-binary,LeastSquares.fmutmp/binaries/win64/libopenblas.dll,PE32\+ .*\(DLL\),x86-64)
 	@grep -q Accelerate.framework LeastSquares.fmutmp/binaries/darwin64/LeastSquares.dylib
 	@grep -q Accelerate.framework LeastSquares.fmutmp/binaries/aarch64-darwin/LeastSquares.dylib
@@ -31,9 +34,11 @@ LD_MACOS = $(LLD) -flavor darwin -dylib -platform_version macos 13.0 13.0 -undef
            -install_name /usr/local/lib/libaddOne.dylib
 
 ExternalDependency:
-	mkdir -p $(EXTLIB)/linux64 $(EXTLIB)/win64 $(EXTLIB)/darwin64 $(EXTLIB)/aarch64-darwin
+	mkdir -p $(EXTLIB)/linux64 $(EXTLIB)/win64 $(EXTLIB)/darwin64 $(EXTLIB)/aarch64-darwin $(EXTLIB)/x86_64-freebsd
 	$(ADDONE) -fPIC -o addOne.linux64.o
 	$(LLD) -flavor gnu -shared -o $(EXTLIB)/linux64/libaddOne.so addOne.linux64.o
+	$(ADDONE) -fPIC --target=x86_64-unknown-freebsd15 -o addOne.x86_64-freebsd.o
+	$(LLD) -flavor gnu -shared -o $(EXTLIB)/x86_64-freebsd/libaddOne.so addOne.x86_64-freebsd.o
 	$(ADDONE) --target=x86_64-w64-windows-gnu -o addOne.win64.o
 	$(LLD) -flavor link /dll /noentry /nodefaultlib /noimplib /export:addOne /out:$(EXTLIB)/win64/addOne.dll addOne.win64.o
 	$(ADDONE) --target=x86_64-apple-macos13 -o addOne.darwin64.o
@@ -56,6 +61,7 @@ assert-binary = @file $(1) | grep -E '$(2)' | grep -E '$(3)' > /dev/null || (fil
 # on a machine that doesn't have the Modelica library installed.
 check-external-%: check-%
 	$(call assert-binary,$*.fmutmp/binaries/linux64/libaddOne.so,ELF 64-bit .*shared object,x86-64)
+	$(call assert-binary,$*.fmutmp/binaries/x86_64-freebsd/libaddOne.so,ELF 64-bit .*shared object,x86-64.*FreeBSD)
 	$(call assert-binary,$*.fmutmp/binaries/win64/addOne.dll,PE32\+ .*\(DLL\),x86-64)
 	$(call assert-binary,$*.fmutmp/binaries/darwin64/libaddOne.dylib,Mach-O 64-bit .*shared library,x86_64)
 	$(call assert-binary,$*.fmutmp/binaries/aarch64-darwin/libaddOne.dylib,Mach-O 64-bit .*shared library,arm64)
@@ -65,6 +71,7 @@ check-external-%: check-%
 check-%: %.fmu
 	unzip -q $< -d $*.fmutmp
 	$(call assert-binary,$*.fmutmp/binaries/linux64/$*.so,ELF 64-bit .*shared object,x86-64)
+	$(call assert-binary,$*.fmutmp/binaries/x86_64-freebsd/$*.so,ELF 64-bit .*shared object,x86-64.*FreeBSD)
 	$(call assert-binary,$*.fmutmp/binaries/win64/$*.dll,PE32\+ .*\(DLL\),x86-64)
 	$(call assert-binary,$*.fmutmp/binaries/darwin64/$*.dylib,Mach-O 64-bit .*shared library,x86_64)
 	$(call assert-binary,$*.fmutmp/binaries/aarch64-darwin/$*.dylib,Mach-O 64-bit .*shared library,arm64)

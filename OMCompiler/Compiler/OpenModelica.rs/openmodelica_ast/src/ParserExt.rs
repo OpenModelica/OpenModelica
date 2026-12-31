@@ -266,13 +266,23 @@ mod parse_cache {
         h
     }
 
-    pub fn entry(filename: &str, key: impl Hash, running_testsuite: bool) -> Option<Entry> {
+    /// Size and mtime.
+    pub fn meta(filename: &str) -> Option<(u64, Duration)> {
+        io::meta(filename)
+    }
+
+    pub fn entry(
+        filename: &str,
+        meta: Option<(u64, Duration)>,
+        key: impl Hash,
+        running_testsuite: bool,
+    ) -> Option<Entry> {
         let cache = cache(running_testsuite)?;
         #[cfg(target_arch = "wasm32")]
         if !filename.starts_with(&cache.root) {
             return None;
         }
-        let (len, mtime) = io::meta(filename)?;
+        let (len, mtime) = meta?;
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (filename, key).hash(&mut h);
         Some(Entry {
@@ -295,9 +305,19 @@ mod parse_cache {
         h
     }
 
+    thread_local! {
+        static BUFFER: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+    }
+
     /// A stale entry or one that does not decode counts as a miss.
     pub fn load(entry: &Entry) -> Option<(Absyn::Program, Vec<SyntaxMessage>)> {
-        let bytes = io::read(&entry.path)?;
+        let mut buffer = BUFFER.take();
+        let program = io::read(&entry.path, &mut buffer).and_then(|n| decode(entry, &buffer[..n]));
+        BUFFER.set(buffer);
+        program
+    }
+
+    fn decode(entry: &Entry, bytes: &[u8]) -> Option<(Absyn::Program, Vec<SyntaxMessage>)> {
         let body = bytes.strip_prefix(entry.header.as_slice())?;
         #[cfg(target_arch = "wasm32")]
         let body = {
@@ -416,8 +436,20 @@ mod parse_cache {
             Some((m.len(), m.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?))
         }
 
-        pub fn read(path: &Path) -> Option<Vec<u8>> {
-            std::fs::read(path).ok()
+        /// Reads into the start of `buffer`. A short read is the end of the file.
+        pub fn read(path: &Path, buffer: &mut Vec<u8>) -> Option<usize> {
+            use std::io::Read;
+            let mut file = std::fs::File::open(path).ok()?;
+            let mut len = 0;
+            loop {
+                if len == buffer.len() {
+                    buffer.resize((2 * len).max(1 << 20), 0);
+                }
+                len += file.read(&mut buffer[len..]).ok()?;
+                if len < buffer.len() {
+                    return Some(len);
+                }
+            }
         }
 
         pub fn open(path: &Path) -> Option<std::fs::File> {
@@ -475,12 +507,13 @@ mod parse_cache {
             Some((fs::len(path).ok()?, mtime))
         }
 
-        pub fn read(path: &Path) -> Option<Vec<u8>> {
-            fs::read(path.to_str()?).ok()
+        pub fn read(path: &Path, buffer: &mut Vec<u8>) -> Option<usize> {
+            *buffer = fs::read(path.to_str()?).ok()?;
+            Some(buffer.len())
         }
 
         pub fn open(path: &Path) -> Option<std::io::Cursor<Vec<u8>>> {
-            read(path).map(std::io::Cursor::new)
+            fs::read(path.to_str()?).ok().map(std::io::Cursor::new)
         }
 
         pub fn write(path: &Path, bytes: &[u8]) {
@@ -567,15 +600,11 @@ fn sanitize_source_bytes(bytes: Vec<u8>) -> (String, Option<Arc<[u8]>>) {
 /// `st.st_mtime` into every SOURCEINFO's lastModification — except under
 /// OPENMODELICA_BACKEND_STUBS, where it is pinned to 0.0 so bootstrapping
 /// sources are reproducible. getTimeStamp/reloadClass compare this value.
-fn file_timestamp(filename: &str) -> f64 {
+fn file_timestamp(mtime: Option<std::time::Duration>) -> f64 {
     if std::env::var_os("OPENMODELICA_BACKEND_STUBS").is_some_and(|v| v == "1") {
         return 0.0;
     }
-    openmodelica_wasi::fs::modified(filename)
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as f64)
-        .unwrap_or(0.0)
+    mtime.map_or(0.0, |d| d.as_secs() as f64)
 }
 
 /// `time(NULL)` for string parses, like parseString in Parser/parse.c. The wall
@@ -613,15 +642,18 @@ pub fn parse(
     // cannot write to are flagged read-only in their SOURCEINFO, so the
     // interactive API refuses to modify them.
     let readonly = !regular_file_writable(filename.as_str());
+    let meta = parse_cache::meta(filename.as_str());
+    let timestamp = file_timestamp(meta.map(|m| m.1));
     let cache_entry = parse_cache::entry(
         filename.as_str(),
+        meta,
         (
             acceptedGram,
             languageStandardInt,
             strict,
             readonly,
             encoding.as_str(),
-            file_timestamp(filename.as_str()).to_bits(),
+            timestamp.to_bits(),
         ),
         runningTestsuite,
     );
@@ -641,7 +673,7 @@ pub fn parse(
         infoFilename.as_str(),
         grammar,
         readonly,
-        file_timestamp(filename.as_str()),
+        timestamp,
     )
     .map_err(|_| "error");
     parser::set_source_encoding("");
@@ -701,7 +733,7 @@ pub fn parseexp(
         infoFilename.as_str(),
         grammar,
         readonly,
-        file_timestamp(filename.as_str()),
+        file_timestamp(parse_cache::meta(filename.as_str()).map(|m| m.1)),
     )
     .map_err(|_| "error");
     report_syntax_messages(infoFilename.as_str());
@@ -844,7 +876,8 @@ fn parse_encrypted(
         .and_then(|lve| lve::read_file(lve, library_path, filename))
         .ok_or("error")?;
     // Not through the parse cache, which would store the decrypted classes on disk.
-    run_parse(&src, filename, info_filename, grammar, false, file_timestamp(filename))
+    let timestamp = file_timestamp(parse_cache::meta(filename).map(|m| m.1));
+    run_parse(&src, filename, info_filename, grammar, false, timestamp)
 }
 
 #[cfg(not(encryption))]

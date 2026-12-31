@@ -77,9 +77,6 @@ simulate(TestAssert.TestErrorVariable); getErrorString();
 //     messages = "LOG_ASSERT        | warning | [<interactive>:7:5-7:76:writable]
 // |                 | |       | The following assertion has been violated during initialization at time 0.000000
 // |                 | |       | ((false)) --> \"Variable x is probably too big\"
-// LOG_ASSERT        | warning | [<interactive>:7:5-7:76:writable]
-// |                 | |       | The following assertion has been violated during initialization at time 0.000000
-// |                 | |       | ((false)) --> \"Variable x is probably too big\"
 // LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
 // LOG_SUCCESS       | info    | The simulation finished successfully.
 // "

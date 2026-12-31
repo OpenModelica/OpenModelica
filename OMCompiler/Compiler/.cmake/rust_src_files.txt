@@ -145,10 +145,12 @@ openmodelica_codegen/src/Codegen.rs
 openmodelica_codegen/src/Codegen/aux_fns.rs
 openmodelica_codegen/src/Codegen/c_src.rs
 openmodelica_codegen/src/Codegen/clif.rs
+openmodelica_codegen/src/Codegen/clif_spill.rs
 openmodelica_codegen/src/Codegen/entry.rs
 openmodelica_codegen/src/Codegen/equations.rs
 openmodelica_codegen/src/Codegen/events.rs
 openmodelica_codegen/src/Codegen/fmu_link.rs
+openmodelica_codegen/src/Codegen/inline.rs
 openmodelica_codegen/src/Codegen/jacobians.rs
 openmodelica_codegen/src/Codegen/link.rs
 openmodelica_codegen/src/Codegen/llvm.rs
@@ -232,7 +234,6 @@ openmodelica_codegen_c/src/CCodegen/initial.rs
 openmodelica_codegen_c/src/CCodegen/inputs.rs
 openmodelica_codegen_c/src/CCodegen/jacobian.rs
 openmodelica_codegen_c/src/CCodegen/linear.rs
-openmodelica_codegen_c/src/CCodegen/linearization.rs
 openmodelica_codegen_c/src/CCodegen/literals.rs
 openmodelica_codegen_c/src/CCodegen/main_file.rs
 openmodelica_codegen_c/src/CCodegen/makefile.rs
@@ -278,6 +279,11 @@ openmodelica_codegen_graphml/src/GraphML.handwritten.rs
 openmodelica_codegen_util/Cargo.toml
 openmodelica_codegen_util/src/Globals.rs
 openmodelica_codegen_util/src/SimCodeCodegenUtil.handwritten.rs
+openmodelica_codegen_util/src/dae_mode_groups.rs
+openmodelica_codegen_util/src/equation_dependencies.rs
+openmodelica_codegen_util/src/eval_dag.rs
+openmodelica_codegen_util/src/linear_model.rs
+openmodelica_codegen_util/src/record_members.rs
 openmodelica_codegen_wasm_jit/Cargo.toml
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/artifact.rs
@@ -783,6 +789,7 @@ openmodelica_util_datatypes_basic/src/unittests/list_tests.rs
 openmodelica_util_datatypes_basic/src/unittests/mod.rs
 openmodelica_util_datatypes_basic/src/unittests/mutable_cycle_drop_tests.rs
 openmodelica_util_datatypes_basic/src/unittests/mutable_tests.rs
+openmodelica_util_datatypes_basic/src/unittests/mutable_weak_tests.rs
 openmodelica_version/Cargo.toml
 openmodelica_version/src/lib.rs
 openmodelica_wasi/Cargo.toml
@@ -805,6 +812,7 @@ openmodelica_wasm_jit/src/dylink_wasmtime.rs
 openmodelica_wasm_jit/src/c_host.rs
 openmodelica_wasm_jit/src/c_host_wasmer.rs
 openmodelica_wasm_jit/src/c_fmu_host.rs
+openmodelica_wasm_jit/src/c_run.rs
 openmodelica_wasm_jit/src/engine_config.rs
 openmodelica_wasm_jit/src/ext_eval.rs
 openmodelica_wasm_jit/src/host.rs

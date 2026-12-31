@@ -89,6 +89,14 @@ extern void omc_fmu_setupDataStruc(DATA *data, threadData_t *threadData);
 #define NUMBER_OF_CLOCKS            (omc_fmu_model.nClocks)
 #define NUMBER_OF_EXTERNALFUNCTIONS (omc_fmu_model.nExternalFunctions)
 
+/* NULL for an FMU without Co-Simulation. The runtime module of wasm FMUs, which
+ * all models share, always has it. */
+#ifdef OMC_FMU_RUNTIME_MODULE
+#define CO_SIMULATION               (&omc_fmu_co_simulation)
+#else
+#define CO_SIMULATION               (omc_fmu_model.coSimulation)
+#endif
+
 /* FMI 3.0 value references are unique over all base types: the per-type value
  * references of FMI 2.0 shifted by the offsets below. Time follows the clocks,
  * then the event indicators. */

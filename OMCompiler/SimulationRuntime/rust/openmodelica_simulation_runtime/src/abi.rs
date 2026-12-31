@@ -234,6 +234,10 @@ pub struct EXTERNAL_INPUT {
     pub N: modelica_integer,
     pub n: modelica_integer,
     pub i: modelica_integer,
+    pub kind: *mut c_int,
+    pub eventTimes: *mut modelica_real,
+    pub nEvents: modelica_integer,
+    pub nextEventTime: modelica_real,
 }
 
 #[repr(C)]
@@ -569,8 +573,6 @@ pub struct EQUATION_INFO {
     pub parent: c_int,
     pub numVar: c_int,
     pub vars: *const *const c_char,
-    pub numVarUsed: c_int,
-    pub varsUsed: *const *const c_char,
 }
 
 #[repr(C)]
@@ -583,8 +585,7 @@ pub struct FUNCTION_INFO {
 #[repr(C)]
 pub struct MODEL_DATA_XML {
     pub fileName: *const c_char,
-    pub infoXMLData: *const c_char,
-    pub modelInfoXmlLength: usize,
+    pub initFile: *mut c_void,
     pub nFunctions: c_long,
     pub nEquations: c_long,
     pub nProfileBlocks: c_long,
@@ -916,6 +917,9 @@ pub struct SIMULATION_INFO {
     pub callStatistics: CALL_STATISTICS,
 
     pub workerSolveFlags: *mut SOLVE_FLAGS,
+
+    pub delayEvents: *mut c_void,
+    pub delayPhase: c_int,
 }
 
 #[repr(C)]

@@ -171,6 +171,120 @@ algorithm
   end for;
 end removeReplacements;
 
+public function removeOverlappingReplacements
+  "Removes the replacements of everything that changes when cref is assigned:
+   the variable itself, its parts, and what it is a part of. The subscripts of
+   the replaced variables must be constant."
+  input VariableReplacements repl;
+  input DAE.ComponentRef cref;
+algorithm
+  if isScalarElement(cref) then
+    removeReplacements(repl, getEnclosingCrefs(cref));
+  else
+    for key in UnorderedMap.keyList(repl.hashTable) loop
+      if crefsOverlap(key, cref) then
+        removeReplacement(repl, key);
+      end if;
+    end for;
+  end if;
+end removeOverlappingReplacements;
+
+protected function isScalarElement
+  "Returns true if the cref is one scalar with constant subscripts."
+  input DAE.ComponentRef cref;
+  output Boolean b;
+algorithm
+  b := match cref
+    case DAE.CREF_QUAL()
+      then hasAllSubscripts(cref.identType, cref.subscriptLst) and isScalarElement(cref.componentRef);
+    case DAE.CREF_IDENT()
+      then hasAllSubscripts(cref.identType, cref.subscriptLst) and
+           not Expression.isRecordType(Types.arrayElementType(cref.identType));
+    else false;
+  end match;
+end isScalarElement;
+
+protected function hasAllSubscripts
+  input DAE.Type ty;
+  input list<DAE.Subscript> subs;
+  output Boolean b;
+protected
+  list<DAE.Dimension> dims;
+algorithm
+  (_, dims) := TypesDump.flattenArrayType(ty);
+  b := listLength(subs) == listLength(dims) and Expression.subscriptConstants(subs);
+end hasAllSubscripts;
+
+protected function getEnclosingCrefs
+  "Returns the cref and everything that it is a part of, e.g.
+   a[1].b[2] -> {a, a.b, a.b[2], a[1], a[1].b, a[1].b[2]}"
+  input DAE.ComponentRef cref;
+  output list<DAE.ComponentRef> crefs = {};
+protected
+  list<DAE.Subscript> subs = ComponentReference.crefFirstSubs(cref), first_subs;
+  list<DAE.ComponentRef> rest;
+algorithm
+  rest := match cref
+    case DAE.CREF_QUAL() then getEnclosingCrefs(cref.componentRef);
+    else {};
+  end match;
+
+  for i in 0:listLength(subs) loop
+    first_subs := List.firstN(subs, i);
+
+    crefs := match cref
+      case DAE.CREF_QUAL()
+        then DAE.CREF_IDENT(cref.ident, cref.identType, first_subs) ::
+          listAppend(list(DAE.CREF_QUAL(cref.ident, cref.identType, first_subs, r) for r in rest), crefs);
+      case DAE.CREF_IDENT() then DAE.CREF_IDENT(cref.ident, cref.identType, first_subs) :: crefs;
+      else crefs;
+    end match;
+  end for;
+end getEnclosingCrefs;
+
+protected function crefsOverlap
+  "Returns true if one of the crefs can be a part of the other."
+  input DAE.ComponentRef cref1;
+  input DAE.ComponentRef cref2;
+  output Boolean overlap;
+algorithm
+  overlap := match (cref1, cref2)
+    case (DAE.CREF_QUAL(), DAE.CREF_QUAL())
+      then cref1.ident == cref2.ident and subscriptsOverlap(cref1.subscriptLst, cref2.subscriptLst) and
+           crefsOverlap(cref1.componentRef, cref2.componentRef);
+    case (DAE.CREF_QUAL(), DAE.CREF_IDENT())
+      then cref1.ident == cref2.ident and subscriptsOverlap(cref1.subscriptLst, cref2.subscriptLst);
+    case (DAE.CREF_IDENT(), DAE.CREF_QUAL())
+      then cref1.ident == cref2.ident and subscriptsOverlap(cref1.subscriptLst, cref2.subscriptLst);
+    case (DAE.CREF_IDENT(), DAE.CREF_IDENT())
+      then cref1.ident == cref2.ident and subscriptsOverlap(cref1.subscriptLst, cref2.subscriptLst);
+    else false;
+  end match;
+end crefsOverlap;
+
+protected function subscriptsOverlap
+  input list<DAE.Subscript> subs1;
+  input list<DAE.Subscript> subs2;
+  output Boolean overlap = true;
+protected
+  list<DAE.Subscript> rest = subs2;
+  DAE.Subscript s2;
+algorithm
+  for s1 in subs1 loop
+    if listEmpty(rest) then
+      return;
+    end if;
+
+    s2 :: rest := rest;
+
+    if Expression.subscriptConstant(s1) and Expression.subscriptConstant(s2) and
+       not ExpressionBasics.subscriptEqual({s1}, {s2}) then
+      overlap := false;
+      return;
+    end if;
+  end for;
+end subscriptsOverlap;
+
 public function addReplacements
   input VariableReplacements iRepl;
   input list<DAE.ComponentRef> inSrcs;
@@ -1145,6 +1259,52 @@ algorithm
  end match;
 end replaceCref;
 
+public function replaceSubscripts
+  "Replaces and simplifies the subscripts of a cref."
+  input output DAE.ComponentRef cref;
+  input VariableReplacements repl;
+algorithm
+  (cref, _) := replaceCrefSubs(cref, repl, NONE());
+  cref := simplifyCrefSubs(cref);
+end replaceSubscripts;
+
+protected function simplifyCrefSubs
+  input output DAE.ComponentRef cref;
+algorithm
+  () := match cref
+    case DAE.CREF_QUAL()
+      algorithm
+        cref.subscriptLst := list(simplifySub(s) for s in cref.subscriptLst);
+        cref.componentRef := simplifyCrefSubs(cref.componentRef);
+      then
+        ();
+
+    case DAE.CREF_IDENT()
+      algorithm
+        cref.subscriptLst := list(simplifySub(s) for s in cref.subscriptLst);
+      then
+        ();
+
+    else ();
+  end match;
+end simplifyCrefSubs;
+
+protected function simplifySub
+  input output DAE.Subscript sub;
+protected
+  DAE.Exp exp;
+algorithm
+  sub := match sub
+    case DAE.INDEX()
+      algorithm
+        (exp, _) := ExpressionSimplify.simplify(sub.exp);
+      then
+        DAE.INDEX(exp);
+
+    else sub;
+  end match;
+end simplifySub;
+
 protected function replaceCrefSubs
   input DAE.ComponentRef inCref;
   input VariableReplacements repl;
@@ -1779,10 +1939,10 @@ algorithm
       algorithm
         cre := Expression.crefExp(cr);
         (cre1,b1) := replaceExp(cre,repl,inFuncTypeExpExpToBooleanOption);
-        (cr1,_) := validWhenLeftHandSide(cre1,cre,cr);
         source := ElementSource.addSymbolicTransformationSubstitution(b1,source,cre,cre1);
         (cond1,b2) := replaceExp(cond,repl,inFuncTypeExpExpToBooleanOption);
-        (cond1,_) := ExpressionSimplify.condsimplify(b2,cond1);
+        (cr1,cond1) := validWhenLeftHandSide(cre1,cond1,cr);
+        (cond1,_) := ExpressionSimplify.condsimplify(b1 or b2,cond1);
         source := ElementSource.addSymbolicTransformationSubstitution(b2,source,cond,cond1);
         b := b1 or b2;
         wop1 := if b then BackendDAE.REINIT(cr1,cond1,source) else wop;
@@ -2275,9 +2435,9 @@ algorithm
     Option<DAE.Exp> equationBound;
     Option<Boolean> isProtected;
     Option<Boolean> finalPrefix;
-    Option<DAE.StartOrigin> startOrigin;
+    Option<DAE.StartOrigin> startOrigin, nominalOrigin;
   case DAE.VAR_ATTR_REAL(quantity,unit,displayUnit,min,max,start,fixed,nominal,stateSelectOption,uncertainOption,distributionOption,
-    equationBound,isProtected,finalPrefix,startOrigin)
+    equationBound,isProtected,finalPrefix,startOrigin,nominalOrigin)
     algorithm
     quantity := replaceOptionExp(quantity,repl);
     unit := replaceOptionExp(unit,repl);
@@ -2289,7 +2449,7 @@ algorithm
     nominal := replaceOptionExp(nominal,repl);
     equationBound := replaceOptionExp(equationBound,repl);
   then DAE.VAR_ATTR_REAL(quantity,unit,displayUnit,min,max,start,fixed,nominal,stateSelectOption,uncertainOption,distributionOption,
-    equationBound,isProtected,finalPrefix,startOrigin);
+    equationBound,isProtected,finalPrefix,startOrigin,nominalOrigin);
 
   case DAE.VAR_ATTR_INT(quantity,min,max,start,fixed,uncertainOption,distributionOption,
     equationBound,isProtected,finalPrefix,startOrigin)

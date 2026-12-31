@@ -239,8 +239,8 @@ public
   function split
     input output Connections conns;
   algorithm
-    conns.flows := List.mapFlat(conns.flows, Connector.split);
-    conns.connections := List.mapFlat(conns.connections, Connection.split);
+    conns.flows := listReverse(List.mapFlatReverse(conns.flows, Connector.split));
+    conns.connections := listReverse(List.mapFlatReverse(conns.connections, Connection.split));
   end split;
 
   function connectCount
@@ -288,8 +288,8 @@ public
       conns.flows := listReverseInPlace(flows);
       conns.connections := listReverseInPlace(connections);
     else
-      conns.flows := List.mapFlat(conns.flows, Connector.scalarize);
-      conns.connections := List.mapFlat(conns.connections, Connection.scalarize);
+      conns.flows := listReverse(List.mapFlatReverse(conns.flows, Connector.scalarize));
+      conns.connections := listReverse(List.mapFlatReverse(conns.connections, Connection.scalarize));
     end if;
   end scalarize;
 

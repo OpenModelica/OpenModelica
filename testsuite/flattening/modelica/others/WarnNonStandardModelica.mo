@@ -95,4 +95,12 @@ package WarnNonStandardModelica
   model IntegerAsEnumerationMatrix
     E e[1, 2] = [E.b, 1];
   end IntegerAsEnumerationMatrix;
+
+  model NegativeBase
+    constant Real x[2] = {(-0.5)^3.0, (-1.0)^(-2.0)};
+  end NegativeBase;
+
+  model NegativeBaseNotInteger
+    constant Real x = (-0.5)^1.5;
+  end NegativeBaseNotInteger;
 end WarnNonStandardModelica;

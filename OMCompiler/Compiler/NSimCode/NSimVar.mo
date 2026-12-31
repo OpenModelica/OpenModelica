@@ -120,7 +120,7 @@ public
       list<Expression> numArrayElement;
       Boolean isValueChangeable;
       Boolean isProtected;
-      Boolean hideResult;
+      Option<Boolean> hideResult;
       Boolean isEncrypted;
       Option<array<Integer>> inputIndex;
       Option<String> matrixName "if the varibale is a jacobian var, this is the corresponding matrix";
@@ -246,7 +246,8 @@ public
             numArrayElement     = list(layoutSizeExp(dim) for dim in Type.arrayDims(var.ty)),
             isValueChangeable   = isValueChangeable,
             isProtected         = Variable.isProtected(var),
-            hideResult          = var.backendinfo.annotations.hideResult,
+            hideResult          = if isNone(var.backendinfo.annotations.hideResult) and not Variable.isProtected(var)
+                                  then SOME(false) else var.backendinfo.annotations.hideResult,
             isEncrypted         = NFVariable.isEncrypted(var),
             inputIndex          = NONE(),
             matrixName          = NONE(),
@@ -562,7 +563,7 @@ public
         numArrayElement     = list(Expression.toString(e) for e in simVar.numArrayElement),
         isValueChangeable   = simVar.isValueChangeable,
         isProtected         = simVar.isProtected,
-        hideResult          = SOME(simVar.hideResult),
+        hideResult          = simVar.hideResult,
         isEncrypted         = simVar.isEncrypted,
         inputIndex          = simVar.inputIndex,
         initNonlinear       = false,  // TODO: Check what to add here!
@@ -732,8 +733,8 @@ public
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_REAL())
           algorithm
-            unit        := Util.applyOptionOrDefault(Util.applyOption(varAttr.unit,        Binding.getTypedExp), Expression.stringValue, "");
-            displayUnit := Util.applyOptionOrDefault(Util.applyOption(varAttr.displayUnit, Binding.getTypedExp), Expression.stringValue, "");
+            unit        := Util.applyOptionOrDefault(Util.applyOption(varAttr.unit,        Binding.getTypedExp), uniformString, "");
+            displayUnit := Util.applyOptionOrDefault(Util.applyOption(varAttr.displayUnit, Binding.getTypedExp), uniformString, "");
             min         := Util.applyOption(varAttr.min,     Binding.getTypedExp);
             max         := Util.applyOption(varAttr.max,     Binding.getTypedExp);
             start       := Util.applyOption(varAttr.start,   Binding.getTypedExp);
@@ -796,6 +797,21 @@ public
       end match;
     end parseAttributes;
 
+    function uniformString
+      "The value of a String attribute that is the same for all elements."
+      input Expression exp;
+      output String str;
+    algorithm
+      str := match exp
+        local
+          Expression body;
+        case Expression.CALL(call = Call.TYPED_ARRAY_CONSTRUCTOR(exp = body)) then uniformString(body);
+        case Expression.CALL() guard Call.isNamed(exp.call, "fill") then uniformString(listHead(Call.arguments(exp.call)));
+        case Expression.ARRAY() guard Expression.arrayAllEqual(exp) then uniformString(Expression.arrayFirstScalar(exp));
+        else Expression.stringValue(exp);
+      end match;
+    end uniformString;
+
     function parseComment
       input SCode.Comment absynComment;
       output String commentStr;
@@ -824,17 +840,17 @@ public
           backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER(), annotations = Annotations.ANNOTATIONS(fixedSize = true)))
         then (SOME(bindingExp), false, Causality.CALCULATED_PARAMETER);
 
-        // 1. parameter with constant binding -> start value is updated to the binding value. Value can be changed after sim
+        // 1. parameter with literal binding -> start value is updated to the binding value. Value can be changed after sim
         case Variable.VARIABLE(binding = Binding.TYPED_BINDING(variability = NFPrefixes.Variability.CONSTANT, bindingExp = bindingExp),
-          backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER()))
+          backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER())) guard(Expression.isLiteralXML(bindingExp))
         then (SOME(bindingExp), true, Causality.PARAMETER);
 
         // 2. just like 1. - FLAT_BINDING gets introduced by expanding/scalarizing
         case Variable.VARIABLE(binding = Binding.FLAT_BINDING(variability = NFPrefixes.Variability.CONSTANT, bindingExp = bindingExp),
-          backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER()))
+          backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER())) guard(Expression.isLiteralXML(bindingExp))
         then (SOME(bindingExp), true, Causality.PARAMETER);
 
-        // 3. parameter with non constant binding -> normal start value. Value cannot be changed after simulation
+        // 3. parameter with other binding -> normal start value. Value cannot be changed after simulation
         case Variable.VARIABLE(backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER()))
         then (start, false, Causality.CALCULATED_PARAMETER);
 
@@ -1189,7 +1205,7 @@ public
           ({constVars, intConstVars, boolConstVars, stringConstVars, enumConstVars}, simCodeIndices)      := createSimVarLists(varData.constants, simCodeIndices, SplitType.TYPE, VarType.SIMULATION);
           ({residualVars}, simCodeIndices)                                                                := createSimVarLists(residual_vars, simCodeIndices, SplitType.NONE, VarType.RESIDUAL);
           // The new backend has no separate top-level-output partition; outputs are
-          // algebraic/state/discrete variables flagged OUTPUT by parseBinding. Collect
+          // algebraic/state/discrete/alias variables flagged OUTPUT by parseBinding. Collect
           // them across ALL base types (real, integer, boolean, string, enum) for the
           // FMI inputVars/outputVars interface (used e.g. by the FMI 3.0 terminal
           // export and ModelStructure). The variables stay in their original lists too.
@@ -1199,7 +1215,9 @@ public
                           intAlgVars, intAlgVars2, intAlgVars3,
                           boolAlgVars, boolAlgVars2, boolAlgVars3,
                           stringAlgVars, stringAlgVars2, stringAlgVars3,
-                          enumAlgVars, enumAlgVars2, enumAlgVars3}),
+                          enumAlgVars, enumAlgVars2, enumAlgVars3,
+                          nonTrivialAlias, intNonTrivialAlias, boolNonTrivialAlias, stringNonTrivialAlias, enumNonTrivialAlias,
+                          aliasVars, intAliasVars, boolAliasVars, stringAliasVars, enumAliasVars}),
             SimVar.isOutputSimVar);
         then ();
         case BVariable.VAR_DATA_JAC() then ();

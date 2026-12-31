@@ -12,8 +12,8 @@ use openmodelica_codegen_util::SimCodeCodegenUtil as U;
 use openmodelica_frontend_types::{ClassInf, DAE};
 use openmodelica_simcode_types::{SimCode, SimCodeFunction, SimCodeVar};
 use openmodelica_text_writer::{TextWriter, push_int, write_file};
-use openmodelica_util::{Config, FMI, Flags, Settings, System, Util};
-use std::collections::HashMap;
+use openmodelica_util::{Config, FMI, Flags, MMath, Settings, System, Util};
+use std::collections::{HashMap, HashSet};
 use std::format;
 
 type Var = Ref<SimCodeVar::SimVar>;
@@ -103,7 +103,7 @@ pub fn numberOfEventIndicators(simCode: Ref<SimCode::SimCode>) -> Result<i32> {
     event_indicators(&simCode)
 }
 
-/// buildDescription.xml of an FMI 3.0 FMU with C sources.
+/// buildDescription.xml of an FMU with C sources. FMI 2.0.4 uses the format of FMI 3.0.
 pub fn buildDescription(sc: &Ref<SimCode::SimCode>, source_files: &List<ArcStr>) -> Result<String> {
     let id = model_name_prefix(sc);
     let zlib = source_files.iter().any(|f| f == "ModelicaExternalC/ModelicaMatIO.c");
@@ -223,7 +223,7 @@ fn fmi2_model_description(
                 w.lit("\"\nneedsExecutionTool=\"false\"\ncanHandleVariableCommunicationStepSize=\"true\"\ncanInterpolateInputs=\"true\"\nmaxOutputDerivativeOrder=\"");
                 w.int(U::maxOutputDerivativeOrder(sc, fmu_type)?);
                 w.lit("\"\ncanRunAsynchronuously=\"false\"\ncanBeInstantiatedOnlyOncePerProcess=\"false\"\ncanNotUseMemoryManagementFunctions=\"true\"\ncanGetAndSetFMUstate=\"true\"\ncanSerializeFMUstate=\"true\"\n");
-                w.lit(if md.experimental {
+                w.lit(if U::providesDirectionalDerivative(sc) {
                     "providesDirectionalDerivative=\"true\""
                 } else {
                     "providesDirectionalDerivative=\"false\""
@@ -610,6 +610,48 @@ fn str_int(s: ArcStr) -> Result<i64> {
     Ok(metamodelica::stringInt(s)? as i64)
 }
 
+/// The name of the variable that `v` is an alias of, or of `v`.
+fn alias_set(v: &SimCodeVar::SimVar) -> Result<String> {
+    let mut name = String::new();
+    U::push_fmi_name(
+        &mut name,
+        match &v.aliasvar {
+            SimCodeVar::AliasVariable::ALIAS { varName } => varName,
+            _ => &v.name,
+        },
+    )?;
+    Ok(name)
+}
+
+fn alias_units(vars: &SimCodeVar::SimVars) -> Result<HashMap<String, &str>> {
+    let mut units: HashMap<String, &str> = HashMap::new();
+    for v in vars.aliasVars.iter() {
+        if let SimCodeVar::AliasVariable::ALIAS { .. } = &v.aliasvar {
+            let unit = units.entry(alias_set(v)?).or_default();
+            if unit.is_empty() {
+                *unit = &v.unit;
+            }
+        }
+    }
+    if !units.is_empty() {
+        for vars in [
+            &vars.stateVars,
+            &vars.derivativeVars,
+            &vars.algVars,
+            &vars.discreteAlgVars,
+            &vars.paramVars,
+        ] {
+            for v in vars.iter().filter(|v| !v.unit.is_empty()) {
+                if let Some(unit) = units.get_mut(&alias_set(v)?) {
+                    *unit = &v.unit;
+                }
+            }
+        }
+    }
+    units.retain(|_, unit| !unit.is_empty());
+    Ok(units)
+}
+
 /// What the variables of one modelDescription.xml share.
 struct Md<'a> {
     sc: &'a Ref<SimCode::SimCode>,
@@ -618,6 +660,8 @@ struct Md<'a> {
     export_clocks: bool,
     /// Each unit definition and its dimensions.
     units: HashMap<&'a str, (&'a SimCode::UnitDefinition, String)>,
+    /// The unit of each set of Real alias variables, by the name of its variable.
+    alias_units: HashMap<String, &'a str>,
     states: Vec<&'a Var>,
 }
 
@@ -636,6 +680,7 @@ impl<'a> Md<'a> {
             force_attributes: Flags::isSet(Flags::DUMP_FORCE_FMI_ATTRIBUTES.clone())?,
             export_clocks: Flags::getConfigBool(Flags::EXPORT_CLOCKS_IN_MODELDESCRIPTION.clone())?,
             units,
+            alias_units: alias_units(&info.vars)?,
             states: info.vars.stateVars.iter().collect(),
         })
     }
@@ -808,7 +853,7 @@ impl<'a> Md<'a> {
                 &vars.stringParamVars,
                 &vars.stringAliasVars,
             ] {
-                w.try_lines(group.iter(), |w, v| self.scalar_variable(w, v))?;
+                w.try_lines(group.iter(), |w, v| self.scalar_variable(w, v, 0))?;
                 w.soft_nl();
             }
             System::tmpTickReset(0);
@@ -847,10 +892,11 @@ impl<'a> Md<'a> {
         Ok(())
     }
 
-    fn scalar_variable(&self, w: &mut TextWriter, v: &Var) -> Result<()> {
+    /// `element`: the position of `v` in its array variable.
+    fn scalar_variable(&self, w: &mut TextWriter, v: &Var, element: i32) -> Result<()> {
         if let DAE::Type::T_ARRAY { .. } = &*v.type_ {
-            return w.try_lines(U::getScalarElements(v.clone())?.iter(), |w, v| {
-                self.scalar_variable(w, v)
+            return w.try_lines((0..).zip(U::getScalarElements(v.clone())?.iter()), |w, (i, v)| {
+                self.scalar_variable(w, v, i)
             });
         }
         if is_dummy(&v.name) || v.exportVar.is_none() {
@@ -863,14 +909,14 @@ impl<'a> Md<'a> {
             self.scalar_variable_attributes(w, v)?;
             w.lit(">\n");
             match &*v.type_ {
-                DAE::Type::T_REAL { .. } => self.scalar_type(w, v, "<Real")?,
-                DAE::Type::T_INTEGER { .. } => self.scalar_type(w, v, "<Integer")?,
-                DAE::Type::T_BOOL { .. } => self.scalar_type(w, v, "<Boolean")?,
-                DAE::Type::T_STRING { .. } => self.scalar_type(w, v, "<String")?,
+                DAE::Type::T_REAL { .. } => self.scalar_type(w, v, "<Real", element)?,
+                DAE::Type::T_INTEGER { .. } => self.scalar_type(w, v, "<Integer", element)?,
+                DAE::Type::T_BOOL { .. } => self.scalar_type(w, v, "<Boolean", element)?,
+                DAE::Type::T_STRING { .. } => self.scalar_type(w, v, "<String", element)?,
                 DAE::Type::T_ENUMERATION { path: p, .. } => {
                     w.lit("<Enumeration declaredType=\"");
                     path(w, p);
-                    self.scalar_type(w, v, "\"")?;
+                    self.scalar_type(w, v, "\"", element)?;
                 }
                 _ => w.lit("UNKOWN_TYPE"),
             }
@@ -944,22 +990,36 @@ impl<'a> Md<'a> {
     }
 
     /// The type element of a ScalarVariable, from `open` to "/>".
-    fn scalar_type(&self, w: &mut TextWriter, v: &Var, open: &str) -> Result<()> {
+    fn scalar_type(&self, w: &mut TextWriter, v: &Var, open: &str, element: i32) -> Result<()> {
         w.lit(open);
         self.start2(w, v);
         if let BackendDAE::VarKind::STATE_DER { .. } = &v.varKind {
             w.lit(" derivative=\"");
-            w.int(self.state_index(v.index)?);
+            w.int(self.state_index(v.index)? + element);
             w.lit("\"");
         }
         constant_attr(w, "min", &v.minValue, false);
         constant_attr(w, "max", &v.maxValue, false);
         constant_attr(w, "nominal", &v.nominalValue, true);
-        self.unit(w, v);
+        self.unit2(w, v)?;
         if v.relativeQuantity {
             w.lit(" relativeQuantity=\"true\"");
         }
         w.lit("/>");
+        Ok(())
+    }
+
+    /// FMI 2.0: all variables of an alias set have the same unit.
+    fn unit2(&self, w: &mut TextWriter, v: &SimCodeVar::SimVar) -> Result<()> {
+        if v.unit.is_empty()
+            && !self.alias_units.is_empty()
+            && let DAE::Type::T_REAL { .. } = &*v.type_
+            && let Some(unit) = self.alias_units.get(&alias_set(v)?)
+        {
+            xml_attr(w, "unit", unit);
+        } else {
+            self.unit(w, v);
+        }
         Ok(())
     }
 
@@ -1010,18 +1070,49 @@ impl<'a> Md<'a> {
             w.lit("<ModelStructure>\n</ModelStructure>");
             return;
         };
+        let vars = &self.sc.modelInfo.vars;
+        let mut sizes = HashMap::new();
+        for group in [
+            &vars.stateVars,
+            &vars.derivativeVars,
+            &vars.algVars,
+            &vars.discreteAlgVars,
+            &vars.paramVars,
+            &vars.aliasVars,
+            &vars.intAlgVars,
+            &vars.intParamVars,
+            &vars.intAliasVars,
+            &vars.boolAlgVars,
+            &vars.boolParamVars,
+            &vars.boolAliasVars,
+        ] {
+            for v in group.iter() {
+                if let (DAE::Type::T_ARRAY { .. }, Some(i)) = (&*v.type_, v.fmi_index) {
+                    sizes.insert(
+                        i,
+                        v.numArrayElement.iter().filter_map(|d| d.parse::<i32>().ok()).product(),
+                    );
+                }
+            }
+        }
         w.lit("<ModelStructure>\n");
         w.indent(2, |w| {
             let deps = ms.hasDependencies;
-            unknowns2(w, "Outputs", &ms.fmiOutputs.fmiUnknownsList, deps);
+            unknowns2(w, "Outputs", &ms.fmiOutputs.fmiUnknownsList, deps, &sizes);
             w.soft_nl();
-            unknowns2(w, "Derivatives", &ms.fmiDerivatives.fmiUnknownsList, deps);
+            unknowns2(w, "Derivatives", &ms.fmiDerivatives.fmiUnknownsList, deps, &sizes);
             w.soft_nl();
             if self.export_clocks {
-                unknowns2(w, "DiscreteStates", &ms.fmiDiscreteStates.fmiUnknownsList, deps);
+                unknowns2(w, "DiscreteStates", &ms.fmiDiscreteStates.fmiUnknownsList, deps, &sizes);
             }
             w.soft_nl();
-            unknowns2(w, "InitialUnknowns", &ms.fmiInitialUnknowns.fmiUnknownsList, deps);
+            unknowns2(
+                w,
+                "InitialUnknowns",
+                &ms.fmiInitialUnknowns.fmiUnknownsList,
+                deps,
+                &sizes,
+            );
             w.soft_nl();
         });
         w.lit("</ModelStructure>");
@@ -1576,17 +1667,25 @@ fn rational_sub_clocks(w: &mut TextWriter, p: &SimCode::ClockedPartition, counte
     });
 }
 
-/// The factor and the shift of a sub-clock.
+/// The factor of a sub-clock and its shift in intervals of the sub-clock.
 fn sub_clock(sp: &SimCode::SubPartition) -> Option<(i32, i32, i32, i32)> {
     match &sp.subClock {
         BackendDAE::SubClock::SUBCLOCK { factor, shift, .. } => {
+            let shift = MMath::divRational(shift.clone(), factor.clone()).ok()?;
             Some((factor.nom, factor.denom, shift.nom, shift.denom))
         }
         _ => None,
     }
 }
 
-fn unknowns2(w: &mut TextWriter, element: &str, unknowns: &List<SimCode::FmiUnknown>, deps: bool) {
+/// `sizes`: the number of elements of the variables that are arrays, by their index.
+fn unknowns2(
+    w: &mut TextWriter,
+    element: &str,
+    unknowns: &List<SimCode::FmiUnknown>,
+    deps: bool,
+    sizes: &HashMap<i32, i32>,
+) {
     if unknowns.is_empty() {
         return;
     }
@@ -1594,9 +1693,14 @@ fn unknowns2(w: &mut TextWriter, element: &str, unknowns: &List<SimCode::FmiUnkn
     w.lit(element);
     w.lit(">\n");
     w.indent(2, |w| {
-        w.lines(unknowns.iter(), |w, u| {
+        let listed: HashSet<i32> = unknowns.iter().map(|u| u.index).collect();
+        let elements = unknowns
+            .iter()
+            .flat_map(|u| (0..sizes.get(&u.index).copied().unwrap_or(1)).map(move |i| (u, u.index + i)))
+            .filter(|(u, index)| *index == u.index || !listed.contains(index));
+        w.lines(elements, |w, (u, index)| {
             w.lit("<Unknown index=\"");
-            w.int(u.index);
+            w.int(index);
             w.lit("\"");
             if deps {
                 w.lit(" dependencies=\"");

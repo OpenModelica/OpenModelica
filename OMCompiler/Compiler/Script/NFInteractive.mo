@@ -54,8 +54,7 @@ import DAE;
 import Error;
 import ErrorTypes;
 import Expression;
-import Global;
-import MutableWeak;
+import NFApi;
 import NFCall;
 import NFCeval;
 import NFExpression;
@@ -106,12 +105,12 @@ algorithm
   try
     result := evaluateStatement(statement);
   else
-    releaseClearedScope();
     NFInstContext.restoreApiMode(api_mode);
+    NFApi.releaseScopes(api_mode);
     fail();
   end try;
-  releaseClearedScope();
   NFInstContext.restoreApiMode(api_mode);
+  NFApi.releaseScopes(api_mode);
 end evaluate;
 
 function evaluateStatement
@@ -138,15 +137,6 @@ algorithm
     else "";
   end match;
 end evaluateStatement;
-
-function releaseClearedScope
-  "clear() and clearProgram() drop the top scope but leave its nodes to the
-   end of the statement, which may still be evaluating in it."
-algorithm
-  if listEmpty(getGlobalRoot(Global.instNFNodeCacheIndex)) then
-    MutableWeak.clearRoots();
-  end if;
-end releaseClearedScope;
 
 function valueExp
   "A value of a script variable as an expression, for a value that

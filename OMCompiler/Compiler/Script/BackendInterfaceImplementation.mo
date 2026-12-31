@@ -47,9 +47,7 @@ protected
 import BackendInterface;
 import BackendCevalInterface;
 import CevalScript;
-import NFApi;
 import NFInteractive;
-import NFScriptVariables;
 import SymbolTable;
 
 public function initializeBackendInterface
@@ -82,21 +80,6 @@ function evalScriptingFunction
   input SourceInfo info;
   output Values.Value result;
 algorithm
-  // The script loop releases the nodes of the scope it evaluates in once the
-  // statement is done, see NFInteractive.evaluate.
-  if name == "clear" then
-    SymbolTable.reset();
-    NFScriptVariables.clear();
-    NFApi.clearCache(releaseNodes = false);
-    result := Values.BOOL(true);
-    return;
-  elseif name == "clearProgram" then
-    SymbolTable.clearProgram();
-    NFApi.clearCache(releaseNodes = false);
-    result := Values.BOOL(true);
-    return;
-  end if;
-
   result := CevalScript.cevalInteractiveFunctions2(name, args, Absyn.MSG(info));
 end evalScriptingFunction;
 

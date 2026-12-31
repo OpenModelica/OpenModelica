@@ -972,6 +972,10 @@ La copia locale e il suo stato di sincronizzazione vengono rimossi. Nel cloud no
         <source>Specify the indexes below to connect to the parts of the connectors.</source>
         <translation>Specificare gli indici qui sotto per connettersi alle parti dei connettori.</translation>
     </message>
+    <message>
+        <source>The size of &lt;b&gt;%1&lt;/b&gt; is not known, so the number of connections can not be set. Select one element or declare &lt;b&gt;%1&lt;/b&gt; with a size.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>CreateModelDialog</name>
@@ -3420,6 +3424,12 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <translation>Piattaforme</translation>
     </message>
     <message>
+        <source>Note: With the target language cranelift, the FMU contains only the native binaries of the selected platforms.
+With wasm-jit, it also contains the WebAssembly binary, and a platform is optional.
+With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Comma separated list of additional platforms</source>
         <translation>Elenco di piattaforme aggiuntive separate da virgola</translation>
     </message>
@@ -3464,14 +3474,6 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
 and is exported as FMI 3.0 (fmi-ls-wasm).</source>
         <translation>Nota: qui non è disponibile alcuna piattaforma nativa; la FMU contiene solo il binario WebAssembly
 e viene esportata come FMI 3.0 (fmi-ls-wasm).</translation>
-    </message>
-    <message>
-        <source>Note: The FMU always contains the WebAssembly binary.
-The listed platforms have a precompiled FMU driver and are added as native binaries.
-With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
-        <translation>Nota: la FMU contiene sempre il binario WebAssembly.
-Le piattaforme elencate hanno un driver FMU precompilato e vengono aggiunte come binari nativi.
-Se non è selezionata alcuna piattaforma, la FMU viene esportata come FMI 3.0 (fmi-ls-wasm).</translation>
     </message>
     <message>
         <source>Note: The simulation code targets cranelift and llvm build the FMU for every platform without a C compiler.
@@ -6842,10 +6844,6 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>OMSens is not supported on macOS</source>
-        <translation>OMSens non è supportato su macOS</translation>
-    </message>
-    <message>
         <source>CRML Testsuite</source>
         <translation>Testsuite CRML</translation>
     </message>
@@ -8347,6 +8345,13 @@ Impostare l&apos;eseguibile Python in cui è installato omuq in Strumenti &gt; O
     </message>
 </context>
 <context>
+    <name>OutputPlainTextEdit</name>
+    <message>
+        <source>Wrap Lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>Parameter</name>
     <message>
         <source>Edit</source>
@@ -9129,10 +9134,6 @@ Impostare il valore a 0 per non avere alcun ritardo.</translation>
         <translation>Ricerca degli zeri</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>Riavvio dopo un evento</translation>
     </message>
@@ -9163,6 +9164,14 @@ Impostare il valore a 0 per non avere alcun ritardo.</translation>
     <message>
         <source>Interval:</source>
         <translation>Intervallo:</translation>
+    </message>
+    <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida, cvode and gbode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, gbode</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>C/C++ Compiler Flags (Optional):</source>
@@ -9235,10 +9244,6 @@ Può causare un elevato overhead, ma nessun valore viene perso.</translation>
     <message>
         <source>Specifies the embedded server port.</source>
         <translation>Specifica la porta del server integrato.</translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation>Attiva il riavvio del metodo di integrazione dopo un evento, usato dai metodi: dassl, ida</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -10233,6 +10238,14 @@ Variabilità: %4</translation>
     <message>
         <source>Open debugger for the equation</source>
         <translation>Apre il debugger per l&apos;equazione</translation>
+    </message>
+    <message>
+        <source>Show all variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removes the filter of the variables</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>No plot window is active for plotting. Please select a plot window or open a new one.</source>

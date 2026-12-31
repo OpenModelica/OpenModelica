@@ -1,0 +1,75 @@
+// name: fixedAlias
+// keywords: NBackend, alias, fixed, start
+// status: correct
+//
+// Two or more variables of an alias set are fixed, #16674.
+//
+
+loadString("package FixedAlias
+  model Continuous \"no fixed variable is kept\"
+    Real x(start = 1, fixed = true);
+    Real y(start = -1, fixed = true);
+    Real z(stateSelect = StateSelect.always);
+  equation
+    x = z;
+    y = -z;
+    der(z) = -z;
+  end Continuous;
+
+  block Edge
+    input Boolean u(start = false, fixed = true);
+    output Boolean y;
+  equation
+    y = edge(u);
+  end Edge;
+
+  model Discrete \"pre(e1.u) and pre(e2.u) are false\"
+    Boolean b = time > 0.5;
+    Edge e1(u = b);
+    Edge e2(u = not b);
+    Integer n1(start = 0, fixed = true);
+    Integer n2(start = 0, fixed = true);
+  equation
+    when e1.y then
+      n1 = pre(n1) + 1;
+    end when;
+    when {initial(), e2.y} then
+      n2 = if e2.y then pre(n2) + 1 else pre(n2);
+    end when;
+  end Discrete;
+end FixedAlias;"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+
+simulate(FixedAlias.Continuous, stopTime=1); getErrorString();
+val(x, 0); val(y, 0); val(z, 1);
+simulate(FixedAlias.Discrete, stopTime=1); getErrorString();
+val(n1, 1); val(n2, 1);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FixedAlias.Continuous_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FixedAlias.Continuous', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: NBAlias.setStartFixed: Multiple variables are fixed and have identical start values. Use -d=dumprepl for more information.
+// "
+// 1.0
+// -1.0
+// 0.36788056199872476
+// record SimulationResult
+//     resultFile = "FixedAlias.Discrete_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FixedAlias.Discrete', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.0
+// 1.0
+// endResult

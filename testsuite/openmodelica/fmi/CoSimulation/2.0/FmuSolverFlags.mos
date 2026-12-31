@@ -1,0 +1,65 @@
+// name:     FmuSolverFlags
+// keywords: fmu export cvode co-simulation flags
+// status: correct
+// teardown_command: rm -rf FmuSolverFlags_* FmuSolverFlags.fmu FmuSolverFlagsOrder.fmu FmuSolverFlagsOrder_* FmuSolverFlagsAdams.fmu FmuSolverFlagsAdams_* FmuSolverFlagsWrong.fmu FmuSolverFlagsWrong_* FmuSolverFlagsBom.fmu
+//
+// CVODE in a Co-Simulation FMU uses the simulation flags in the flags file.
+//
+
+loadString("
+model FmuSolverFlags
+  Real x(start = 1, fixed = true);
+  Real y(start = 0, fixed = true);
+equation
+  der(x) = -x + sin(20*time);
+  der(y) = x - y;
+end FmuSolverFlags;
+"); getErrorString();
+
+buildModelFMU(FmuSolverFlags, version="2.0", fmuType="cs", platforms={"static"}); getErrorString();
+setCommandLineOptions("--fmiFlags=s:cvode,maxIntegrationOrder:1"); getErrorString();
+buildModelFMU(FmuSolverFlags, version="2.0", fmuType="cs", fileNamePrefix="FmuSolverFlagsOrder", platforms={"static"}); getErrorString();
+setCommandLineOptions("--fmiFlags=s:cvode,cvodeLinearMultistepMethod:CV_ADAMS,initialStepSize:1e-5"); getErrorString();
+buildModelFMU(FmuSolverFlags, version="2.0", fmuType="cs", fileNamePrefix="FmuSolverFlagsAdams", platforms={"static"}); getErrorString();
+// The maximum is 5 for BDF.
+setCommandLineOptions("--fmiFlags=s:cvode,maxIntegrationOrder:7"); getErrorString();
+buildModelFMU(FmuSolverFlags, version="2.0", fmuType="cs", fileNamePrefix="FmuSolverFlagsWrong", platforms={"static"}); getErrorString();
+
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuSolverFlags.py FmuSolverFlags_out.txt FmuSolverFlags.fmu FmuSolverFlagsOrder.fmu FmuSolverFlagsAdams.fmu FmuSolverFlagsWrong.fmu > FmuSolverFlags_py.log 2>&1"); getErrorString();
+readFile("FmuSolverFlags_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// "FmuSolverFlags.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// true
+// ""
+// "FmuSolverFlagsOrder.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// true
+// ""
+// "FmuSolverFlagsAdams.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// true
+// ""
+// "FmuSolverFlagsWrong.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "default: error < 3e-5: True
+// first order: error > 3e-5: True
+// Adams: error < 3e-5: True, other result: True
+// first order, with a byte order mark: same result: True
+// wrong order: not instantiated: True
+// "
+// ""
+// endResult

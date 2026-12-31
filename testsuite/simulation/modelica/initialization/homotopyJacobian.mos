@@ -1,0 +1,40 @@
+// name:     homotopyJacobian
+// keywords: initialization homotopy Jacobian
+// status:   correct
+// teardown_command: rm -rf homotopyJacobian_* homotopyJacobian homotopyJacobian.exe homotopyJacobian.c homotopyJacobian.o homotopyJacobian.makefile homotopyJacobian.libs homotopyJacobian.log output.log
+//
+// The Jacobian of the initial system also needs the derivatives of the
+// simplified expressions.
+
+loadString("
+model homotopyJacobian \"switch from a simple to a temperature dependent resistor\"
+  Real i(start = 1), v(start = 1), ia(start = 1), va(start = 1);
+  Real is(start = 1), vs(start = 1), T(start = 293);
+equation
+  10 - v = i;
+  v = homotopy(va, vs);
+  i = homotopy(ia, is);
+  0 = homotopy(is, ia);
+  va = 2*(1 + 0.004*(T - 293))*ia;
+  T = 293 + va*ia/2;
+  vs = 2*is;
+end homotopyJacobian;
+"); getErrorString();
+
+simulate(homotopyJacobian, stopTime = 1); getErrorString();
+// residuals of the actual equations
+{abs(10 - val(v, 0) - val(ia, 0)) < 1e-6, abs(val(v, 0) - 2*(1 + 0.004*(val(T, 0) - 293))*val(ia, 0)) < 1e-6, abs(val(T, 0) - 293 - val(v, 0)*val(ia, 0)/2) < 1e-6};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "homotopyJacobian_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'homotopyJacobian', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully with 3 homotopy steps.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {true, true, true}
+// endResult

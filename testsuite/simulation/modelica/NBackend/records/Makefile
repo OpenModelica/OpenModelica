@@ -14,9 +14,16 @@ record_arrays.mos \
 RecordCausality.mos \
 AliasRecord.mos \
 recordConstantArgument.mos \
+recordConstructor.mos \
 recordArrayFunctionCall.mos \
 recordFieldSolve.mos \
 recordArrayFieldSize.mos \
+recordMemberForms.mos \
+recordArrayConstructor.mos \
+recordArrayDiscreteField.mos \
+nestedRecordArrays.mos \
+extendedRecordBinding.mos \
+innerRecordArrayBinding.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

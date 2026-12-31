@@ -445,11 +445,19 @@ pub(super) fn compile_math_builtin(
         }
         "sample" => {
             need_args(&argv, 3, name)?;
-            let DAE::Exp::ICONST { integer } = &**argv[0] else {
-                return Err("Codegen: `sample` index must be an integer literal");
-            };
             // C's `samples[index - 1]`: the expression's index is 1-based into
             // the samples array, which the driver fills in `timeEvents` order.
+            let DAE::Exp::ICONST { integer } = &**argv[0] else {
+                let first = ctx.sim()?.sample_active_off;
+                ctx.emit_sim_addr(first)?;
+                let w = compile_exp(ctx, argv[0])?;
+                coerce(ctx, w, WTy::I32);
+                ctx.emit(we::Instruction::I32Const(1));
+                ctx.emit(we::Instruction::I32Sub);
+                ctx.emit(Op::PtrIndex(4));
+                ctx.emit(we::Instruction::I32Load(mem_arg(0, 2)));
+                return Ok(SigTy::Bool);
+            };
             let n_samples = ctx.sim()?.n_samples;
             let k = u32::try_from(*integer - 1)
                 .ok()
@@ -460,8 +468,8 @@ pub(super) fn compile_math_builtin(
             ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
             Ok(SigTy::Bool)
         }
-        "interval" | "firstTick" if argv.len() <= 1 => {
-            super::c_clocks::emit_sub_clock_builtin(ctx, name == "firstTick")
+        "interval" | "firstTick" if argv.len() <= 2 => {
+            super::c_clocks::emit_sub_clock_builtin(ctx, &argv, name == "firstTick")
         }
         "$_clkfire" => {
             need_args(&argv, 1, name)?;

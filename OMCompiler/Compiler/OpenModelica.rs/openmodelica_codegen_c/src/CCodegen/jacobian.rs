@@ -4,9 +4,11 @@ use super::prelude::*;
 
 pub(crate) fn function_analytic_jacobians(
     w: &mut W,
-    jacobian_matrices: &List<Ref<SimCode::JacobianMatrix>>,
+    sc: &Ref<SimCode::SimCode>,
     prefix: &str,
+    clocks: &U::SystemClocks,
 ) -> Result<()> {
+    let jacobian_matrices = &sc.jacobianMatrices;
     let initialjac_mats = text(|w| {
         w.try_lines(jacobian_matrices.iter(), |w, it| {
             let is_resizable = matches!(&it.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. });
@@ -70,10 +72,20 @@ pub(crate) fn function_analytic_jacobians(
                 &it.columns,
                 &it.seedVars,
                 &it.matrixName,
-                it.partitionIndex,
+                clocks.of_jacobian(&it.matrixName),
                 &it.crefsHT,
                 prefix,
-            )
+                sc,
+            )?;
+            if it.matrixName == "A" {
+                let signature = cat!(
+                    symbol_name(prefix, "JacA_DAG"),
+                    "(DATA* data, threadData_t* threadData, JACOBIAN* jacobian)"
+                );
+                w.lit("\n\n");
+                eval_dag_function(w, &signature, "jacobian->dag", &U::jacobian_eval_dag(it, sc)?)?;
+            }
+            Ok(())
         })
     })?;
     let jac_generic_calls = text(|w| {
@@ -177,7 +189,7 @@ pub(crate) fn generate_matrix(
     jacobian_column: &List<Ref<SimCode::JacobianColumn>>,
     seed_vars: &List<Ref<SimVar>>,
     matrixname: &ArcStr,
-    part_idx: i32,
+    clock: Clock,
     jac_ht: &Option<(
         Array<List<(Ref<Cr>, i32)>>,
         (i32, i32, Array<Option<(Ref<Cr>, Ref<SimVar>)>>),
@@ -190,6 +202,7 @@ pub(crate) fn generate_matrix(
         ),
     )>,
     prefix: &str,
+    sc: &Ref<SimCode::SimCode>,
 ) -> Result<()> {
     let n_rows = join(jacobian_column.iter(), "", |it| Ok(istr(it.numberOfResultVars)))?;
     if n_rows == "0" {
@@ -198,10 +211,7 @@ pub(crate) fn generate_matrix(
             "_column(DATA* data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian)\n"
             "{\n"
             "  return 0;\n"
-            "}\n"
-            "\n"
-            "void ", symbol_name(prefix, "Jac"), matrixname,
-            "_DAG(DATA* data, threadData_t* threadData, JACOBIAN* jacobian) { /* empty */ }"
+            "}"
         );
     } else {
         if seed_vars.is_empty() {
@@ -210,10 +220,7 @@ pub(crate) fn generate_matrix(
                 "_column(DATA* data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian)\n"
                 "{\n"
                 "  return 0;\n"
-                "}\n"
-                "\n"
-                "void ", symbol_name(prefix, "Jac"), matrixname,
-                "_DAG(DATA* data, threadData_t* threadData, JACOBIAN* jacobian) { /* empty */ }"
+                "}"
             );
         } else {
             let jac_mats = text(|w| {
@@ -222,18 +229,14 @@ pub(crate) fn generate_matrix(
                         w,
                         &it.columnEqns,
                         &it.constantEqns,
-                        part_idx,
+                        clock,
                         &U::createJacContext(matrixname.clone(), jac_ht.clone()),
                         prefix,
+                        sc,
                     )
                 })
             })?;
-            let jac_dag = text(|w| {
-                w.try_lines(jacobian_column.iter(), |w, it| {
-                    function_jac_dag(w, &it.columnEqns, matrixname, prefix)
-                })
-            })?;
-            wr!(w; &jac_mats, SNL, NL, &jac_dag);
+            wr!(w; &jac_mats);
         }
     }
     Ok(())
@@ -271,9 +274,10 @@ pub(crate) fn function_jac(
     w: &mut W,
     jac_equations: &List<Ref<Eq>>,
     constant_eqns: &List<Ref<Eq>>,
-    base_idx: i32,
+    clock: Clock,
     ctx: &Context,
     prefix: &str,
+    sc: &Ref<SimCode::SimCode>,
 ) -> Result<()> {
     if let Context::JACOBIAN_CONTEXT { name, .. } = ctx {
         let mut chunks = W::buffer();
@@ -289,13 +293,9 @@ pub(crate) fn function_jac(
             )
         })?;
         w.lit("/* constant equations */\n");
-        w.try_iter_idx(constant_eqns.iter(), 0, "\n", |w, sub_idx, eq| {
-            equation_impl(w, base_idx, sub_idx, eq, ctx, prefix)
-        })?;
+        jacobian_equations(w, constant_eqns, clock, ctx, prefix, sc)?;
         wr!(w; SNL, "/* dynamic equations */\n");
-        w.try_iter_idx(jac_equations.iter(), 0, "\n", |w, sub_idx, eq| {
-            equation_impl(w, base_idx, sub_idx, eq, ctx, prefix)
-        })?;
+        jacobian_equations(w, jac_equations, clock, ctx, prefix, sc)?;
         wr!(w;
             SNL,
             NL,
@@ -318,28 +318,28 @@ pub(crate) fn function_jac(
     Ok(())
 }
 
-pub(crate) fn function_jac_dag(w: &mut W, eqs: &List<Ref<Eq>>, name: &str, prefix: &str) -> Result<()> {
-    let ixs = join(eqs.iter(), ", ", |eq| equation_index_general(eq))?;
-    wr!(w;
-        "void ", symbol_name(prefix, "Jac"), name,
-        "_DAG(DATA* data, threadData_t* threadData, JACOBIAN* jacobian)\n"
-        "{\n"
-    );
-    w.try_indent(2, |w| {
-        w.lit("const size_t eqMap[] = {");
-        if !ixs.is_empty() {
-            wr!(w; &ixs);
-        } else {
-            w.lit("0");
-        }
-        wr!(w;
-            "};\n"
-            "buildEvalDAG_Jac(jacobian, data->modelData, ", eqs.len(), ", eqMap);\n"
-        );
-        Ok(())
-    })?;
-    w.lit("}");
-    Ok(())
+/// Writes the equations to `w`, or to files if there are more than `--equationsPerFile`.
+fn jacobian_equations(
+    w: &mut W,
+    eqs: &List<Ref<Eq>>,
+    clock: Clock,
+    ctx: &Context,
+    prefix: &str,
+    sc: &Ref<SimCode::SimCode>,
+) -> Result<()> {
+    if eqs.len() <= config_int(&Flags::EQUATIONS_PER_FILE)? {
+        return w.try_iter(eqs.iter(), "\n", |w, eq| equation_impl(w, clock, eq, ctx, prefix));
+    }
+    equations_part_files(
+        w,
+        eqs,
+        clock,
+        ctx,
+        prefix,
+        &sc.fullPathPrefix,
+        &sc.fileNamePrefix,
+        "12jac",
+    )
 }
 
 pub(crate) fn gen_spcrs_ptr(

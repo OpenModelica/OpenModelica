@@ -1,0 +1,62 @@
+// name:     SampleConstant.mos
+// keywords: synchronous features, sample
+// status:   correct
+//
+// Check sample() of a constant with a clock.
+
+loadString("
+model SampleConstant
+  Clock c = Clock(1, 10);
+  Real x(start = 0) = previous(x) + sample(1.5, c);
+end SampleConstant;
+
+model SampleDiscreteConstant
+  Clock c = Clock(1, 10);
+  Integer n = sample(3, c);
+  Boolean b = sample(true, c);
+  Real y(start = 0) = previous(y) + (if b then n else 0);
+end SampleDiscreteConstant;
+"); getErrorString();
+
+simulate(SampleConstant, stopTime = 1); getErrorString();
+{val(x, 0.05), val(x, 0.95)};
+simulate(SampleDiscreteConstant, stopTime = 1); getErrorString();
+{val(y, 0.05), val(y, 0.95)};
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(SampleConstant, stopTime = 1); getErrorString();
+{val(x, 0.05), val(x, 0.95)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SampleConstant_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SampleConstant', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.5, 15.0}
+// record SimulationResult
+//     resultFile = "SampleDiscreteConstant_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SampleDiscreteConstant', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {3.0, 30.0}
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SampleConstant_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SampleConstant', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.5, 15.0}
+// endResult

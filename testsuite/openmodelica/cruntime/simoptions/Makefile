@@ -2,11 +2,18 @@ TEST = ../../../rtest -v
 
 
 TESTFILES = \
+alarmFlag.mos \
 listVariables.mos \
 lssMinSize.mos \
+maxStepSize.mos \
 nlssMaxDensity.mos \
 nlssMinSize.mos \
+outputVariables.mos \
+profilingOutputPath.mos \
 protectedAliasTarget.mos \
+noEquidistantTimeGrid.mos \
+stepSizeZero.mos \
+testCVODEnoEquidistant.mos \
 testIDAnoEquidistantTimeEvent.mos \
 testOutputIntervalDASSL.mos \
 testOutputIntervalDASSLsteps.mos \

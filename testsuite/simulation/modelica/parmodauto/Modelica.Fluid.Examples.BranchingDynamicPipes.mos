@@ -1,6 +1,7 @@
 // name:      Modelica.Fluid.Examples.BranchingDynamicPipes
 // keywords:  parmodauto
 // status:    correct
+// suite: parmodauto
 // cflags:
 //
 // Tests automatic parallelization with parmodauto

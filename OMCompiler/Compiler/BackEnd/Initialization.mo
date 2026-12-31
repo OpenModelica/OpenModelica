@@ -470,7 +470,7 @@ algorithm
           end if;
         end for;
         alg := DAE.ALGORITHM_STMTS(stmts);
-        size := listLength(CheckModel.checkAndGetAlgorithmOutputs(alg, source, crefExpand));
+        size := listLength(CheckModel.algorithmOutputs(alg, crefExpand));
       end if;
       eqns := List.consOnTrue(not listEmpty(stmts), BackendDAE.ALGORITHM(size, alg, source, crefExpand, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC), accEq);
     then (eqns, leftCrs);
@@ -526,7 +526,7 @@ protected
   DAE.ComponentRef cr;
   list<DAE.ComponentRef > crefLst;
   Boolean active;
-  DAE.ElementSource source;
+  list<DAE.Statement> calls = {};
 algorithm
   outEqns := match inWEqn
     case BackendDAE.WHEN_STMTS(condition=condition,whenStmtLst=whenStmtLst) algorithm
@@ -550,7 +550,9 @@ algorithm
             else
               crefLst := List.flatten(List.map(eLst,Expression.getAllCrefs));
               for cr in crefLst loop
-                outLeftCrs := List.fold(ComponentReference.expandCref(cr, true), BaseHashSet.add, outLeftCrs);
+                if not ComponentReference.isWild(cr) then
+                  outLeftCrs := List.fold(ComponentReference.expandCref(cr, true), BaseHashSet.add, outLeftCrs);
+                end if;
               end for;
             end if;
           then ();
@@ -562,18 +564,24 @@ algorithm
             end if;
           then ();
 
-          case BackendDAE.NORETCALL(exp=e, source=source) algorithm
-            if active then
-              //eqn := BackendEquation.generateEquation(DAE.CREF(DAE.emptyCref, DAE.T_UNKNOWN_DEFAULT), e, inSource, inEqAttr);
-              eqn := BackendDAE.ALGORITHM(0, DAE.ALGORITHM_STMTS({DAE.STMT_NORETCALL(e, source)}), inSource, DAE.EXPAND(), BackendDAE.EQ_ATTR_DEFAULT_INITIAL);
-              outEqns := eqn::outEqns;
-            end if;
+          case BackendDAE.NORETCALL() algorithm
+            calls := DAE.STMT_NORETCALL(stmt.exp, stmt.source) :: calls;
           then ();
 
-          // Everything else doesn't have to be handled
+          case BackendDAE.ASSERT() algorithm
+            calls := DAE.STMT_ASSERT(stmt.condition, stmt.message, stmt.level, stmt.source) :: calls;
+          then ();
+
+          case BackendDAE.TERMINATE() algorithm
+            calls := DAE.STMT_TERMINATE(stmt.message, stmt.source) :: calls;
+          then ();
+
           else ();
         end match;
       end for;
+      if active and not listEmpty(calls) then
+        outEqns := BackendDAE.ALGORITHM(0, DAE.ALGORITHM_STMTS(listReverse(calls)), inSource, DAE.EXPAND(), BackendDAE.EQ_ATTR_DEFAULT_INITIAL) :: outEqns;
+      end if;
     then outEqns;
     else outEqns;
   end match;
@@ -1013,7 +1021,7 @@ algorithm
     case (BackendDAE.VAR(varName=cr, varKind=BackendDAE.DISCRETE(), varType=ty, arryDim=arryDim), vars) algorithm
       false := BackendVariable.varFixed(inVar);
       preCR := ComponentReference.crefPrefixPre(cr);  // cr => $PRE.cr
-      preVar := BackendDAE.VAR(preCR, BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), ty, NONE(), NONE(), arryDim, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+      preVar := BackendDAE.VAR(preCR, BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), ty, NONE(), NONE(), arryDim, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
       vars := BackendVariable.addVar(preVar, vars);
     then (inVar, vars);
 
@@ -1192,7 +1200,7 @@ algorithm
     if BackendDAEUtil.nonEmptySystem(syst) then
       eqs := syst::eqs;
     else
-      filtered_initial_eqs := list(eqn for eqn guard(BackendEquation.hasAnyUnknown(eqn, inInitVars)) in BackendEquation.equationList(syst.orderedEqs));
+      filtered_initial_eqs := list(eqn for eqn guard(BackendEquation.hasAnyUnknown(eqn, inInitVars) or isEquationOfParameters(eqn, inInitDAE.shared.globalKnownVars)) in BackendEquation.equationList(syst.orderedEqs));
       DoubleEnded.push_list_back(removedEqns, filtered_initial_eqs);
       DoubleEnded.push_list_back(removedEqns, BackendEquation.equationList(syst.removedEqs));
     end if;
@@ -1204,6 +1212,22 @@ algorithm
   outRemovedEqns := DoubleEnded.toListAndClear(removedEqns);
   outDumpVars := DoubleEnded.toListAndClear(dumpVars);
 end analyzeInitialSystem;
+
+protected function isEquationOfParameters
+  "Whether an initial equation only has known variables. It has to be checked at run time."
+  input BackendDAE.Equation eqn;
+  input BackendDAE.Variables knownVars;
+  output Boolean b;
+protected
+  list<DAE.ComponentRef> crefs;
+algorithm
+  if BackendEquation.isInitialEquation(eqn) then
+    crefs := BackendEquation.equationCrefs(eqn);
+    b := not listEmpty(crefs) and List.all(crefs, function BackendVariable.containsCref(inVariables = knownVars));
+  else
+    b := false;
+  end if;
+end isEquationOfParameters;
 
 protected partial function constraintHandlerFunc
   input BackendDAE.EqSystem inEqSystem                              "initial system to be balanced";
@@ -1262,11 +1286,12 @@ algorithm
     nVars := BackendVariable.varsSize(outEqSystem.orderedVars);
     // take original size here so that we can freely add the initial equations later
     nEqns := BackendEquation.equationArraySize(inEqSystem.orderedEqs);
-    (eqn_to_var, var_to_eqn, _, _, _) := Matching.RegularMatching(mT, nEqns, nVars);
+    (eqn_to_var, var_to_eqn, _, _, _) := Matching.RegularMatching(withoutRealEquationsForDiscreteVars(mT, outEqSystem, scal_to_arr), nEqns, nVars);
 
     // 5. add initial equations and continue matching
     outEqSystem.orderedEqs := BackendEquation.addList(init_eqns, outEqSystem.orderedEqs);
     (outEqSystem, m, mT, _, scal_to_arr) := BackendDAEUtil.getAdjacencyMatrixScalar(outEqSystem, BackendDAE.SOLVABLE(), SOME(funcs), true);
+    (eqn_to_var, var_to_eqn, _, _, _) := Matching.ContinueMatching(withoutRealEquationsForDiscreteVars(mT, outEqSystem, scal_to_arr), nEqns, nVars, eqn_to_var, var_to_eqn);
     (eqn_to_var, var_to_eqn, _, _, _) := Matching.ContinueMatching(mT, nEqns, nVars, eqn_to_var, var_to_eqn);
 
     unfixedVars   := list(i for i guard(var_to_eqn[i] < 0) in 1:arrayLength(var_to_eqn));
@@ -1327,6 +1352,37 @@ algorithm
     outEqSystem := inEqSystem;
   end if;
 end balanceInitialSystem;
+
+protected function withoutRealEquationsForDiscreteVars
+  "An equation of type Real gives a rounded value for a variable of type Integer,
+  Boolean or enumeration. Such an equation should be the redundant one."
+  input BackendDAE.AdjacencyMatrixT mT "variable -> rows";
+  input BackendDAE.EqSystem syst;
+  input array<Integer> scal_to_arr;
+  output BackendDAE.AdjacencyMatrixT outMT = arrayCopy(mT);
+protected
+  BackendDAE.Var var;
+algorithm
+  for i in 1:BackendVariable.varsSize(syst.orderedVars) loop
+    var := BackendVariable.getVarAt(syst.orderedVars, i);
+    if Types.isDiscreteType(var.varType) then
+      outMT[i] := list(row for row guard not isRealEquation(BackendEquation.get(syst.orderedEqs, scal_to_arr[intAbs(row)])) in mT[i]);
+    end if;
+  end for;
+end withoutRealEquationsForDiscreteVars;
+
+protected function isRealEquation
+  input BackendDAE.Equation eqn;
+  output Boolean isReal;
+algorithm
+  isReal := match eqn
+    case BackendDAE.EQUATION() then Types.isRealOrSubTypeReal(Expression.typeof(eqn.exp));
+    case BackendDAE.RESIDUAL_EQUATION() then Types.isRealOrSubTypeReal(Expression.typeof(eqn.exp));
+    case BackendDAE.SOLVED_EQUATION() then Types.isRealOrSubTypeReal(Expression.typeof(eqn.exp));
+    case BackendDAE.ARRAY_EQUATION() then Types.isRealOrSubTypeReal(Types.arrayElementType(Expression.typeof(eqn.left)));
+    else false;
+  end match;
+end isRealEquation;
 
 protected function moveRedundancyToSingleRowEquations
   "An unmatched row of an equation with several rows cannot be removed alone:
@@ -1879,6 +1935,23 @@ algorithm
   outEqnList := BackendEquation.setAtIndex(outEqnList, inEqnIndex, eqn);
 end applyVarReplacements;
 
+protected function residualExp
+  "Returns lhs - rhs, or zero for constants that only differ by rounding errors."
+  input DAE.Exp lhs;
+  input DAE.Exp rhs;
+  output DAE.Exp exp;
+algorithm
+  (exp, _) := ExpressionSimplify.simplify(DAE.BINARY(lhs, DAE.SUB(DAE.T_REAL_DEFAULT), rhs));
+  exp := match (lhs, rhs, exp)
+    local
+      Real r1, r2, res;
+    case (DAE.RCONST(r1), DAE.RCONST(r2), DAE.RCONST(res))
+      guard abs(res) <= 1e-12 * max(abs(r1), abs(r2))
+      then DAE.RCONST(0.0);
+    else exp;
+  end match;
+end residualExp;
+
 protected function getConsistentEquation "author: mwenzler"
   input Integer inUnassignedEqn;
   input BackendDAE.EquationArray inEqns;
@@ -1912,8 +1985,7 @@ algorithm
       true := intLe(counter, nEqns-nVars);
       eqn := BackendEquation.get(inEqns, inUnassignedEqn);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs) := eqn;
-      exp := DAE.BINARY(lhs, DAE.SUB(DAE.T_REAL_DEFAULT), rhs);
-      (exp, _) := ExpressionSimplify.simplify(exp);
+      exp := residualExp(lhs, rhs);
       true := Expression.isZero(exp);
       //listParameter = parameterCheck(exp);
       //true = listEmpty(listParameter);
@@ -1926,7 +1998,7 @@ algorithm
       nEqns := BackendEquation.equationArraySize(inEqnsOrig);
       true := intGt(counter, nEqns-nVars);
 
-      Error.addCompilerError("Initialization problem is structural singular. Please, check the initial conditions.");
+      Error.addCompilerWarning("Initialization problem is structural singular. Please, check the initial conditions.");
     then ({}, true, {});
 
     case _ algorithm
@@ -1936,8 +2008,7 @@ algorithm
 
       eqn := BackendEquation.get(inEqns, inUnassignedEqn);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs) := eqn;
-      exp := DAE.BINARY(lhs, DAE.SUB(DAE.T_REAL_DEFAULT), rhs);
-      (exp, _) := ExpressionSimplify.simplify(exp);
+      exp := residualExp(lhs, rhs);
       false := Expression.isZero(exp);
 
       (listParameter, false) := parameterCheck(exp);
@@ -1953,8 +2024,7 @@ algorithm
       true := intLe(counter, nEqns-nVars);
       eqn := BackendEquation.get(inEqns, inUnassignedEqn);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs) := eqn;
-      exp := DAE.BINARY(lhs, DAE.SUB(DAE.T_REAL_DEFAULT), rhs);
-      (exp, _) := ExpressionSimplify.simplify(exp);
+      exp := residualExp(lhs, rhs);
       false := Expression.isZero(exp);
 
       listParameter := parameterCheck(exp);
@@ -1980,8 +2050,7 @@ algorithm
       true := intLe(counter, nEqns-nVars);
       eqn := BackendEquation.get(inEqns, inUnassignedEqn);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs) := eqn;
-      exp := DAE.BINARY(lhs, DAE.SUB(DAE.T_REAL_DEFAULT), rhs);
-      (exp, _) := ExpressionSimplify.simplify(exp);
+      exp := residualExp(lhs, rhs);
       false := Expression.isZero(exp);
 
       (listParameter, anyStartValue) := parameterCheck(exp);
@@ -2062,7 +2131,7 @@ algorithm
       startValue := BackendVariable.varStartValue(var);
 
       preCR := ComponentReference.crefPrefixPre(cr);  // cr => $PRE.cr
-      preVar := BackendDAE.VAR(preCR, BackendDAE.DISCRETE(), DAE.BIDIR(), DAE.NON_PARALLEL(), ty, NONE(), NONE(), arryDim, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+      preVar := BackendDAE.VAR(preCR, BackendDAE.DISCRETE(), DAE.BIDIR(), DAE.NON_PARALLEL(), ty, NONE(), NONE(), arryDim, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
       preVar := BackendVariable.setVarFixed(preVar, false);
       preVar := BackendVariable.setVarStartValueOption(preVar, SOME(startValue));
 
@@ -2078,7 +2147,7 @@ algorithm
       preUsed := BaseHashSet.has(cr, hs);
 
       preCR := ComponentReference.crefPrefixPre(cr);  // cr => $PRE.cr
-      preVar := BackendDAE.VAR(preCR, BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), ty, NONE(), NONE(), arryDim, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+      preVar := BackendDAE.VAR(preCR, BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), ty, NONE(), NONE(), arryDim, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
       preVar := BackendVariable.setVarFixed(preVar, false);
       preVar := BackendVariable.setVarStartValueOption(preVar, SOME(DAE.CREF(cr, ty)));
 
@@ -2329,6 +2398,10 @@ algorithm
       preVar := BackendVariable.setVarFixed(preVar, false);
       preVar := BackendVariable.setVarStartValueOption(preVar, SOME(startValue_));
 
+      // if the start value is constant, generate "$PRE.cref = $START.cref" otherwise "$PRE.cref = startValue"
+      if Expression.isConstValue(startValue_) then
+        startValue_ := DAE.CREF(ComponentReference.crefPrefixStart(cr), ty);
+      end if;
       eqn := BackendDAE.EQUATION(DAE.CREF(preCR, ty), startValue_, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_INITIAL);
 
       vars := BackendVariable.addVar(var, vars);

@@ -1,0 +1,63 @@
+// name:     algorithmArrayPart
+// keywords: NewBackend, algorithm, implicit equation, #7832
+// status:   correct
+// teardown_command: rm -rf AlgorithmArrayPart.Array* _AlgorithmArrayPart.Array* output.log
+//
+// An equation determines a part of an array of the algorithm, so the algorithm
+// must be solved for another variable.
+//
+
+loadString("
+package AlgorithmArrayPart
+  model ArrayOutput \"x[1] keeps its start value\"
+    Real x[2](start = {3, 4}), y, z;
+  algorithm
+    x[2] := y + z;
+    x[2] := 2*x[2];
+  equation
+    z = 2;
+    x[2] = 10 + time;
+  end ArrayOutput;
+
+  model ArrayInput
+    Real x[2], y;
+  algorithm
+    y := 2*x[2] + x[1];
+  equation
+    x[1] = 1;
+    y = 10 + time;
+  end ArrayInput;
+end AlgorithmArrayPart;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(AlgorithmArrayPart.ArrayOutput); getErrorString();
+{val(x[1], 0.5), val(x[2], 0.5), val(y, 0.5)};
+simulate(AlgorithmArrayPart.ArrayInput); getErrorString();
+{val(x[1], 0.5), val(x[2], 0.5), val(y, 0.5)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "AlgorithmArrayPart.ArrayOutput_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AlgorithmArrayPart.ArrayOutput', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Sparsity pattern for non-linear system 0 is not regular. This indicates that something went wrong during sparsity pattern generation. Removing sparsity pattern and disabling NLS scaling.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {3.0, 10.5, 3.2500000000000835}
+// record SimulationResult
+//     resultFile = "AlgorithmArrayPart.ArrayInput_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AlgorithmArrayPart.ArrayInput', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 4.750000000000034, 10.5}
+// endResult

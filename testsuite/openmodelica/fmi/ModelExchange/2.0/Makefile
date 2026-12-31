@@ -1,23 +1,37 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+DerivativeAliasInitial.mos \
+DiscreteInputEvent.mos \
+AliasUnits.mos \
 EnumerationTest.mos \
 ExportFMUCLI.mos \
+FmuCompletedStep.mos \
 FmuDefaultExperiment.mos \
+FmuDomainError.mos \
+FmuNanGuess.mos \
 FmuContainerDigestMismatch.mos \
 FmuContainerReferenceInvalid.mos \
 FmuFileNamePrefixDash.mos \
 Fmi2ImportIndependent.mos \
 Fmi2NoVariables.mos \
+FmuOutputs.mos \
 FmuSparseSolvers.mos \
 FmuLibraryDependency.mos \
 FmuLinkLibraries.mos \
 FmuUserCFlags.mos \
 FmuUserTab.mos \
+HigherDerivativeNames.mos \
 FmuStringInputs.mos \
+FmuEventIndicators.mos \
 FmuValueAccess.mos \
+fmi2_builddescription.mos \
 fmi2_import_initial_event.mos \
+SamePlatform.mos \
+ParallelInstances.mos \
 StateDerivativeAliases.mos \
+StringParameters.mos \
+StructuredNames.mos \
 derivativeUnits.mos \
 fmi_attributes_01.mos \
 fmi_attributes_02.mos \
@@ -45,6 +59,7 @@ fmi_attributes_23.mos \
 fmi_attributes_24.mos \
 fmi_attributes_25.mos \
 fmi_attributes_26.mos \
+fmi_directional_derivatives_clocked.mos \
 fmi_directional_derivatives_init.mos \
 fmi2_array_attributes_nb.mos \
 fmi2_array_attributes.mos \
@@ -53,13 +68,16 @@ Issue13905_pool_expand.mos \
 Issue16354.mos \
 fmi_import_boolean.mos \
 fmi_import_enum_names.mos \
+fmi2_array_import.mos \
 fmi2_array_nonscalarized.mos \
 fmi2_arrays_initial_unknowns.mos \
+fmi2_import_icon.mos \
 fmi2_model_png.mos \
 fmi2_terminals_and_icons.mos \
 fmi2_fmustate_bounds.mos \
 fmi2_fmustate_recover.mos \
 fmi2_newdiscretestates_eventinfo.mos \
+fmi2_newdiscretestates_reinit.mos \
 fmi2_reset_heap.mos \
 fmi2_string_variability.mos \
 fmi_export_derivative_annotation.mos \
@@ -67,6 +85,8 @@ fmi_export_derivative_annotation_buildings.mos \
 fmi_export_derivative_annotation_unused.mos \
 fmiFilterTest.mos \
 FMUResourceTest.mos \
+NBTimeAlias.mos \
+NBResources.mos \
 HelloFMIWorld.mos \
 HelloFMIWorldEvent.mos \
 IntegerNetwork1.mos \
@@ -76,6 +96,7 @@ Modelica_Mechanics_MultiBody_Examples_Elementary_Pendulum.mos \
 Modelica.Electrical.Analog.Examples.ChuaCircuit.mos \
 InitialUnknownsArrayParameter.mos \
 ModelWithAlias.mos \
+NominalPriority.mos \
 QuotedIdentifierExport.mos \
 RealFFT1.mos \
 testAssert.mos \
@@ -88,6 +109,7 @@ testBug3763.mos \
 testBug3846.mos \
 testBug5673.mos \
 testChangeParam.mos \
+testClockedJacobian.mos \
 testDgesvSources.mos \
 testDisableDep.mos \
 testDiscreteStructe.mos \

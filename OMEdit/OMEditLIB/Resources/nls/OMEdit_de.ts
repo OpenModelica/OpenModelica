@@ -972,6 +972,10 @@ Die lokale Kopie und ihr Synchronisierungsstatus werden entfernt. In der Cloud w
         <source>Specify the indexes below to connect to the parts of the connectors.</source>
         <translation>Unten die Indizes angeben, um die Teile der Konnektoren zu verbinden.</translation>
     </message>
+    <message>
+        <source>The size of &lt;b&gt;%1&lt;/b&gt; is not known, so the number of connections can not be set. Select one element or declare &lt;b&gt;%1&lt;/b&gt; with a size.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>CreateModelDialog</name>
@@ -3420,6 +3424,12 @@ Für die ausgewählten Modelle werden die lokalen Übersetzungsflags verworfen u
         <translation>Plattformen</translation>
     </message>
     <message>
+        <source>Note: With the target language cranelift, the FMU contains only the native binaries of the selected platforms.
+With wasm-jit, it also contains the WebAssembly binary, and a platform is optional.
+With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Comma separated list of additional platforms</source>
         <translation>Kommagetrennte Liste zusätzlicher Plattformen</translation>
     </message>
@@ -3464,14 +3474,6 @@ Für die ausgewählten Modelle werden die lokalen Übersetzungsflags verworfen u
 and is exported as FMI 3.0 (fmi-ls-wasm).</source>
         <translation>Hinweis: Hier ist keine native Plattform verfügbar, die FMU enthält nur die WebAssembly-Binärdatei
 und wird als FMI 3.0 (fmi-ls-wasm) exportiert.</translation>
-    </message>
-    <message>
-        <source>Note: The FMU always contains the WebAssembly binary.
-The listed platforms have a precompiled FMU driver and are added as native binaries.
-With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
-        <translation>Hinweis: Die FMU enthält immer die WebAssembly-Binärdatei.
-Für die aufgeführten Plattformen gibt es einen vorkompilierten FMU-Treiber; sie werden als native Binärdateien hinzugefügt.
-Ist keine Plattform ausgewählt, wird die FMU als FMI 3.0 (fmi-ls-wasm) exportiert.</translation>
     </message>
     <message>
         <source>Note: The simulation code targets cranelift and llvm build the FMU for every platform without a C compiler.
@@ -6791,10 +6793,6 @@ Mit „Herunterladen...“ einen holen oder als Server-Programm einen vorhandene
         <translation>ngspice-Netzliste wird importiert und in Modelica-Code konvertiert</translation>
     </message>
     <message>
-        <source>OMSens is not supported on macOS</source>
-        <translation>OMSens wird unter macOS nicht unterstützt</translation>
-    </message>
-    <message>
         <source>Failed to load OMSens plugin. %1</source>
         <translation>Das OMSens-Plugin konnte nicht geladen werden. %1</translation>
     </message>
@@ -8348,6 +8346,13 @@ Das Python-Programm, in dem omuq installiert ist, unter Werkzeuge &gt; Optionen 
     </message>
 </context>
 <context>
+    <name>OutputPlainTextEdit</name>
+    <message>
+        <source>Wrap Lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>Parameter</name>
     <message>
         <source>Edit</source>
@@ -9130,10 +9135,6 @@ Der Wert 0 bedeutet keine Verzögerung.</translation>
         <translation>Nullstellensuche</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation>Aktiviert die interne Nullstellensuche der Verfahren dassl, ida und cvode.</translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>Neustart nach Ereignis</translation>
     </message>
@@ -9164,6 +9165,14 @@ Der Wert 0 bedeutet keine Verzögerung.</translation>
     <message>
         <source>Interval:</source>
         <translation>Intervall:</translation>
+    </message>
+    <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida, cvode and gbode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, gbode</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>C/C++ Compiler Flags (Optional):</source>
@@ -9236,10 +9245,6 @@ Kann hohen Mehraufwand verursachen, aber es gehen keine Werte verloren.</transla
     <message>
         <source>Specifies the embedded server port.</source>
         <translation>Legt den Port des eingebetteten Servers fest.</translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation>Aktiviert den Neustart des Integrationsverfahrens nach einem Ereignis; verwendet von den Verfahren dassl und ida</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -10234,6 +10239,14 @@ Variabilität: %4</translation>
     <message>
         <source>Open debugger for the equation</source>
         <translation>Öffnet den Debugger für die Gleichung</translation>
+    </message>
+    <message>
+        <source>Show all variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removes the filter of the variables</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>No plot window is active for plotting. Please select a plot window or open a new one.</source>

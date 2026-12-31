@@ -898,6 +898,10 @@ Start Menu and its own entry in the list of installed programs, so start the OME
 want to work with from its Start Menu folder. The libraries installed with the
 :ref:`package manager <packagemanagement>` are shared by all versions.
 
+The installer asks for which users OpenModelica is installed. Administrators can install it for all
+users, by default in :code:`C:\\Program Files`. Everyone can install it only for themselves, by default
+in :code:`%LOCALAPPDATA%\\Programs`.
+
 When a version is installed, the installer looks at what is already there:
 
 - the same version is uninstalled first,
@@ -936,8 +940,10 @@ variables, and omc in the :code:`PATH`.
 
 The installer can be run without user interaction with the options:
 
-- :code:`/S` silent installation for all users. The same version and a release from before side by
-  side installations were possible are uninstalled, anything else is kept.
+- :code:`/S` silent installation. The same version and a release from before side by side
+  installations were possible are uninstalled, anything else is kept.
+- :code:`/AllUsers` or :code:`/CurrentUser` install for all users or only for the current user. The
+  default is all users if the installer has administrator rights.
 - :code:`/REMOVENIGHTLIES` together with :code:`/S`: uninstall the other nightly builds when a nightly build is installed.
 - :code:`/DEFAULT=0` do not make the installed version the default one.
 - :code:`/D=<directory>` the installation directory; it has to be the last option and is not quoted.
@@ -1033,8 +1039,8 @@ To export an FMU (:code:`buildModelFMU`, or *File > Export > FMU* in OMEdit):
   source code. The C code of :code:`Include` annotations is compiled with the C compiler of the
   model for the platform that omc runs on. For another platform, it is compiled with the cross
   compiler of the platform in PATH: :code:`x86_64-linux-gnu`, :code:`aarch64-linux-gnu`,
-  :code:`x86_64-windows-msvc`, :code:`aarch64-windows-msvc`, :code:`x86_64-apple-darwin` or
-  :code:`aarch64-apple-darwin`, followed by :code:`-cc`, :code:`-gcc` or :code:`-clang`.
+  :code:`x86_64-windows-msvc`, :code:`aarch64-windows-msvc`, :code:`x86_64-apple-darwin`,
+  :code:`aarch64-apple-darwin` or :code:`x86_64-freebsd`, followed by :code:`-cc`, :code:`-gcc` or :code:`-clang`.
 - :code:`wasm-jit` needs no C compiler. The FMU contains only WebAssembly, thus all external
   functions of the model must be available as WebAssembly. If an external function is only
   available as native code, export the FMU with :code:`cranelift` or :code:`llvm`.

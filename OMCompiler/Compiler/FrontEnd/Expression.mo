@@ -134,7 +134,6 @@ algorithm
       Absyn.ForIterators aiters;
       DAE.Type ty;
       DAE.Dimensions dims;
-      Absyn.ReductionIterType iterType;
 
     case DAE.ICONST(integer = i) then Absyn.INTEGER(i);
     case DAE.RCONST(real = r)
@@ -269,13 +268,13 @@ algorithm
     then Absyn.CALL(Absyn.CREF_IDENT("size",{}),Absyn.FUNCTIONARGS({ae1,ae2},{}));
     */
 
-    case DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(iterType=iterType,path=path),expr=e1,iterators=riters)
+    case DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(path=path),expr=e1,iterators=riters)
       algorithm
       //print("unelab of reduction not impl. yet");
       acref := AbsynUtil.pathToCref(path);
       ae1 := unelabExp(e1);
       aiters := List.map(riters, unelabReductionIterator);
-      then Absyn.CALL(acref, Absyn.FOR_ITER_FARG(ae1, iterType, aiters),{});
+      then Absyn.CALL(acref, Absyn.FOR_ITER_FARG(ae1, Absyn.COMBINE(), aiters),{});
 
     else
       algorithm
@@ -938,7 +937,6 @@ algorithm
     case DAE.GREATEREQ() then inOp;
     case DAE.EQUAL() then inOp;
     case DAE.NEQUAL() then inOp;
-    case DAE.USERDEFINED() then inOp;
     else
       algorithm
         true := Flags.isSet(Flags.FAILTRACE);
@@ -2194,7 +2192,7 @@ algorithm
     case DAE.SCONST() then DAE.T_STRING_DEFAULT;
     case DAE.BCONST() then DAE.T_BOOL_DEFAULT;
     case DAE.CLKCONST() then DAE.T_CLOCK_DEFAULT;
-    case DAE.ENUM_LITERAL(name = p, index=i) then DAE.T_ENUMERATION(SOME(i), p, {}, {}, {});
+    case DAE.ENUM_LITERAL(name = p, index=i) then DAE.T_ENUMERATION(SOME(i), p, {});
     case DAE.CREF(ty = tp) then tp;
     case DAE.BINARY(operator = op) then typeofOp(op);
     case DAE.UNARY(operator = op) then typeofOp(op);
@@ -2311,7 +2309,6 @@ algorithm
     case DAE.GREATEREQ(ty = t) then t;
     case DAE.EQUAL(ty = t) then t;
     case DAE.NEQUAL(ty = t) then t;
-    case DAE.USERDEFINED() then DAE.T_UNKNOWN_DEFAULT;
   end match;
 end typeofOp;
 
@@ -3801,7 +3798,7 @@ protected
   Type tp;
 algorithm
   tp := typeof(e1);
-  outExp := DAE.CALL(Absyn.IDENT("max"),{e1,e2},DAE.CALL_ATTR(tp,false,true,false,false,DAE.NO_INLINE(),DAE.NO_TAIL(),DAE.NoReturn.RETURNS));
+  outExp := DAE.CALL(Absyn.IDENT("max"),{e1,e2},DAE.CALL_ATTR(tp,false,true,false,false,DAE.NO_INLINE()));
 end expMaxScalar;
 
 public function expOptMaxScalar
@@ -3828,7 +3825,7 @@ protected
   Type tp;
 algorithm
   tp := typeof(e1);
-  outExp := DAE.CALL(Absyn.IDENT("min"),{e1,e2},DAE.CALL_ATTR(tp, false, true, false, false, DAE.NO_INLINE(), DAE.NO_TAIL(), DAE.NoReturn.RETURNS));
+  outExp := DAE.CALL(Absyn.IDENT("min"),{e1,e2},DAE.CALL_ATTR(tp, false, true, false, false, DAE.NO_INLINE()));
 end expMinScalar;
 
 public function expOptMinScalar
@@ -4404,7 +4401,7 @@ public function makeVar "Creates a Var given a name and Type"
   output DAE.Var v;
   annotation(__OpenModelica_EarlyInline = true);
 algorithm
-  v := DAE.TYPES_VAR(name, DAE.dummyAttrVar, tp, DAE.UNBOUND(), false, NONE());
+  v := DAE.TYPES_VAR(name, DAE.dummyAttrVar, tp, DAE.UNBOUND(), false);
 end makeVar;
 
 public function replaceExpTpl
@@ -5076,7 +5073,7 @@ algorithm
     case DAE.RATIONAL_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpBottomUp(e1, func, inArg);
-        (eb, arg) := traverseExpBottomUp(e2, func, inArg);
+        (eb, arg) := traverseExpBottomUp(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.RATIONAL_CLOCK(ea, eb);
       then (clk, arg);
@@ -5088,14 +5085,14 @@ algorithm
     case DAE.EVENT_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpBottomUp(e1, func, inArg);
-        (eb, arg) := traverseExpBottomUp(e2, func, inArg);
+        (eb, arg) := traverseExpBottomUp(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.EVENT_CLOCK(ea, eb);
       then (clk, arg);
     case DAE.SOLVER_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpBottomUp(e1, func, inArg);
-        (eb, arg) := traverseExpBottomUp(e2, func, inArg);
+        (eb, arg) := traverseExpBottomUp(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.SOLVER_CLOCK(ea, eb);
       then (clk, arg);
@@ -5127,7 +5124,7 @@ algorithm
     case DAE.RATIONAL_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpTopDown(e1, func, inArg);
-        (eb, arg) := traverseExpTopDown(e2, func, inArg);
+        (eb, arg) := traverseExpTopDown(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.RATIONAL_CLOCK(ea, eb);
       then (clk, arg);
@@ -5139,14 +5136,14 @@ algorithm
     case DAE.EVENT_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpTopDown(e1, func, inArg);
-        (eb, arg) := traverseExpTopDown(e2, func, inArg);
+        (eb, arg) := traverseExpTopDown(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.EVENT_CLOCK(ea, eb);
       then (clk, arg);
     case DAE.SOLVER_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpTopDown(e1, func, inArg);
-        (eb, arg) := traverseExpTopDown(e2, func, inArg);
+        (eb, arg) := traverseExpTopDown(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.SOLVER_CLOCK(ea, eb);
       then (clk, arg);
@@ -6051,14 +6048,6 @@ public function expHasCrefName "Returns a true if the exp contains a cref that s
 algorithm
   (_,(_,hasCref)) := traverseExpTopDown(inExp, traversingexpHasName, (name,false));
 end expHasCrefName;
-
-public function anyExpHasCrefName "Returns a true if any exp contains a cref that starts with the given name"
-  input list<DAE.Exp> inExps;
-  input String name;
-  output Boolean hasCref;
-algorithm
-  hasCref := List.applyAndFold1(inExps, boolOr, expHasCrefName, name, false);
-end anyExpHasCrefName;
 
 public function traversingexpHasName "Returns a true if the exp contains a cref that starts with the given name"
   input DAE.Exp inExp;
@@ -7562,7 +7551,7 @@ algorithm
         then (inExp,false,true);
       case DAE.CALL(expLst=expLst, attr=DAE.CALL_ATTR(ty=ty))
         algorithm
-          subRec := isRecordType(ty);
+          subRec := isRecordType(Types.arrayElementType(ty));
           if not subRec then
             for exp in expLst loop
               subRec := containsRecordType(exp);
@@ -7720,7 +7709,7 @@ algorithm
     case DAE.CALL(expLst=ae, attr=DAE.CALL_ATTR(builtin=false, isImpure=false)) then isConstWorkList(ae);
     case DAE.CALL(path=path, expLst=ae, attr=DAE.CALL_ATTR(builtin=true)) then
       if listMember(AbsynUtil.pathFirstIdent(path),
-        {"initial","terminal","sample" /* der/edge/change/pre belongs to this list usually, but if we optimize the expression, we might end up with pre of a constant expression... */}
+        {"initial","terminal","sample","interval","firstTick" /* der/edge/change/pre belongs to this list usually, but if we optimize the expression, we might end up with pre of a constant expression... */}
         ) then false else isConstWorkList(ae);
 
     case DAE.RECORD(exps=ae) then isConstWorkList(ae);
@@ -9005,7 +8994,7 @@ public function makeBuiltinCall
   output DAE.Exp call;
   annotation(__OpenModelica_EarlyInline = true);
 algorithm
-  call := DAE.CALL(Absyn.IDENT(name),args,DAE.CALL_ATTR(result_type,false,true,isImpure,false,DAE.NO_INLINE(),DAE.NO_TAIL(),DAE.NoReturn.RETURNS));
+  call := DAE.CALL(Absyn.IDENT(name),args,DAE.CALL_ATTR(result_type,false,true,isImpure,false,DAE.NO_INLINE()));
 end makeBuiltinCall;
 
 public function makePureBuiltinCall
@@ -9418,7 +9407,6 @@ algorithm
     case DAE.GREATEREQ() then 1;
     case DAE.EQUAL() then 1;
     case DAE.NEQUAL() then 1;
-    case DAE.USERDEFINED() then 100;
     else
       algorithm
         Error.addMessage(Error.INTERNAL_ERROR,{"Expression.opWCET failed"});
@@ -9471,14 +9459,14 @@ algorithm
 end isNotWild;
 
 public function splitRecord
-  "Splits a record into its elements. Works for crefs, records constructor calls, and casts of the same"
+  "Splits a record into its elements. Works for crefs, records constructor calls, and casts and if-expressions of the same"
   input DAE.Exp inExp;
   input DAE.Type ty;
   output list<DAE.Exp> outExps;
 algorithm
   outExps := match (inExp,ty)
     local
-      DAE.Exp exp;
+      DAE.Exp exp, e1, e2;
       list<DAE.Var> vs;
       DAE.ComponentRef cr;
       Absyn.Path p1,p2;
@@ -9495,6 +9483,8 @@ algorithm
       then exps;
     case (DAE.RECORD(exps=exps),_)
       then exps;
+    case (DAE.IFEXP(expCond=exp, expThen=e1, expElse=e2),_)
+      then list(DAE.IFEXP(exp, t, e) threaded for t in splitRecord(e1, ty), e in splitRecord(e2, ty));
   end match;
 end splitRecord;
 
@@ -9614,7 +9604,7 @@ algorithm
         expl;
 
     case DAE.ARRAY(array = expl, ty = DAE.T_ARRAY())
-      then List.mapFlat(expl, arrayElements);
+      then List.flatten(list(arrayElements(e) for e in expl));
 
     case DAE.ARRAY(array = expl) then expl;
 
@@ -10097,6 +10087,9 @@ algorithm
       String msg;
       DAE.Exp e1, e2;
       DAE.Operator op;
+      Absyn.Path path;
+
+    case _ guard(Types.isSimpleType(typeof(inExp))) then {inExp};
 
     case DAE.CREF(cr,_)
       algorithm
@@ -10132,9 +10125,19 @@ algorithm
       then expl;
 
     case DAE.ARRAY(_,_,expl)
-      algorithm
-        expl := List.mapFlat(expl, function expandExpression(expandRecord = expandRecord));
-      then expl;
+      then List.flatten(list(expandExpression(e, expandRecord) for e in expl));
+
+    case DAE.MATRIX()
+      then List.flatten(list(expandExpression(e, expandRecord) for e in List.flatten(inExp.matrix)));
+
+    case DAE.RECORD() guard expandRecord
+      then List.flatten(list(expandExpression(e, expandRecord) for e in inExp.exps));
+
+    case DAE.CALL(attr = DAE.CALL_ATTR(ty = DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(path = path))))
+      guard expandRecord and AbsynUtil.pathEqual(inExp.path, path)
+      then List.flatten(list(expandExpression(e, expandRecord) for e in inExp.expLst));
+
+    case _ guard(Types.isSimpleType(typeof(inExp))) then {inExp};
 
     else
      algorithm
@@ -10353,6 +10356,9 @@ algorithm
 
     case DAE.RANGE()
       then List.map(Expression.expandRange(inSliceExp), makeIndexSubscript);
+
+    case DAE.SHARED_LITERAL()
+      then expandSliceExp(inSliceExp.exp);
 
   end match;
 end expandSliceExp;

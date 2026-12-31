@@ -10,6 +10,7 @@ use crate::Codegen::lower::c_data::{
 use crate::Codegen::lower::c_layout::c_offset;
 use crate::Codegen::lower::c_systems::Split;
 use crate::Codegen::lower::{CAggSig, CFn, Op, VTy, mem_arg};
+use openmodelica_codegen_util::SimCodeCodegenUtil::SystemClocks;
 
 /// A field of `Work::Struct`.
 pub(crate) enum Field {
@@ -90,13 +91,12 @@ pub(super) fn compile(
     sim_code: &metamodelica::Ref<SimCode::SimCode>,
     prefix: &str,
     guid: &str,
-    linearization: &str,
     target: Target,
 ) -> Result<Native> {
     let id: ArcStr = "Codegen".into();
     UNWRITTEN.take();
     openmodelica_error::ErrorExt::setCheckpoint(id.clone());
-    let done = compile_target(sim_code, prefix, guid, linearization, target);
+    let done = compile_target(sim_code, prefix, guid, target);
     openmodelica_error::ErrorExt::rollBack(id);
     let unwritten = UNWRITTEN.take();
     let missing = match done {
@@ -116,7 +116,6 @@ fn compile_target(
     sim_code: &metamodelica::Ref<SimCode::SimCode>,
     prefix: &str,
     guid: &str,
-    linearization: &str,
     target: Target,
 ) -> Result<Native> {
     use crate::Codegen::lower::c_layout;
@@ -124,15 +123,13 @@ fn compile_target(
         #[cfg(feature = "native")]
         Target::Native | Target::C | Target::Llvm => {
             let old = NATIVE_TARGET.replace(target);
-            let made = compile_for(sim_code, prefix, guid, linearization);
+            let made = compile_for(sim_code, prefix, guid);
             NATIVE_TARGET.set(old);
             made
         }
         Target::Wasm => {
             WASM.set(Some(super::wasm_obj::WasmModule::new()));
-            let made = c_layout::with_target(&c_layout::WASM32_LAYOUTS, || {
-                compile_for(sim_code, prefix, guid, linearization)
-            });
+            let made = c_layout::with_target(&c_layout::WASM32_LAYOUTS, || compile_for(sim_code, prefix, guid));
             let module = WASM.take();
             let mut native = made?;
             native.wasm = Some(module.ok_or("Codegen: no module (internal error)")?.finish()?);
@@ -141,12 +138,7 @@ fn compile_target(
     }
 }
 
-fn compile_for(
-    sim_code: &metamodelica::Ref<SimCode::SimCode>,
-    prefix: &str,
-    guid: &str,
-    linearization: &str,
-) -> Result<Native> {
+fn compile_for(sim_code: &metamodelica::Ref<SimCode::SimCode>, prefix: &str, guid: &str) -> Result<Native> {
     COMPILED_HERE.set(std::time::Duration::ZERO);
     crate::Codegen::lower::set_record_decls(&sim_code.recordDecls)?;
     super::native_glue::take_declined();
@@ -281,6 +273,7 @@ fn compile_for(
             false => openmodelica_util::Config::noProc()?.max(1) as usize,
         },
         _sizes: sizes,
+        clocks: SystemClocks::new(sim_code),
         sym_patterns,
         jac_dyn,
         jac_tmp,
@@ -302,6 +295,17 @@ fn compile_for(
     }
     for eq in lst(&sim_code.parameterEquations).filter(|eq| !super::native_glue::literal_binding(eq)) {
         with_nested(eq, &mut nested);
+    }
+    // `dae_functions` lowers the other equations of DAE mode.
+    let dae = sim_code.daeModeData.iter().flat_map(|dae| lst(&dae.daeEquations));
+    for eq in dae.flat_map(lst) {
+        use SimCode::SimEqSystem as E;
+        if matches!(
+            &**eq,
+            E::SES_NONLINEAR { .. } | E::SES_LINEAR { .. } | E::SES_MIXED { .. } | E::SES_IFEQUATION { .. }
+        ) {
+            with_nested(eq, &mut nested);
+        }
     }
     // `functionEquationsSynchronous` emits the equations of the clocked
     // partitions with `contextOther`.
@@ -539,14 +543,14 @@ fn compile_for(
         native.objects.extend(objects);
     }
     let glue = run_workers_with(prefix, &format!("{}_model", state.file_prefix), state.threads, |sink| {
-        super::native_glue::glue(sim_code, prefix, guid, linearization, &state, &done, sink);
+        super::native_glue::glue(sim_code, prefix, guid, &state, &done, sink);
         with_closures(Vec::new())
             .into_iter()
             .for_each(|f| sink(Work::Function(f)));
     })?;
-    if glue.declined.values().sum::<usize>() != 0 {
+    if glue.declined.values().sum::<usize>() != 0 || !glue.failed.is_empty() {
         if std::env::var_os("OMC_NATIVE_STATS").is_some() {
-            for why in glue.declined.keys() {
+            for why in glue.declined.keys().chain(glue.failed.iter().map(|(_, why)| why)) {
                 eprintln!("Codegen:   failed: {why}");
             }
         }
@@ -563,6 +567,14 @@ fn has_once() -> bool {
     return matches!(NATIVE_TARGET.get(), Target::Llvm) && (1..=2).contains(&super::machine::current().opt);
     #[cfg(not(feature = "llvm"))]
     false
+}
+
+/// `work`, a function of the model that only the initialization calls.
+pub(super) fn once_work(work: Work) -> Work {
+    match work {
+        Work::Function(job) if has_once() && !job.has_loop() => Work::Once(0, vec![job]),
+        work => work,
+    }
 }
 
 /// The equations that only the initialization calls, outside of the equation
@@ -856,7 +868,7 @@ fn native_functions(
     use crate::Codegen::lower::{c_external, c_functions};
     let mi = &sim_code.modelInfo;
     let callable = state.sim.c_data.functions.clone();
-    let mut jobs = Vec::new();
+    let mut groups: Vec<Vec<Job>> = Vec::new();
     let mut grouped = Vec::new();
     let mut declined: Declined = Default::default();
     let mut missing = Vec::new();
@@ -886,7 +898,7 @@ fn native_functions(
                         agg: nf.agg,
                     })
                     .collect();
-                jobs.push(Work::Group(jobs.len() as i32, group));
+                groups.push(group);
                 grouped.push(f);
             }
             Err(why) => {
@@ -897,11 +909,12 @@ fn native_functions(
             }
         }
     }
+    super::inline::inline_small(&mut groups);
     let made = run_workers(
         &state.prefix,
         &format!("{}_fn", state.file_prefix),
         state.threads,
-        jobs.into_iter(),
+        (groups.into_iter().enumerate()).map(|(i, jobs)| Work::Group(i as i32, jobs)),
     )?;
     for (why, n) in made.declined {
         missing.push(Missing::part(&why));
@@ -971,6 +984,7 @@ pub(super) struct State {
     threads: usize,
     /// The sizes of resizable arrays while the model is lowered.
     _sizes: Option<crate::Codegen::lower::sizes::SizeScope>,
+    pub(super) clocks: SystemClocks,
     /// The sparsity of the Jacobians of runtime size, by matrix name.
     pub(super) sym_patterns: HashMap<String, openmodelica_sim_meta::sym_sparsity::SymPattern>,
     /// The variables of Jacobians whose position is only known at runtime: the
@@ -1084,9 +1098,8 @@ pub(super) fn emit_error_return(ctx: &mut FnCtx) {
     ctx.emit(we::Instruction::End);
 }
 
-/// A call of a function `void callee(DATA*, threadData_t*)`, as the C templates
-/// call an equation function.
-fn emit_call(ctx: &mut FnCtx, callee: String) {
+/// `callee(data, threadData);`
+pub(super) fn emit_model_call(ctx: &mut FnCtx, callee: String) {
     ctx.emit(we::Instruction::LocalGet(0));
     ctx.emit(we::Instruction::LocalGet(1));
     ctx.emit(Op::CCall(Arc::new(CFn {
@@ -1095,6 +1108,11 @@ fn emit_call(ctx: &mut FnCtx, callee: String) {
         result: None,
         agg: None,
     })));
+}
+
+/// [`emit_model_call`] as the C templates call an equation function.
+fn emit_call(ctx: &mut FnCtx, callee: String) {
+    emit_model_call(ctx, callee);
     emit_error_return(ctx);
 }
 
@@ -2079,9 +2097,11 @@ impl Worker {
         };
         let t = openmodelica_wasi::Instant::now();
         let data_off = crate::Codegen::lower::c_arrays::data_off();
+        // wasm has no fused multiply-add.
+        let fuse = !matches!(self.module, Backend::Wasm) && super::machine::current().fuse;
         let prepare = |job: &mut Job| {
             super::scalar_arrays::scalarize(job, data_off);
-            super::peephole::simplify(job);
+            super::peephole::simplify(job, fuse);
         };
         match &mut work {
             Work::Function(job) => prepare(job),

@@ -39,7 +39,7 @@ macro_rules! put_int {
         }
     )*};
 }
-put_int!(i32, i64, usize);
+put_int!(i32, u32, i64, usize);
 
 impl Put for bool {
     fn put_to(&self, w: &mut TextWriter) {

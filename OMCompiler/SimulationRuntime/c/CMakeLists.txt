@@ -36,6 +36,7 @@ endif()
 # See cmake/modules/OpenModelicaCoverage.cmake.
 if(OM_ENABLE_COVERAGE)
   add_compile_options(${OM_COVERAGE_COMPILE_OPTIONS})
+  add_compile_definitions(${OM_COVERAGE_COMPILE_DEFINITIONS})
   add_link_options(--coverage)
 endif()
 
@@ -108,6 +109,10 @@ target_compile_definitions(OpenModelicaRuntimeC PUBLIC WIN32_LEAN_AND_MEAN)
 
 target_link_libraries(OpenModelicaRuntimeC PUBLIC OMCPThreads::OMCPThreads)
 target_link_libraries(OpenModelicaRuntimeC PUBLIC omc::simrt::runtime::headers)
+if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+  # backtrace()
+  target_link_libraries(OpenModelicaRuntimeC PUBLIC execinfo)
+endif()
 
 if(MINGW)
   target_link_libraries(OpenModelicaRuntimeC PUBLIC dbghelp)

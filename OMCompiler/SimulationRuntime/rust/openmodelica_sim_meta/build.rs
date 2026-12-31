@@ -63,10 +63,6 @@ fn main() {
 /// The classic `optimize()` runtime's NLP solver, host-only.
 fn ipopt() {
     if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
-        // The runtime a native omc runs imports Ipopt's C API from it.
-        if std::env::var_os("CARGO_FEATURE_IPOPT_HOST").is_some() {
-            println!("cargo:rustc-cfg=ipopt");
-        }
         return;
     }
     let Some(dir) = std::env::var_os("OMC_IPOPT_NATIVE_DIR") else {
@@ -101,10 +97,13 @@ fn ipopt() {
     // cross package -- and naming it fails the link.
     let unix = std::env::var_os("CARGO_CFG_UNIX").is_some();
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if !unix {
         link_lapack(&["lapack", "blas"]);
     }
-    let mut libs: Vec<&str> = vec!["stdc++", "gfortran"];
+    // macOS has no libstdc++; the C++ runtime there is libc++ ("c++").
+    let stdlib = if target_os == "macos" { "c++" } else { "stdc++" };
+    let mut libs: Vec<&str> = vec![stdlib, "gfortran"];
     if matches!(arch.as_str(), "x86" | "x86_64") {
         libs.push("quadmath");
     }
@@ -125,9 +124,9 @@ fn link_lapack(system: &[&str]) {
         }
         return;
     };
-    let gnu = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu");
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
     for lib in libs.split('|').map(std::path::Path::new) {
-        let (Some(dir), Some(name)) = (lib.parent(), link_name(lib, gnu)) else {
+        let (Some(dir), Some(name)) = (lib.parent(), link_name(lib, msvc)) else {
             continue;
         };
         println!("cargo:rustc-link-search=native={}", dir.display());
@@ -137,9 +136,9 @@ fn link_lapack(system: &[&str]) {
 
 /// The name to link a library file by: `openblas.lib` on MSVC, and on MinGW the
 /// import library `libopenblas.dll.a` (or `libopenblas.a`) is `-lopenblas`.
-fn link_name(lib: &std::path::Path, gnu: bool) -> Option<String> {
+fn link_name(lib: &std::path::Path, msvc: bool) -> Option<String> {
     let file = lib.file_name()?.to_str()?;
-    if !gnu {
+    if msvc {
         return Some(lib.file_stem()?.to_string_lossy().into_owned());
     }
     let stem = file

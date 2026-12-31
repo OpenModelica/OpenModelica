@@ -85,34 +85,30 @@ pipeline {
         // coverage, for the 04/05 testsuite shards. See common.buildRustCoverageOMC().
         stage('rust-coverage') {
           agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust')
+            node {
               label 'linux && !slow'
-              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
-                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
-                   "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
-                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
           steps {
             script { common.checkoutSCM() }
-            script { common.buildRustCoverageOMC() }
+            script {
+              common.insideImage(common.buildDepsImage('ubuntu-26.04-rust'),
+                "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.buildRustCoverageOMC()
+              }
+            }
           }
         }
         // The other platforms build the simulation runtimes only: the Rust
         // nightly builds and packages omc for them. See common.buildRuntime().
         stage('alpine-clang') {
           agent {
-            docker {
-              image common.buildDepsImage('alpine-3.24')
+            node {
               label 'linux'
-              alwaysPull true
-              args '''
-                --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
-                -v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache
-              '''
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -126,25 +122,23 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildRuntime([
-                "-DCMAKE_BUILD_TYPE=Release",
-                "-DOM_USE_CCACHE=OFF",
-                "-DCMAKE_INSTALL_PREFIX=build",
-                "-DCMAKE_C_COMPILER=clang",
-                "-DCMAKE_CXX_COMPILER=clang++"])
+              common.insideImage(common.buildDepsImage('alpine-3.24'),
+                "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.buildRuntime([
+                  "-DCMAKE_BUILD_TYPE=Release",
+                  "-DOM_USE_CCACHE=OFF",
+                  "-DCMAKE_INSTALL_PREFIX=build",
+                  "-DCMAKE_C_COMPILER=clang",
+                  "-DCMAKE_CXX_COMPILER=clang++"])
+              }
             }
           }
         }
         stage('enterprise-linux-gcc') {
           agent {
-            docker {
-              image common.buildDepsImage('almalinux-10')
+            node {
               label 'linux'
-              alwaysPull true
-              args '''
-                --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
-                -v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache
-              '''
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -158,28 +152,26 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.withSccache {
-                common.buildRuntime([
-                  "-DCMAKE_BUILD_TYPE=Release",
-                  "-DOM_COMPILER_CACHE=sccache",
-                  "-DCMAKE_INSTALL_PREFIX=build",
-                  "-DCMAKE_C_COMPILER=gcc",
-                  "-DCMAKE_CXX_COMPILER=g++"
-                ])
+              common.insideImage(common.buildDepsImage('almalinux-10'),
+                "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.withSccache {
+                  common.buildRuntime([
+                    "-DCMAKE_BUILD_TYPE=Release",
+                    "-DOM_COMPILER_CACHE=sccache",
+                    "-DCMAKE_INSTALL_PREFIX=build",
+                    "-DCMAKE_C_COMPILER=gcc",
+                    "-DCMAKE_CXX_COMPILER=g++"
+                  ])
+                }
               }
             }
           }
         }
         stage('fedora-gcc') {
           agent {
-            docker {
-              image common.buildDepsImage('fedora-44')
+            node {
               label 'linux'
-              alwaysPull true
-              args '''
-                --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
-                -v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache
-              '''
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -193,13 +185,17 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.withSccache {
-                common.buildRuntime([
-                  "-DCMAKE_BUILD_TYPE=Release",
-                  "-DOM_COMPILER_CACHE=sccache",
-                  "-DCMAKE_INSTALL_PREFIX=build",
-                  "-DCMAKE_C_COMPILER=gcc",
-                  "-DCMAKE_CXX_COMPILER=g++"])
+              common.insideImage(common.buildDepsImage('fedora-44'),
+                "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.withSccache {
+                  common.buildRuntime([
+                    "-DCMAKE_BUILD_TYPE=Release",
+                    "-DOM_COMPILER_CACHE=sccache",
+                    "-DCMAKE_INSTALL_PREFIX=build",
+                    "-DCMAKE_C_COMPILER=gcc",
+                    "-DCMAKE_CXX_COMPILER=g++"])
+                }
               }
             }
           }
@@ -266,24 +262,24 @@ pipeline {
         // with the tests by the 'build-gui-rust' stage. See common.buildRustOMC().
         stage('rust-cmake') {
           agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust')
+            node {
               label 'linux && !slow'
-              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
-                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
-                   "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
-                   "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
-                   common.xwinKitArgs() +
-                   "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
-                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildRustOMC()
+              common.insideImage(common.buildDepsImage('ubuntu-26.04-rust'),
+                "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
+                "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                common.xwinKitArgs() +
+                "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.buildRustOMC()
+              }
             }
           }
         }
@@ -291,14 +287,8 @@ pipeline {
         // Checks
         stage('checks') {
           agent {
-            docker {
-              image common.buildDepsImage('ubuntu-24.04')
+            node {
               label 'linux'
-              alwaysPull true
-              args '''
-                --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
-                -v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache
-              '''
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -307,7 +297,13 @@ pipeline {
           }
           steps {
             script { common.checkoutSCM() }
-            script { common.checks() }
+            script {
+              common.insideImage(common.buildDepsImage('ubuntu-24.04'),
+                "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.checks()
+              }
+            }
           }
         }
       }
@@ -439,19 +435,8 @@ pipeline {
         // .CI/Jenkinsfile.rust-nightly uploads the playground.
         stage('10 web target') {
           agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust-emscripten')
+            node {
               label 'linux'
-              // EM_CACHE on a persistent volume so the Qt-wasm sysroot (libc/libc++
-              // and the ASYNCIFY/memory-growth variants) is built once, not per run.
-              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
-                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
-                   "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
-                   common.emscriptenCacheArgs() +
-                   common.xwinKitArgs() +
-                   "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
-                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -462,7 +447,18 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildRustWeb(common.restoreRustWebInputs())
+              // EM_CACHE on a persistent volume so the Qt-wasm sysroot (libc/libc++
+              // and the ASYNCIFY/memory-growth variants) is built once, not per run.
+              common.insideImage(common.buildDepsImage('ubuntu-26.04-rust-emscripten'),
+                "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
+                common.emscriptenCacheArgs() +
+                common.xwinKitArgs() +
+                "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.buildRustWeb(common.restoreRustWebInputs())
+              }
             }
           }
         }
@@ -470,18 +466,8 @@ pipeline {
         // The slow Qt web pages (OMShell/OMNotebook/OMEdit-qt), in parallel.
         stage('10b qt-web target') {
           agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust-emscripten')
+            node {
               label 'linux&&!slow'
-              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
-                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
-                   "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
-                   common.emscriptenCacheArgs() +
-                   common.xwinKitArgs() +
-                   "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
-                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
-                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -492,7 +478,17 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildRustWebQt(common.restoreRustWebInputs())
+              common.insideImage(common.buildDepsImage('ubuntu-26.04-rust-emscripten'),
+                "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
+                common.emscriptenCacheArgs() +
+                common.xwinKitArgs() +
+                "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.buildRustWebQt(common.restoreRustWebInputs())
+              }
             }
           }
         }
@@ -502,16 +498,8 @@ pipeline {
         // common.buildRustGUI().
         stage('11 build-gui-rust + omedit-testsuite') {
           agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust')
+            node {
               label 'linux'
-              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
-                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
-                   "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
-                   "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
-                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
-                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -528,7 +516,15 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildRustGUI()
+              common.insideImage(common.buildDepsImage('ubuntu-26.04-rust'),
+                "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
+                "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.buildRustGUI()
+              }
             }
           }
         }
@@ -537,13 +533,8 @@ pipeline {
         // on the stage-1 generated .rs. See common.ctestRust().
         stage('12 unit-tests-rust') {
           agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust')
+            node {
               label 'linux'
-              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
-                   "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
-                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -554,7 +545,12 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.ctestRust()
+              common.insideImage(common.buildDepsImage('ubuntu-26.04-rust'),
+                "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.ctestRust()
+              }
             }
           }
         }
@@ -562,15 +558,8 @@ pipeline {
         // FMUs with the binaries of several platforms, see common.crossBuildFMU().
         stage('13 cross-build-fmu') {
           agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust')
+            node {
               label 'linux'
-              args "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
-                   "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
-                   common.xwinKitArgs() +
-                   "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
-                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -586,7 +575,17 @@ pipeline {
           }
           steps {
             script { common.checkoutSCM() }
-            script { common.crossBuildFMU() }
+            script {
+              common.insideImage(common.buildDepsImage('ubuntu-26.04-rust'),
+                "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                common.xwinKitArgs() +
+                common.freebsdSysrootArgs() +
+                "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.crossBuildFMU()
+              }
+            }
           }
         }
 
@@ -595,14 +594,8 @@ pipeline {
         // is the glibc the unstashed omc was built against.
         stage('14 testsuite-compliance') {
           agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust')
+            node {
               label 'linux'
-              args '''
-                --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
-                -v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache
-              '''
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -621,20 +614,20 @@ pipeline {
           }
           steps {
             script { common.checkoutSCM() }
-            script { common.compliance() }
+            script {
+              common.insideImage(common.buildDepsImage('ubuntu-26.04-rust'),
+                "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.compliance()
+              }
+            }
           }
         }
 
         stage('15 build-usersguide') {
           agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust')
+            node {
               label 'linux'
-              args '''
-                --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
-                -v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache
-              '''
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -648,7 +641,13 @@ pipeline {
           }
           steps {
             script { common.checkoutSCM() }
-            script { common.buildUsersGuide() }
+            script {
+              common.insideImage(common.buildDepsImage('ubuntu-26.04-rust'),
+                "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.buildUsersGuide()
+              }
+            }
           }
         }
 
@@ -732,16 +731,8 @@ pipeline {
         // common.crossBuildOMCWindows().
         stage('21 cross-build-omc-msvc') {
           agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust')
+            node {
               label 'linux'
-              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
-                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
-                   common.xwinKitArgs() +
-                   "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
-                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
-                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -752,7 +743,15 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.crossBuildOMCWindows()
+              common.insideImage(common.buildDepsImage('ubuntu-26.04-rust'),
+                "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                common.xwinKitArgs() +
+                "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
+                "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.crossBuildOMCWindows()
+              }
             }
           }
         }
@@ -762,10 +761,8 @@ pipeline {
       parallel {
         stage('linux-FMPy') {
           agent {
-            docker {
+            node {
               label 'linux'
-              image common.buildDepsImage('ubuntu-26.04')
-              alwaysPull true
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -774,7 +771,11 @@ pipeline {
             expression { shouldWeRunTests }
           }
           steps {
-            script { common.fmpyLinux() }
+            script {
+              common.insideImage(common.buildDepsImage('ubuntu-26.04'), '') {
+                common.fmpyLinux()
+              }
+            }
           }
         }
         // Turns the coverage counters of the 04/05 testsuite shards into a
@@ -794,20 +795,14 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              // Enters the build image itself: which mounts it needs depends
-              // on where the instrumented build ran, which it only learns
-              // from the stash.
               common.coverageReportStage(2)
             }
           }
         }
         stage('upload-compliance') {
           agent {
-            docker {
-              image common.buildDepsImage('ubuntu-24.04')
+            node {
               label 'linux'
-              alwaysPull true
-              args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -820,17 +815,18 @@ pipeline {
           }
           steps {
             script { common.checkoutSCM() }
-            script { common.uploadCompliance() }
+            script {
+              common.insideImage(common.buildDepsImage('ubuntu-24.04'), "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.uploadCompliance()
+              }
+            }
           }
         }
         // The guide of master comes from .CI/Jenkinsfile.rust-nightly.
         stage('upload-doc') {
           agent {
-            docker {
-              image common.buildDepsImage('ubuntu-24.04')
+            node {
               label 'linux'
-              alwaysPull true
-              args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -843,7 +839,11 @@ pipeline {
           }
           steps {
             script { common.checkoutSCM() }
-            script { common.uploadDoc() }
+            script {
+              common.insideImage(common.buildDepsImage('ubuntu-24.04'), "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache") {
+                common.uploadDoc()
+              }
+            }
           }
         }
       }

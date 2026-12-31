@@ -53,6 +53,7 @@
 #include <csetjmp>
 #include <cstdarg>
 #include <cstdio>
+#include <exception>
 
 extern "C" void ffi_call(void *cif, void (*fn)(), void *rvalue, void **avalue);
 extern "C" void omrs_add_runtime_error(const char *msg);
@@ -86,6 +87,9 @@ static int omrs_ffi_call_jump(void *cif, void (*fn)(), void *rvalue, void **aval
   try {
     ffi_call(cif, fn, rvalue, avalue);
     return 0;
+  } catch (const std::exception &e) {
+    omrs_add_runtime_error(e.what());
+    return 1;
   } catch (...) {
     return 1;
   }

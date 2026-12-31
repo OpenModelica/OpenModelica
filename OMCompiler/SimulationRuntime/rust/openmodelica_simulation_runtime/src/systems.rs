@@ -463,7 +463,8 @@ fn solve_default(
         stream,
         ls.numberOfFailures as u64,
         unsafe { (*(*data).simulationInfo).maxWarnDisplays as u64 },
-        "The default linear solver fails, the fallback solver with total pivoting is started at time {time:.6}. That might raise performance issues, for more information use -lv LOG_LS.",
+        "The default linear solver fails for system {}, the fallback solver with total pivoting is started at time {time:.6}. That might raise performance issues, for more information use -lv LOG_LS.",
+        ls.equationIndex,
     );
     let ok = solve_total_pivot(data, thread_data, ls, sys_number, aux_x);
     ls.failed = 1;

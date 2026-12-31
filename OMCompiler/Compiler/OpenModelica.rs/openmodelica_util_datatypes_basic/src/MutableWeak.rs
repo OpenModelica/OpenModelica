@@ -7,7 +7,7 @@
 //! reclaim it: the parent owns its children, each child refers back weakly, and
 //! the structure hangs off one strong root. No collector is involved.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use crate::Mutable::{CellInner, Mutable};
@@ -23,13 +23,18 @@ impl<T: Clone> Clone for MutableWeak<T> {
 /// The Rust port has real weak semantics, so a cell needs an owner.
 pub const ownership: bool = true;
 
-type CellSet = RefCell<Vec<Rc<dyn metamodelica::gc::TraceableCell>>>;
+#[derive(Default)]
+struct RootSet {
+    cells: RefCell<Vec<Rc<dyn metamodelica::gc::TraceableCell>>>,
+    /// It is in [`REPLACED`].
+    replaced: Cell<bool>,
+}
 
 /// A set of cells held alive together. A `Mutable` cell is owned by the node
 /// value that carries it, but a node reached weakly can outlive every value
 /// that owned it, so the structure the nodes belong to holds their cells here
 /// and they die with it.
-pub struct Roots(Rc<CellSet>);
+pub struct Roots(Rc<RootSet>);
 
 impl Clone for Roots {
     fn clone(&self) -> Self {
@@ -40,15 +45,17 @@ impl Clone for Roots {
 thread_local! {
     /// The set `root` adds to.
     static CURRENT: RefCell<Roots> = RefCell::new(Roots::new());
+    /// The other sets that still hold cells.
+    static REPLACED: RefCell<Vec<Roots>> = const { RefCell::new(Vec::new()) };
 }
 
 impl Roots {
     fn new() -> Self {
-        Roots(Rc::new(RefCell::new(Vec::new())))
+        Roots(Rc::default())
     }
 
     fn stats(&self) -> (usize, usize, usize, usize) {
-        let cells = self.0.borrow();
+        let cells = self.0.cells.borrow();
         let (mut sole, mut sole_weak, mut shared) = (0, 0, 0);
         for c in cells.iter() {
             // This set's own reference is in the strong count, so 1 means
@@ -89,19 +96,25 @@ fn report(roots: &Roots, what: &str) {
 /// the owner dropping it is not enough to free the cells.
 pub fn newRoots() -> Roots {
     let roots = Roots::new();
-    CURRENT.with(|c| {
-        report(&c.borrow(), "replaced");
-        *c.borrow_mut() = roots.clone();
-    });
+    useRoots(roots.clone());
     roots
+}
+
+/// The set [`root`] adds to.
+pub fn currentRoots() -> Roots {
+    CURRENT.with_borrow(Roots::clone)
 }
 
 /// Add to `roots` again, for re-entering a structure built by an earlier run.
 pub fn useRoots(roots: Roots) {
-    CURRENT.with(|c| *c.borrow_mut() = roots);
+    let old = CURRENT.replace(roots.clone());
+    if old != roots && !old.0.cells.borrow().is_empty() && !old.0.replaced.replace(true) {
+        report(&old, "replaced");
+        REPLACED.with_borrow_mut(|r| r.push(old));
+    }
 }
 
-/// Empty the current set.
+/// Empty all sets of this thread except `keep`, which becomes the current one.
 ///
 /// Emptied, not dropped: the tree holds the set back through
 /// `TOP_SCOPE.roots`, and the top node lives in one of these cells, so the two
@@ -109,15 +122,37 @@ pub fn useRoots(roots: Roots) {
 ///
 /// That the set outlives the tree is deliberate -- a `ComponentRef` walks up
 /// into nodes after the scope that built them is gone -- so only a caller that
-/// knows it is done with a library may call this.
+/// knows nothing evaluates in the other scopes may call this.
+pub fn releaseRoots(keep: Roots) {
+    let mut sets = REPLACED.take();
+    sets.push(CURRENT.replace(keep.clone()));
+    for roots in sets {
+        roots.0.replaced.set(false);
+        if roots != keep {
+            report(&roots, "cleared");
+            drop(roots.0.cells.take());
+        }
+    }
+}
+
+/// As [`releaseRoots`], without a set to keep.
 pub fn clearRoots() {
-    CURRENT.with(|c| {
-        let roots = c.borrow().clone();
-        report(&roots, "cleared");
-        let cells = std::mem::take(&mut *roots.0.borrow_mut());
-        drop(cells);
-        *c.borrow_mut() = Roots::new();
-    });
+    releaseRoots(Roots::new());
+}
+
+/// The number of cells in a set.
+pub fn numRoots(roots: Roots) -> i32 {
+    roots.0.cells.borrow().len() as i32
+}
+
+pub fn sameRoots(roots1: Roots, roots2: Roots) -> bool {
+    roots1 == roots2
+}
+
+/// Leaves the cells of the current set to whoever has the tree: no later call
+/// empties it.
+pub fn disown_roots() {
+    CURRENT.set(Roots::new());
 }
 
 /// Add a cell to the current set.
@@ -126,7 +161,7 @@ pub fn root<T: Clone + metamodelica::gc::MMTrace + 'static>(mutable: Mutable<T>)
         crate::Mutable::stats::bump(&crate::Mutable::stats::ROOTED);
     }
     let cell: Rc<dyn metamodelica::gc::TraceableCell> = mutable.0;
-    CURRENT.with(|c| c.borrow().0.borrow_mut().push(cell));
+    CURRENT.with(|c| c.borrow().0.cells.borrow_mut().push(cell));
 }
 
 // Identity, like `Pointer`'s: a set is a place, not a value.
@@ -159,7 +194,7 @@ impl std::hash::Hash for Roots {
 
 impl std::fmt::Debug for Roots {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Roots({})", self.0.try_borrow().map(|c| c.len()).unwrap_or(0))
+        write!(f, "Roots({})", self.0.cells.try_borrow().map(|c| c.len()).unwrap_or(0))
     }
 }
 

@@ -25,6 +25,10 @@
  *
  */
 
+/* An FMU hides its symbols, but the shared libraries of the model need these functions. */
+#if !defined(_WIN32)
+#pragma GCC visibility push(default)
+#endif
 #include "../ModelicaUtilities.h"
 #include "modelica_string.h"
 
@@ -128,12 +132,6 @@ void ModelicaFormatError(const char* string, ...) {
   va_end(args);
   abort();  // Silence invalid noreturn warning. This is never reached.
 }
-
-#if defined(_MSC_VER)
-#define OMC_THREAD_LOCAL __declspec(thread)
-#else
-#define OMC_THREAD_LOCAL __thread
-#endif
 
 /* A fixed per-thread array; the heap is touched only by a call that overflows
    it, and that is freed once the call drains. */

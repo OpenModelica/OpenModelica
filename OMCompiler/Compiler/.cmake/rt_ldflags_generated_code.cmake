@@ -7,10 +7,12 @@
 if(MSVC)
   # link.exe takes file names, not -l, and has no -lm/-lgfortran/-lstdc++.
   # OpenModelicaRuntimeC is static and already inside SimulationRuntimeC.dll.
-  set(RT_LDFLAGS_GENERATED_CODE "OpenModelicaRuntimeC.lib libopenblas.lib")
+  # Libraries built with old compilers need legacy_stdio_definitions.lib. It must
+  # come first: the import libraries below have some of its functions, too.
+  set(RT_LDFLAGS_GENERATED_CODE "legacy_stdio_definitions.lib OpenModelicaRuntimeC.lib libopenblas.lib")
   # zlib for the minizip in fmilib, which FMU import links.
-  set(RT_LDFLAGS_GENERATED_CODE_SIM "SimulationRuntimeC.lib zlib.lib libopenblas.lib")
-  set(RT_LDFLAGS_GENERATED_CODE_SIM_RUST "SimulationRuntimeRust.lib zlib.lib libopenblas.lib")
+  set(RT_LDFLAGS_GENERATED_CODE_SIM "legacy_stdio_definitions.lib SimulationRuntimeC.lib zlib.lib libopenblas.lib")
+  set(RT_LDFLAGS_GENERATED_CODE_SIM_RUST "legacy_stdio_definitions.lib SimulationRuntimeRust.lib zlib.lib libopenblas.lib")
   set(RT_LDFLAGS_GENERATED_CODE_SOURCE_FMU "libopenblas.lib")
 elseif(MINGW)
   set(RT_LDFLAGS_GENERATED_CODE " -lOpenModelicaRuntimeC -lopenblas -lm -lpthread")

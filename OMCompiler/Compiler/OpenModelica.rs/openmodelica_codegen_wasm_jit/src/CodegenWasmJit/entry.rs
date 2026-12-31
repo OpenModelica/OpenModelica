@@ -6,7 +6,7 @@ use super::*;
 /// `CodegenWasmJit.translateModel`: compile `simCode` to `<prefix>.wasm`, a side
 /// module of the wasm runtime. A failure is recorded to the Error buffer and
 /// returned, so translation fails as for the other targets.
-pub fn translateModel(simCode: metamodelica::Ref<SimCode::SimCode>, guid: ArcStr, linearization: ArcStr) -> Result<()> {
+pub fn translateModel(simCode: metamodelica::Ref<SimCode::SimCode>, guid: ArcStr) -> Result<()> {
     sync_engine_threading()?;
     let prefix = simCode.fileNamePrefix.to_string();
     {
@@ -19,7 +19,7 @@ pub fn translateModel(simCode: metamodelica::Ref<SimCode::SimCode>, guid: ArcStr
             None => files.remove(&prefix),
         };
     }
-    c_model::translate(&simCode, guid.as_str(), linearization.as_str())
+    c_model::translate(&simCode, guid.as_str())
 }
 
 static SINGLE_THREADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

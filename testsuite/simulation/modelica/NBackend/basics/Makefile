@@ -15,6 +15,7 @@ evaluateFalse.mos \
 for_if_if.mos \
 helloWorld.mos \
 implicitEquation.mos \
+implicitWhen.mos \
 minArr.mos \
 parameterIndex.mos \
 parameterSystem.mos \

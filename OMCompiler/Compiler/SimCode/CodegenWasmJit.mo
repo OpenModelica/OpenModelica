@@ -51,7 +51,6 @@ function translateModel
     Implemented in Rust. "
   input SimCode.SimCode simCode;
   input String guid;
-  input String linearization "The C code of simulationFile_lnz.";
 algorithm
   Error.addInternalError("CodegenWasmJit.translateModel: the wasm-jit target is only implemented in the Rust omc build", sourceInfo());
   fail();
@@ -110,15 +109,14 @@ function emitFmu
   input String modelIcon "file shipped as model.png, the FMI 2.0 icon; empty for none";
   input String simulationFlagsJson "--fmiFlags as FMUExport renders it, empty when there are none";
   input String resourcesDir "directory shipped as resources/";
-  input String linearization "CCodegen.linearModelCode";
 algorithm
   Error.addInternalError("CodegenWasmJit.emitFmu: the wasm FMU target is only implemented in the Rust omc build", sourceInfo());
   fail();
 end emitFmu;
 
 function fmuCsSolvers
-  " The `method=` values a Co-Simulation wasm FMU can integrate with: the solvers
-    the driver linked into the component carries. `buildModelFMU` folds an accepted
+  " The `method=` values a Co-Simulation wasm FMU can integrate with.
+    `buildModelFMU` folds an accepted
     method into the FMU's `resources/<prefix>_flags.json`, the only channel the
     component reads its solver from. Empty without the Rust export. Implemented in Rust. "
   output list<String> methods;

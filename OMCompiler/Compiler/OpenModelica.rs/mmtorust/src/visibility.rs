@@ -73,6 +73,7 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     "SimCodeCodegenUtil.getFMI2ValueReferenceOffsets",
     // openmodelica_codegen/src/Codegen/lower/c_closures.rs → function reference
     // names.
+    "ComponentReference.appendStringCref",
     "ComponentReference.crefToPath",
     // openmodelica_frontend_base/src/DAEDump.handwritten.rs → the flags of the
     // flat model.
@@ -131,6 +132,7 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     // the Cpp one.
     "ComponentReference.appendStringFirstIdent",
     "ComponentReference.crefRenameSeedRoot",
+    "ComponentReference.makeUntypedCrefIdent",
     "ComponentReferenceBasics.crefLiteralFlatOffset",
     "Config.optimizationLevel",
     "Config.profileAll",
@@ -139,7 +141,6 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     "Config.profileSome",
     "Config.replacedHomotopy",
     "DAEDump.ppStmtStr",
-    "Expression.anyExpHasCrefName",
     "Expression.assertConditionValues",
     "Expression.containsAnyCall",
     "Expression.expDimensions",
@@ -160,6 +161,7 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     "SimCodeCodegenUtil.codegenExpSanityCheck",
     "SimCodeCodegenUtil.contiguousSliceDims",
     "SimCodeCodegenUtil.contiguousSliceStart",
+    "SimCodeCodegenUtil.copySharedArrays",
     "SimCodeCodegenUtil.createJacContext",
     "SimCodeCodegenUtil.discreteChangeRanges",
     "SimCodeCodegenUtil.eqInfo",

@@ -36,6 +36,7 @@
 encapsulated package NFInstContext
   "Used by the instantation to keep track of in which context the instantiation is done."
 
+  import ComponentRef = NFComponentRef;
   import NFInstNode.InstNode;
 
 protected
@@ -129,6 +130,15 @@ public
   algorithm
     outContext := intBitAnd(context, GLOBAL_FLAGS);
   end clearScopeFlags;
+
+  function packageContext
+    "Returns the context to use for the contents of a package that's looked up
+     in the given context."
+    input Type context;
+    output Type outContext;
+  algorithm
+    outContext := intBitAnd(context, intBitOr(GLOBAL_FLAGS, REDECLARED));
+  end packageContext;
 
   function clearExpFlags
     input Type context;
@@ -342,18 +352,32 @@ public
     nodeContext := clearScopeFlags(currentContext);
     parent := InstNode.explicitParent(node);
 
-    // Records might be record constructors that should count as functions here,
-    // such record constructors are always root classes.
-    if not InstNode.isRootClass(parent) then
-      nodeContext := set(nodeContext, CLASS);
-      return;
-    end if;
-
-    // Try to determine whether we're in a function or a class.
+    // Try to determine whether we're in a function or a class. Records might be
+    // record constructors that should count as functions here, such record
+    // constructors are always root classes.
     parent_res := InstNode.restriction(parent);
-    nodeContext := if Restriction.isFunction(parent_res) or Restriction.isRecord(parent_res) then
+    nodeContext := if Restriction.isFunction(parent_res) or
+                      Restriction.isRecord(parent_res) and InstNode.isRootClass(parent) then
       set(nodeContext, FUNCTION) else set(nodeContext, CLASS);
   end nodeContext;
+
+  function crefContext
+    "Like nodeContext, but for the component that a cref refers to. The context of
+     a record member is the context of the component that has the record type."
+    input ComponentRef cref;
+    input Type currentContext;
+    output Type crefContext;
+  protected
+    ComponentRef cr = cref;
+    ComponentRef rest_cr = ComponentRef.rest(cref);
+  algorithm
+    while ComponentRef.isCref(rest_cr) and InstNode.isComponent(ComponentRef.node(rest_cr)) loop
+      cr := rest_cr;
+      rest_cr := ComponentRef.rest(cr);
+    end while;
+
+    crefContext := nodeContext(ComponentRef.node(cr), currentContext);
+  end crefContext;
 
 annotation(__OpenModelica_Interface="nf_frontend");
 end NFInstContext;

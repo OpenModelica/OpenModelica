@@ -1,6 +1,7 @@
 //! Inputs, outputs and structural parameters.
 
 use super::prelude::*;
+use openmodelica_simcode_util::SimCodeUtilShared;
 
 /// The alias tables the FMI value references resolve through; see
 /// OpenModelicaGeneratedFunctionCallbacks.
@@ -43,19 +44,25 @@ pub(crate) fn fmi_alias_index_table(
     if U::isFMUSimCode(sc) && n > 0 {
         wr!(w;
             "static const int ", symbol_name(prefix, &cat!("fmi", ty, "AliasIndexes")), "[", n, "] = {\n",
-            in 2 { join(alias_vars.iter(), ", ", |it| fmi_alias_index(sc, &it.aliasvar))?, SNL },
+            in 2 { join(alias_vars.iter(), ", ", |it| fmi_alias_indexes(sc, it))?, SNL },
             "};\n"
         );
     }
     Ok(())
 }
 
-pub(crate) fn fmi_alias_index(sc: &Ref<SimCode::SimCode>, v: &AliasVariable) -> Result<String> {
-    match v {
-        AliasVariable::NOALIAS { .. } => error("fmiAliasIndex expected an alias"),
-        AliasVariable::ALIAS { varName } => Ok(istr(U::lookupVR(varName.clone(), sc)?)),
-        AliasVariable::NEGATEDALIAS { varName } => Ok(istr(-1 - U::lookupVR(varName.clone(), sc)?)),
-    }
+/// One index for each scalar of `v`.
+pub(crate) fn fmi_alias_indexes(sc: &Ref<SimCode::SimCode>, v: &Ref<SimVar>) -> Result<String> {
+    let (name, negated) = match &v.aliasvar {
+        AliasVariable::NOALIAS { .. } => return error("fmiAliasIndexes expected an alias"),
+        AliasVariable::ALIAS { varName } => (varName, false),
+        AliasVariable::NEGATEDALIAS { varName } => (varName, true),
+    };
+    let first = U::lookupVR(name.clone(), sc)?;
+    let indexes: Vec<String> = (first..first + SimCodeUtilShared::getNumElems(v)?)
+        .map(|i| istr(if negated { -1 - i } else { i }))
+        .collect();
+    Ok(indexes.join(", "))
 }
 
 pub(crate) fn has_dimension_parameters(int_param_vars: &List<Ref<SimVar>>) -> Result<bool> {

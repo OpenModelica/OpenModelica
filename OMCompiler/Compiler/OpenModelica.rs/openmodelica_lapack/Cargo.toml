@@ -22,6 +22,9 @@ default = ["faer-backend"]
 # `liblapack.wasm` side module a generated module's `external "FORTRAN 77"` calls
 # bind to. Off for the rlib consumers, which call the Rust API directly.
 fortran-abi = []
+# wasm32: `dgesv_`, `dgetrf_` and `dgetrs_` from the host (`omc_lapack`) if it has
+# a LAPACK, so that a wasm-jit run takes the Newton steps of an executable.
+host-lu = []
 # `tests/vs_reference.rs`, which needs a system `liblapack.so`. Must not be
 # combined with `fortran-abi`: both define the `d*_` symbols.
 reference-lapack = []

@@ -116,7 +116,6 @@ OM_OMC_ENABLE_PRIMME=ON
 OM_OMC_ENABLE_COLPACK=ON
 OM_OMEDIT_INSTALL_RUNTIME_DLLS=ON
 OM_OMEDIT_ENABLE_TESTS=OFF
-OM_OMEDIT_ANIMATION_QUICK3D=OFF
 OM_OMSHELL_ENABLE_TERMINAL=ON
 ```
 
@@ -155,8 +154,8 @@ default `x86-64-v2` (SSE4.2 and POPCNT) is for x86-64 targets; set it empty to c
 an older x86-64 CPU or for the compilers' default.
 
 `OM_OPENBLAS_ROOT` is the prefix of an installed OpenBLAS, which is then used as BLAS and
-LAPACK instead of the libraries of the system and installed with OpenModelica. The Windows
-and Linux distributions use the single-threaded OpenBLAS of their build-deps image.
+LAPACK instead of the libraries of the system and installed with OpenModelica. The Windows,
+Linux and FreeBSD distributions use the single-threaded OpenBLAS of their build-deps image.
 `OM_BUILD_OPENBLAS` instead downloads OpenBLAS during the configure step and builds it
 single-threaded, which adds some minutes. Turn either option on in a new build directory: an
 existing one keeps the BLAS and LAPACK that it found before.
@@ -167,6 +166,8 @@ files are read and written through `libomc_result`, the Rust result-file library
 
 `omc` itself is built from Rust as well, with a pinned nightly toolchain; see
 [4.1.2](#412-openmodelicaomcompiler-options).
+
+`OM_UNITY_BUILD` (default OFF) enables cmake UNITY_BUILD feature to speedup GUI compilation.
 
 #### 4.1.2. OpenModelica/OMCompiler Options
 
@@ -214,9 +215,6 @@ simulation runtime run slower. Use it for development, not for packages. The bui
 
 `OM_OMEDIT_INSTALL_RUNTIME_DLLS` allows you to enable/disable the installation of the
 required runtime DLLs for MSYS/UCRT64 builds.
-
-`OM_OMEDIT_ANIMATION_QUICK3D` uses the Qt Quick 3D animation backend instead of
-OpenSceneGraph.
 
 #### 4.1.4. OpenModelica/OMShell Options
 

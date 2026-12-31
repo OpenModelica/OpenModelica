@@ -1,9 +1,7 @@
 cmake_minimum_required(VERSION 3.14)
 
-find_package(LAPACK REQUIRED)
-
 set(OMC_SIMRT_DATA_RECONCILIATION_SOURCES
-  "dataReconciliation.cpp"
+  "dataReconciliation.c"
 )
 set(OMC_SIMRT_DATA_RECONCILIATION_HEADERS
   "dataReconciliation.h"
@@ -31,11 +29,5 @@ target_link_libraries(OpenModelicaRuntimeCDataReconciliation
   PUBLIC
     omc::config
     omc::simrt::runtime::headers
-    ${LAPACK_LIBRARIES}
+    omc::result
 )
-
-if(MINGW)
-  target_link_libraries(OpenModelicaRuntimeCDataReconciliation PUBLIC regex)
-elseif(MSVC)
-  target_link_libraries(OpenModelicaRuntimeCDataReconciliation PUBLIC omc::3rd::regex)
-endif()

@@ -55,6 +55,7 @@ import SCodeUtil;
 import Restriction = NFRestriction;
 import Component = NFComponent;
 import IOStream;
+import List;
 import NFFunction.Function;
 
 public
@@ -786,6 +787,7 @@ public
   protected
     list<tuple<String, Binding>> ty_attrs;
     list<Dimension> dims;
+    list<String> record_mods;
   algorithm
     () := match component
       case COMPONENT()
@@ -805,6 +807,13 @@ public
             Class.getTypeAttributes(InstNode.getClass(component.classInst)));
           s := typeAttrsToFlatStream(ty_attrs, component.ty, format, s);
 
+          if Type.isRecord(Type.arrayElementType(component.ty)) and not Binding.isBound(component.binding) then
+            record_mods := recordModifiers(InstNode.getClass(component.classInst), Type.arrayDims(component.ty), format);
+            if not listEmpty(record_mods) then
+              s := IOStream.append(s, "(" + stringDelimitList(record_mods, ", ") + ")");
+            end if;
+          end if;
+
           s := IOStream.append(s, Binding.toFlatString(component.binding, format, " = "));
         then
           ();
@@ -817,6 +826,53 @@ public
           ();
     end match;
   end toFlatStream;
+
+  function recordModifiers
+    "The modifiers that a declaration has for the fields of a record. Bindings
+     in the record itself are part of its definition."
+    input Class recordClass;
+    input list<Dimension> recordDims;
+    input BaseModelica.OutputFormat format;
+    output list<String> modifiers = {};
+  protected
+    Component comp;
+    Binding binding;
+    Expression exp;
+    Type ty;
+    String name, value;
+    list<String> field_mods;
+    list<Dimension> dims;
+  algorithm
+    for node in ClassTree.getComponents(Class.classTree(recordClass)) loop
+      comp := InstNode.component(node);
+      ty := getType(comp);
+      binding := getBinding(comp);
+      name := Util.makeQuotedIdentifier(InstNode.name(node));
+      dims := listAppend(recordDims, Type.arrayDims(ty));
+
+      if Binding.isBound(binding) then
+        if Binding.source(binding) == NFBinding.Source.MODIFIER then
+          exp := Expression.expandSplitIndices(Binding.getExp(binding));
+          value := Expression.toFlatString(exp, format);
+
+          // Base Modelica has no 'each'.
+          dims := List.firstN(dims, listLength(dims) - Type.dimensionCount(Expression.typeOf(exp)));
+          if not listEmpty(dims) then
+            value := "fill(" + value + ", " + stringDelimitList(list(Dimension.toFlatString(d, format) for d in dims), ", ") + ")";
+          end if;
+
+          modifiers := (name + " = " + value) :: modifiers;
+        end if;
+      elseif Type.isRecord(Type.arrayElementType(ty)) then
+        field_mods := recordModifiers(InstNode.getClass(node), dims, format);
+        if not listEmpty(field_mods) then
+          modifiers := (name + "(" + stringDelimitList(field_mods, ", ") + ")") :: modifiers;
+        end if;
+      end if;
+    end for;
+
+    modifiers := listReverseInPlace(modifiers);
+  end recordModifiers;
 
   function typeAttrsToFlatStream
     input list<tuple<String, Binding>> typeAttrs;
@@ -903,6 +959,23 @@ public
       else SCode.noComment;
     end match;
   end comment;
+
+  function getDialogEnable
+    "The value of Dialog(enable = value) in the annotation of the component."
+    input Component component;
+    output Option<Absyn.Exp> enable;
+  algorithm
+    enable := match comment(component)
+      local
+        SCode.Annotation ann;
+
+      case SCode.COMMENT(annotation_ = SOME(ann))
+        then SCodeUtil.getModifierBinding(
+          SCodeUtil.lookupModInMod("enable", SCodeUtil.lookupAnnotation(ann, "Dialog")));
+
+      else NONE();
+    end match;
+  end getDialogEnable;
 
   function getEvaluateAnnotation
     input Component component;

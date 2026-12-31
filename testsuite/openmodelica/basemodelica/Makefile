@@ -30,6 +30,7 @@ TESTFILES = \
 	FlowAlias11.mos \
 	FlowAlias12.mos \
 	FlowAlias13.mos \
+	FlowAlias14.mos \
 	FlowAliasFixedStart1.mos \
 	FlowAliasFixedStart2.mos \
 	Functional1.mo \
@@ -53,6 +54,8 @@ TESTFILES = \
 	Record4.mo \
 	Record5.mo \
 	Record6.mo \
+	Record7.mo \
+	Record8.mo \
 	Scalarize1.mo \
 	Scalarize2.mo \
 	Scalarize3.mo \

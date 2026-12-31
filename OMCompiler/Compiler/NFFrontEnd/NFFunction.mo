@@ -91,6 +91,7 @@ import SCodeUtil;
 import IOStream;
 import ComplexType = NFComplexType;
 import InstContext = NFInstContext;
+import UnorderedMap;
 import UnorderedSet;
 import Graph;
 import FlatModelicaUtil = NFFlatModelicaUtil;
@@ -161,6 +162,77 @@ uniontype Slot
     input Slot slot;
     output Boolean hasNode = InstNode.refEqual(node, slot.node);
   end hasNode;
+
+  function hasName
+    input Slot slot;
+    input String name;
+    output Boolean res = InstNode.name(slot.node) == name;
+  end hasName;
+
+  function isEmpty
+    input Slot slot;
+    output Boolean empty = isNone(slot.arg);
+  end isEmpty;
+
+  function isRequired
+    input Slot slot;
+    output Boolean required = isNone(slot.default);
+  end isRequired;
+
+  function isDefaultUsing
+    "Returns true if the argument is a default value that uses any of the nodes."
+    input Slot slot;
+    input list<InstNode> nodes;
+    output Boolean res;
+  algorithm
+    res := match slot
+      local
+        Expression exp;
+
+      case SLOT(arg = SOME(TypedArg.TYPED_ARG(value = exp)), evalStatus = SlotEvalStatus.EVALUATED)
+        then Expression.contains(exp, function isCrefOf(nodes = nodes));
+
+      else false;
+    end match;
+  end isDefaultUsing;
+
+  function isCrefOf
+    input Expression exp;
+    input list<InstNode> nodes;
+    output Boolean res;
+  algorithm
+    res := match exp
+      case Expression.CREF() guard ComponentRef.isCref(exp.cref)
+        then List.contains(nodes, ComponentRef.node(ComponentRef.last(exp.cref)), InstNode.refEqual);
+      else false;
+    end match;
+  end isCrefOf;
+
+  function fillWithInput
+    "Fills the slot with a reference to the given input."
+    input output Slot slot;
+    input InstNode node;
+  protected
+    Type ty = InstNode.getType(node);
+  algorithm
+    slot.arg := SOME(TypedArg.TYPED_ARG(NONE(), Expression.fromCref(ComponentRef.fromOwnedNode(node, ty)),
+      ty, Variability.CONTINUOUS, Purity.PURE));
+  end fillWithInput;
+
+  function bindArg
+    "Names the default value of the slot, and replaces the inputs in it with
+     their arguments."
+    input output Slot slot;
+    input array<Slot> args;
+    input SourceInfo info;
+  protected
+    TypedArg arg;
+  algorithm
+    SOME(arg) := slot.arg;
+    arg.name := SOME(name(slot));
+    arg.value := Function.evaluateSlotExp(arg.value, args, NFInstContext.FUNCTION, info);
+    slot.arg := SOME(arg);
+  end bindArg;
 end Slot;
 
 public
@@ -307,7 +379,7 @@ uniontype Function
     // Make sure builtin functions aren't added to the function tree.
     status := if isBuiltinAttr(attr) then FunctionStatus.COLLECTED else FunctionStatus.INITIAL;
     fn := FUNCTION(path, InstNode.handle(node), inputs,
-      list(InstNode.handle(o) for o in outputs), locals, NONE(), {}, Type.UNKNOWN(),
+      list(InstNode.handle(o) for o in outputs), locals, NONE(), makeSlots(inputs), Type.UNKNOWN(),
       attr, {}, {}, listArray({}), Pointer.create(status), Pointer.create(0),
       Pointer.create(if isBuiltinAttr(attr) then DAE.SideEffects.ABSENT else DAE.SideEffects.UNKNOWN));
   end new;
@@ -398,12 +470,15 @@ uniontype Function
   end instFunctionRef;
 
   function instFunctionNode
-    "Instantiates the given InstNode as a function."
+    "Instantiates the given InstNode as a function. The function of a functional
+     input has the name of the input, like in a call of it."
     input output InstNode node;
     input InstContext.Type context;
     input SourceInfo info;
+    input InstNode functionalInput = InstNode.EMPTY_NODE();
   protected
     CachedData cache;
+    Absyn.Path path;
   algorithm
     cache := InstNode.getFuncCache(node);
 
@@ -411,7 +486,9 @@ uniontype Function
       case CachedData.FUNCTION() then ();
       else
         algorithm
-          node := instFunction2(InstNode.fullPath(node), node, context, info);
+          path := if InstNode.isEmpty(functionalInput) then InstNode.fullPath(node)
+            else Absyn.IDENT(InstNode.name(functionalInput));
+          node := instFunction2(path, node, context, info);
         then
           ();
     end match;
@@ -527,7 +604,8 @@ uniontype Function
     // Set up an empty function cache to signal that this function is
     // currently being instantiated, so recursive functions can be handled.
     InstNode.cacheInitFunc(fnNode);
-    Inst.instExpressions(fnNode, context = context, settings = InstSettings.create());
+    // The instance API leaves out algorithm sections, but a function without its body can't be evaluated.
+    Inst.instExpressions(fnNode, context = InstContext.unset(context, NFInstContext.INSTANCE_API), settings = InstSettings.create());
   end instFunction3;
 
   function makeEnumConversionOp
@@ -1466,6 +1544,7 @@ uniontype Function
   function matchArgs
     input Function func;
     input output list<TypedArg> args;
+    input InstContext.Type context;
     input SourceInfo info;
     input Boolean vectorize = true;
           output FunctionMatchKind funcMatchKind = EXACT_MATCH;
@@ -1483,6 +1562,7 @@ uniontype Function
     list<Dimension> vect_dims = {};
     Boolean matched;
     list<Integer> vectorized_args = {};
+    Boolean allow_empty_array = InstContext.inScripting(context) and not InstContext.inFunction(context);
   algorithm
     for arg in args loop
       TypedArg.TYPED_ARG(value = arg_exp, ty = arg_ty, var = arg_var) := arg;
@@ -1491,7 +1571,10 @@ uniontype Function
       comp := InstNode.component(input_node);
 
       // Check that the variability of the argument and input parameter matches.
-      if arg_var > Component.variability(comp) then
+      // An input that is only discrete due to its type also accepts continuous
+      // arguments such as noEvent(x > 0), MLS 3.7 section 3.8.5.
+      if arg_var > Component.variability(comp) and
+         Component.variability(comp) <> Variability.IMPLICITLY_DISCRETE then
         Error.addSourceMessage(Error.FUNCTION_SLOT_VARIABILITY,
           {InstNode.name(input_node), Expression.toString(arg_exp),
            AbsynUtil.pathString(Function.name(func)), Prefixes.variabilityString(arg_var),
@@ -1502,6 +1585,13 @@ uniontype Function
 
       // Check if the type of the argument and the input parameter matches exactly.
       input_ty := Component.getType(comp);
+
+      // {} is not valid in Modelica, but a script can use it for an array input.
+      if allow_empty_array and Expression.isEmptyArray(arg_exp) and Type.isUnknown(Type.arrayElementType(arg_ty)) then
+        arg_ty := Type.setArrayElementType(arg_ty, Type.arrayElementType(input_ty));
+        arg_exp := Expression.makeEmptyArray(arg_ty);
+      end if;
+
       (arg_exp, ty, mk) := TypeCheck.matchTypes(arg_ty, input_ty, arg_exp, NFTypeCheck.ALLOW_UNKNOWN);
       matched := TypeCheck.isValidArgumentMatch(mk);
 
@@ -1620,7 +1710,7 @@ uniontype Function
     (out_args, slot_matched) := fillArgs(args, named_args, func, context, info, callPrefix);
 
     if slot_matched then
-      (out_args, matchKind) := matchArgs(func, out_args, info, vectorize);
+      (out_args, matchKind) := matchArgs(func, out_args, context, info, vectorize);
     end if;
   end matchFunction;
 
@@ -1739,7 +1829,11 @@ uniontype Function
   algorithm
     if not isTyped(fn) then
       fn_context := InstContext.set(context, NFInstContext.FUNCTION);
-      fn.slots := makeSlots(fn.inputs);
+      // The slots of a function are made when it's created, since a constructor
+      // can be typed more than once and the default arguments must be untyped.
+      if listEmpty(fn.slots) then
+        fn.slots := makeSlots(fn.inputs);
+      end if;
 
       // Type all the components in the function.
       Typing.typeClassType(node, NFBinding.EMPTY_BINDING, fn_context, node);
@@ -1837,6 +1931,7 @@ uniontype Function
     Boolean pure;
     DAE.FunctionAttributes attr;
     InstContext.Type fn_context;
+    list<InstNode> variables;
   algorithm
     fn_context := InstContext.set(context, NFInstContext.FUNCTION);
 
@@ -1866,9 +1961,10 @@ uniontype Function
     Array.mapNoCopy(fn.inverses, FunctionInverse.typeInverse);
 
     // If the function is pure, check that it doesn't contain any impure calls.
+    // A generated record constructor can't be declared impure, so don't warn about it.
     if not isImpure(fn) then
       pure := foldExp(fn, function checkPureCall(fn = fn,
-        warn = not InstContext.inScripting(fn_context)), true);
+        warn = not (InstContext.inScripting(fn_context) or isDefaultRecordConstructor(fn))), true);
 
       // The function does contain impure calls, mark the function as impure.
       if not pure then
@@ -1879,7 +1975,10 @@ uniontype Function
     end if;
 
     // Sort the local variables based on their dependencies.
-    fn.locals := sortLocals(fn.locals, InstNode.info(InstNode.fromHandle(fn.node)));
+    (fn.locals, variables) := sortLocals(fn.locals, list(InstNode.fromHandle(o) for o in fn.outputs),
+      InstNode.info(InstNode.fromHandle(fn.node)));
+
+    assignRecordModifiers(InstNode.fromHandle(fn.node), variables);
   end typeFunctionBody;
 
   function checkPureCall
@@ -2002,6 +2101,293 @@ uniontype Function
     arg_names := listReverseInPlace(arg_names);
     outExp := Expression.PARTIAL_FUNCTION_APPLICATION(fnRef, args, arg_names, fn_ty);
   end makePartialApplicationFromSlots;
+
+  function replaceAppliedFunction
+    "Replaces the functional input in a partial application of it by its value,
+     a function reference or another partial application."
+    input output Expression exp;
+    input Expression value;
+  protected
+    ComponentRef fn_ref;
+    Function fn;
+    list<Expression> args;
+    list<String> arg_names;
+    SourceInfo info;
+  algorithm
+    Expression.PARTIAL_FUNCTION_APPLICATION(args = args, argNames = arg_names) := exp;
+
+    (fn_ref, args, arg_names) := match value
+      case Expression.PARTIAL_FUNCTION_APPLICATION()
+        then (value.fn, listAppend(value.args, args), listAppend(value.argNames, arg_names));
+      else (Expression.toCref(value), args, arg_names);
+    end match;
+
+    fn :: _ := typeRefCache(fn_ref);
+    info := InstNode.info(InstNode.fromHandle(fn.node));
+    exp := makePartialApplicationFromSlots(fillPartialSlots(args, arg_names, fn, info), fn, fn_ref, info);
+  end replaceAppliedFunction;
+
+  function replaceCalledFunction
+    "Replaces the functional input that a call calls by its value, a function
+     reference or a partial application."
+    input Call call;
+    input Expression value;
+    output Expression outExp;
+  protected
+    Function called_fn, fn;
+    list<Expression> args, applied_args;
+    list<String> arg_names;
+    Type ty;
+  algorithm
+    Call.TYPED_CALL(fn = called_fn, arguments = args, ty = ty) := call;
+
+    (fn, applied_args, arg_names) := match value
+      case Expression.CREF(ty = Type.FUNCTION(fn = fn)) then (fn, {}, {});
+      case Expression.PARTIAL_FUNCTION_APPLICATION()
+        algorithm
+          fn :: _ := typeRefCache(value.fn);
+        then
+          (fn, value.args, value.argNames);
+    end match;
+
+    args := mergeAppliedArgs(called_fn, args, fn, applied_args, arg_names);
+
+    if isFunctionPointer(fn) then
+      args := list(Expression.box(arg) for arg in args);
+    else
+      ty := match ty
+        case Type.TUPLE() then Type.TUPLE(list(Type.unbox(t) for t in ty.types), ty.names);
+        else Type.unbox(ty);
+      end match;
+    end if;
+
+    outExp := Expression.CALL(Call.makeTypedCall(fn, args, Call.variability(call), Call.purity(call), ty));
+  end replaceCalledFunction;
+
+  function mergeAppliedArgs
+    "Merges the arguments of a call of a functional input with the arguments of
+     the partial application that is its value."
+    input Function calledFn;
+    input list<Expression> callArgs;
+    input Function fn;
+    input list<Expression> appliedArgs;
+    input list<String> argNames;
+    output list<Expression> outArgs;
+  protected
+    UnorderedMap<String, Expression> arg_map;
+    list<Expression> args;
+  algorithm
+    arg_map := UnorderedMap.new<Expression>(stringHashDjb2, stringEq);
+
+    // Add default arguments from the slots.
+    for s in fn.slots loop
+      if isSome(s.default) then
+        UnorderedMap.add(InstNode.name(s.node), Expression.unbox(Util.getOption(s.default)), arg_map);
+      end if;
+    end for;
+
+    args := callArgs;
+    for i in calledFn.inputs loop
+      UnorderedMap.add(InstNode.name(i), Expression.unbox(listHead(args)), arg_map);
+      args := listRest(args);
+    end for;
+
+    args := appliedArgs;
+    for n in argNames loop
+      UnorderedMap.add(n, Expression.unbox(listHead(args)), arg_map);
+      args := listRest(args);
+    end for;
+
+    outArgs := list(UnorderedMap.getOrFail(InstNode.name(i), arg_map) for i in fn.inputs);
+  end mergeAppliedArgs;
+
+  function applyDefaultArgs
+    "Gives the slots that the caller of a functional argument doesn't know their
+     default values. Fails if a slot has no default value, or for a function
+     variable."
+    input output Expression fnExp;
+    input list<Slot> defaultSlots;
+  protected
+    ComponentRef fn_ref;
+    Function fn;
+    list<Expression> args;
+    list<String> arg_names;
+    array<Slot> slots, default_slots;
+    SourceInfo info;
+  algorithm
+    (fn_ref, args, arg_names) := match fnExp
+      case Expression.CREF() then (fnExp.cref, {}, {});
+      case Expression.PARTIAL_FUNCTION_APPLICATION() then (fnExp.fn, fnExp.args, fnExp.argNames);
+    end match;
+
+    // Partial applications of function variables are not supported.
+    false := InstNode.isComponent(ComponentRef.node(fn_ref)) or List.any(defaultSlots, Slot.isRequired);
+    fn :: _ := typeRefCache(fn_ref);
+    info := InstNode.info(InstNode.fromHandle(fn.node));
+    slots := fillPartialSlots(args, arg_names, fn, info);
+    default_slots := fillDefaultSlots(fn, defaultSlots, list(slot.node for slot in fn.slots), info);
+
+    if Array.any(default_slots, function Slot.isDefaultUsing(
+        nodes = list(slot.node for slot guard Slot.isEmpty(slot) in arrayList(slots)))) then
+      // The values are different in each call.
+      fn := makeDefaultArgsFunction(fn, defaultSlots, info);
+      fn_ref := match fn_ref
+        case ComponentRef.CREF()
+          then ComponentRef.CREF(fn.node, {}, Type.FUNCTION(fn, NFType.FunctionType.FUNCTION_REFERENCE),
+            fn_ref.origin, fn_ref.restCref);
+      end match;
+      slots := fillPartialSlots(args, arg_names, fn, info);
+    else
+      for slot in defaultSlots loop
+        arrayUpdate(slots, slot.index, Slot.bindArg(default_slots[slot.index], slots, info));
+      end for;
+    end if;
+
+    if Array.all(slots, Slot.isEmpty) then
+      fnExp := Expression.CREF(ComponentRef.nodeType(fn_ref), fn_ref);
+    else
+      fnExp := makePartialApplicationFromSlots(slots, fn, fn_ref, info);
+    end if;
+  end applyDefaultArgs;
+
+  function fillPartialSlots
+    "Fills the slots of a function with the arguments of a partial application."
+    input list<Expression> args;
+    input list<String> argNames;
+    input Function fn;
+    input SourceInfo info;
+    output array<Slot> slots = listArray(fn.slots);
+  protected
+    list<String> arg_names = argNames;
+    String arg_name;
+    Expression arg_exp;
+  algorithm
+    for arg in args loop
+      arg_name :: arg_names := arg_names;
+      arg_exp := Expression.unbox(arg);
+      (slots, true) := fillNamedArg(TypedArg.TYPED_ARG(SOME(arg_name), arg_exp, Expression.typeOf(arg_exp),
+        Expression.variability(arg_exp), Expression.purity(arg_exp)), slots, fn, info);
+    end for;
+  end fillPartialSlots;
+
+  function fillDefaultSlots
+    "Fills the given slots with their default values, and the others with
+     references to the given inputs."
+    input Function fn;
+    input list<Slot> defaultSlots;
+    input list<InstNode> inputs;
+    input SourceInfo info;
+    output array<Slot> slots = listArray(fn.slots);
+  protected
+    list<InstNode> nodes = inputs;
+    InstNode node;
+  algorithm
+    for slot in fn.slots loop
+      node :: nodes := nodes;
+
+      if not List.any(defaultSlots, function Slot.hasNode(node = slot.node)) then
+        arrayUpdate(slots, slot.index, Slot.fillWithInput(slot, node));
+      end if;
+    end for;
+
+    for slot in defaultSlots loop
+      fillDefaultSlot(slots[slot.index], slots, NFInstContext.FUNCTION, info);
+    end for;
+  end fillDefaultSlots;
+
+  function makeDefaultArgsFunction
+    "Makes a function without the given inputs. It calls the original function
+     with their default values, which can depend on the other inputs."
+    input Function fn;
+    input list<Slot> defaultSlots;
+    input SourceInfo info;
+    output Function outFn = fn;
+  protected
+    InstNode node;
+    list<InstNode> inputs, outputs;
+    list<Expression> args = {};
+    array<Slot> slots;
+    TypedArg ty_arg;
+    Expression exp;
+    MatchKind mk;
+    Purity purity = if isImpure(fn) then Purity.IMPURE else Purity.PURE;
+    String name;
+    DAE.FunctionAttributes attr = fn.attributes;
+    DAE.ElementSource source = ElementSource.createElementSource(info);
+    Statement stmt;
+    Class cls;
+  algorithm
+    inputs := list(removeParamBinding(slot.node) for slot in fn.slots);
+    slots := fillDefaultSlots(fn, defaultSlots, inputs, info);
+    inputs := list(n for n guard not List.any(defaultSlots, function Slot.hasName(name = InstNode.name(n))) in inputs);
+
+    for slot in arrayList(slots) loop
+      SOME(ty_arg) := slot.arg;
+      (exp, _, mk) := TypeCheck.matchTypes(ty_arg.ty, InstNode.getType(slot.node), ty_arg.value, NFTypeCheck.ALLOW_UNKNOWN);
+      true := TypeCheck.isCompatibleMatch(mk);
+      args := exp :: args;
+    end for;
+
+    if List.any(args, function Expression.contains(func = Expression.isImpureCall)) then
+      purity := Purity.IMPURE;
+    end if;
+
+    outputs := list(replaceParamDims(removeParamBinding(InstNode.fromHandle(o)), slots, info) for o in fn.outputs);
+    exp := Expression.CALL(Call.makeTypedCall(fn, listReverseInPlace(args), Variability.CONTINUOUS, purity));
+
+    if listEmpty(outputs) then
+      stmt := Statement.NORETCALL(exp, source);
+    else
+      stmt := Statement.ASSIGNMENT(
+        Expression.makeTuple(list(Expression.fromCref(ComponentRef.fromOwnedNode(o, InstNode.getType(o))) for o in outputs)),
+        exp, fn.returnType, source);
+    end if;
+
+    name := AbsynUtil.pathLastIdent(fn.path) + "$default" + stringDelimitList(list(String(slot.index) for slot in defaultSlots), "_");
+    node := InstNode.rename(name, InstNode.fromHandle(fn.node));
+    node := InstNode.setDefinition(SCode.Element.CLASS(name, SCode.defaultPrefixes, SCode.Encapsulated.NOT_ENCAPSULATED(),
+      SCode.Partial.NOT_PARTIAL(), SCode.Restriction.R_FUNCTION(SCode.FunctionRestriction.FR_NORMAL_FUNCTION(
+        if purity == Purity.IMPURE then Absyn.FunctionPurity.IMPURE() else Absyn.FunctionPurity.PURE())),
+      SCode.ClassDef.PARTS({}, {}, {}, {}, {}, {}, {}, NONE()), SCode.noComment, info), node);
+
+    cls := Class.INSTANCED_CLASS(Type.UNKNOWN(),
+      ClassTree.appendComponentsToFlatTree(listAppend(inputs, outputs), NFClassTree.EMPTY_FLAT),
+      Sections.EMPTY(), NFClass.DEFAULT_PREFIXES, Restriction.FUNCTION());
+    node := InstNode.replaceClass(cls, node);
+    cls := Class.setSections(Sections.new({}, {},
+      {Algorithm.ALGORITHM({stmt}, {}, {}, NONE(), InstNode.identityCell(node), source)}, {}), cls);
+    node := InstNode.newFuncCache(node, CachedData.NO_CACHE());
+    node := InstNode.updateClass(cls, node);
+
+    attr.inline := DAE.InlineType.DEFAULT_INLINE();
+    attr.purity := if purity == Purity.IMPURE then DAE.Purity.IMPURE else DAE.Purity.PURE;
+    outFn := FUNCTION(AbsynUtil.pathSetLastIdent(fn.path, name), NodeHandle.VALUE(node), inputs,
+      list(NodeHandle.VALUE(o) for o in outputs), {}, NONE(), makeSlots(inputs), fn.returnType, attr, {}, {},
+      listArray({}), Pointer.create(FunctionStatus.INITIAL), Pointer.create(0), Pointer.create(DAE.SideEffects.UNKNOWN));
+    outFn.returnType := makeReturnType(outFn);
+    InstNode.setFuncCache(node, CachedData.FUNCTION({outFn}, true, false));
+  end makeDefaultArgsFunction;
+
+  function removeParamBinding
+    input output InstNode node;
+  algorithm
+    node := InstNode.replaceComponent(
+      Component.setBinding(NFBinding.EMPTY_BINDING, InstNode.component(node)), node);
+  end removeParamBinding;
+
+  function replaceParamDims
+    "Replaces the references to inputs in the dimensions of a parameter with the
+     values of the slots."
+    input output InstNode node;
+    input array<Slot> slots;
+    input SourceInfo info;
+  protected
+    Component comp = InstNode.component(node);
+  algorithm
+    comp := Component.setType(Type.mapDims(Component.getType(comp), function Dimension.mapExp(
+      func = function evaluateSlotExp(slots = slots, context = NFInstContext.FUNCTION, info = info))), comp);
+    node := InstNode.replaceComponent(comp, node);
+  end replaceParamDims;
 
   function isBuiltin
     input Function fn;
@@ -2401,7 +2787,7 @@ uniontype Function
       local
         Statement stmt;
 
-      case {stmt as Statement.ASSIGNMENT()} then stmt.rhs;
+      case {stmt as Statement.ASSIGNMENT()} then Expression.map(stmt.rhs, function replaceOutputSize(outputs = fn.outputs));
 
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName()
@@ -2410,6 +2796,87 @@ uniontype Function
       then fail();
     end match;
   end getSingleBodyExp;
+
+  function replaceOutputSize
+    "Replaces size(y, i) of an output y by the declared dimension."
+    input output Expression exp;
+    input list<NodeHandle> outputs;
+  algorithm
+    exp := match exp
+      local
+        ComponentRef cref;
+        Type ty;
+        Dimension dim;
+        Integer index;
+
+      case Expression.SIZE(exp = Expression.CREF(ty = ty, cref = cref as ComponentRef.CREF(subscripts = {})), dimIndex = SOME(Expression.INTEGER(index)))
+        guard List.any(outputs, function isOutputNode(node = ComponentRef.node(cref)))
+        algorithm
+          dim := listGet(Type.arrayDims(ty), index);
+        then
+          if Dimension.isUnknown(dim) then exp else Dimension.sizeExp(dim);
+
+      else exp;
+    end match;
+  end replaceOutputSize;
+
+  function isAllOutputs
+    "Returns true if an assignment to the expression gives all outputs of the
+     function their values, in the order of the outputs."
+    input Expression lhs;
+    input Function fn;
+    output Boolean res;
+  protected
+    list<Expression> elems;
+    Expression elem;
+  algorithm
+    elems := match lhs
+      case Expression.TUPLE() guard listLength(fn.outputs) > 1 then lhs.elements;
+      else {lhs};
+    end match;
+
+    res := listLength(elems) >= listLength(fn.outputs);
+
+    if res then
+      for o in fn.outputs loop
+        elem :: elems := elems;
+        res := res and isWholeOutput(elem, o);
+      end for;
+    end if;
+  end isAllOutputs;
+
+  function isWholeOutput
+    input Expression exp;
+    input NodeHandle output_;
+    output Boolean res;
+  algorithm
+    res := match exp
+      local
+        ComponentRef cref;
+
+      case Expression.CREF(cref = cref as ComponentRef.CREF())
+        then isOutputNode(output_, ComponentRef.node(cref)) and List.all(cref.subscripts, Subscript.isWhole);
+      else false;
+    end match;
+  end isWholeOutput;
+
+  function isOutputCref
+    input Expression exp;
+    input Function fn;
+    output Boolean res;
+  algorithm
+    res := match exp
+      case Expression.CREF()
+        then List.any(fn.outputs, function isOutputNode(node = ComponentRef.node(ComponentRef.firstNonScope(exp.cref))));
+      else false;
+    end match;
+  end isOutputCref;
+
+  function isOutputNode
+    input NodeHandle output_;
+    input InstNode node;
+    output Boolean b = InstNode.refEqual(InstNode.fromHandle(output_), node);
+  end isOutputNode;
 
   function getBody
     input Function fn;
@@ -2441,7 +2908,6 @@ uniontype Function
   function mapExp
     input output Function fn;
     input MapFunc mapFn;
-    input MapFunc mapFnFields = mapFn "Used for expressions in subcomponents, i.e. record fields";
     input Boolean mapParameters = true;
     input Boolean mapBody = true;
 
@@ -2450,33 +2916,58 @@ uniontype Function
     end MapFunc;
   protected
     Class cls;
-    ClassTree ctree;
     Sections sections;
   algorithm
-    cls := InstNode.getClass(InstNode.fromHandle(fn.node));
-
     if mapParameters then
-      ctree := Class.classTree(cls);
-      ClassTree.applyComponents(ctree,
-        function mapExpParameter(mapFn = mapFn, mapFnFields = mapFnFields));
-      fn.returnType := makeReturnType(fn);
+      fn := applyParameters(fn, function mapExpParameter(mapFn = mapFn));
     end if;
 
     if mapBody then
+      cls := InstNode.getClass(InstNode.fromHandle(fn.node));
       sections := Sections.mapExp(Class.getSections(cls), mapFn);
       cls := cls.setSections(sections, cls);
       InstNode.updateClass(cls, InstNode.fromHandle(fn.node));
     end if;
   end mapExp;
 
+  function applyParameters
+    "Applies a function that updates the components to the inputs, outputs and
+     local variables."
+    input output Function fn;
+    input ApplyFunc applyFn;
+
+    partial function ApplyFunc
+      input InstNode node;
+    end ApplyFunc;
+  algorithm
+    ClassTree.applyComponents(Class.classTree(InstNode.getClass(InstNode.fromHandle(fn.node))), applyFn);
+    fn.returnType := makeReturnType(fn);
+  end applyParameters;
+
   function mapExpParameter
     input InstNode node;
     input MapFunc mapFn;
-    input MapFunc mapFnFields;
 
     partial function MapFunc
       input output Expression exp;
     end MapFunc;
+  algorithm
+    mapExpComponent(node, mapFn, mapFn, function mapExpParameter(mapFn = mapFn));
+  end mapExpParameter;
+
+  function mapExpComponent
+    input InstNode node;
+    input MapFunc mapBinding;
+    input MapFunc mapDimension;
+    input ApplyFunc applyField "Applied to the fields of a record component";
+
+    partial function MapFunc
+      input output Expression exp;
+    end MapFunc;
+
+    partial function ApplyFunc
+      input InstNode node;
+    end ApplyFunc;
   protected
     Component comp;
     Binding binding, binding2;
@@ -2486,7 +2977,7 @@ uniontype Function
   algorithm
     comp := InstNode.component(node);
     binding := Component.getBinding(comp);
-    binding2 := Binding.mapExpShallow(binding, mapFn);
+    binding2 := Binding.mapExpShallow(binding, mapBinding);
 
     if not referenceEq(binding, binding2) then
       comp := Component.setBinding(binding2, comp);
@@ -2496,7 +2987,7 @@ uniontype Function
     () := match comp
       case Component.COMPONENT()
         algorithm
-          ty := Type.mapDims(comp.ty, function Dimension.mapExp(func = mapFn));
+          ty := Type.mapDims(comp.ty, function Dimension.mapExp(func = mapDimension));
 
           if not referenceEq(ty, comp.ty) then
             comp.ty := ty;
@@ -2504,8 +2995,7 @@ uniontype Function
           end if;
 
           cls := InstNode.getClass(comp.classInst);
-          ClassTree.applyComponents(Class.classTree(cls),
-            function mapExpParameter(mapFn = mapFnFields, mapFnFields = mapFnFields));
+          ClassTree.applyComponents(Class.classTree(cls), applyField);
         then
           ();
 
@@ -2515,7 +3005,7 @@ uniontype Function
     if dirty then
       InstNode.updateComponent(comp, node);
     end if;
-  end mapExpParameter;
+  end mapExpComponent;
 
   function mapBody
     input output Function fn;
@@ -2849,7 +3339,7 @@ protected
           end if;
         then
           DAE.FUNCTION_ATTRIBUTES(inline_ty, generate_events, purity, is_partial,
-            fn_builtin, DAE.FP_NON_PARALLEL(), DAE.NoReturn.RETURNS);
+            fn_builtin, DAE.FP_NON_PARALLEL());
 
       // Parallel function
       case SCode.FunctionRestriction.FR_PARALLEL_FUNCTION()
@@ -2865,12 +3355,12 @@ protected
           end if;
         then
           DAE.FUNCTION_ATTRIBUTES(inline_ty, generate_events, purity, is_partial,
-            fn_builtin, DAE.FP_PARALLEL_FUNCTION(), DAE.NoReturn.RETURNS);
+            fn_builtin, DAE.FP_PARALLEL_FUNCTION());
 
       // Kernel functions: never builtin and never inlined.
       case SCode.FunctionRestriction.FR_KERNEL_FUNCTION()
         then DAE.FUNCTION_ATTRIBUTES(DAE.NO_INLINE(), false, DAE.Purity.IMPURE, is_partial,
-          DAE.FUNCTION_NOT_BUILTIN(), DAE.FP_KERNEL_FUNCTION(), DAE.NoReturn.RETURNS);
+          DAE.FUNCTION_NOT_BUILTIN(), DAE.FP_KERNEL_FUNCTION());
 
       // Normal function
       else
@@ -2883,7 +3373,7 @@ protected
             purity := DAE.Purity.PURE;
           end if;
         then
-          DAE.FUNCTION_ATTRIBUTES(inline_ty, generate_events, purity, is_partial, getBuiltinPtr(cmt), DAE.FP_NON_PARALLEL(), DAE.NoReturn.RETURNS);
+          DAE.FUNCTION_ATTRIBUTES(inline_ty, generate_events, purity, is_partial, getBuiltinPtr(cmt), DAE.FP_NON_PARALLEL());
 
     end match;
   end makeAttributes;
@@ -3125,17 +3615,21 @@ protected
 
   function sortLocals
     "Sorts local components in a function such that they can be initialized in
-     order, or gives an error if there are mutually dependent components."
+     order, or gives an error if there are cyclically dependent components,
+     including the outputs."
     input output list<InstNode> locals;
+    input list<InstNode> outputs;
     input SourceInfo info;
+          output list<InstNode> comps = listAppend(outputs, locals) "The outputs and locals, sorted.";
   protected
-    UnorderedSet<InstNode> locals_set;
+    UnorderedSet<InstNode> comps_set;
     list<tuple<InstNode, list<InstNode>>> dep_graph, cycles;
     String cycles_str;
   algorithm
-    locals_set := UnorderedSet.fromList(locals, InstNode.hash, InstNode.refEqual);
-    dep_graph := Graph.buildGraph(locals, getLocalDependencies, locals_set);
-    (locals, cycles) := Graph.topologicalSort(dep_graph, InstNode.refEqual);
+    comps_set := UnorderedSet.fromList(comps, InstNode.hash, InstNode.refEqual);
+    dep_graph := Graph.buildGraph(comps, getLocalDependencies, comps_set);
+    (comps, cycles) := Graph.topologicalSort(dep_graph, InstNode.refEqual);
+    locals := list(c for c guard not InstNode.isOutput(c) in comps);
 
     if not listEmpty(cycles) then
       cycles_str := stringDelimitList(
@@ -3146,6 +3640,449 @@ protected
       fail();
     end if;
   end sortLocals;
+
+  function assignRecordModifiers
+    "The code generation only knows the modifiers of the fields of a single
+     record, e.g. R r(x = 1). The modified fields of an array of records or of a
+     nested record are instead assigned at the start of the algorithm section,
+     together with the variables that depend on them."
+    input InstNode fnNode;
+    input list<InstNode> variables "The outputs and locals in the order they are initialized.";
+  protected
+    InstNode cls_node = Class.lastBaseClass(fnNode);
+    Class cls = InstNode.getClass(cls_node);
+    Sections sections = Class.getSections(cls);
+    UnorderedMap<InstNode, Boolean> assigned, unset;
+    list<Statement> stmts = {};
+    Algorithm alg;
+  algorithm
+    if not Restriction.isFunction(Class.restriction(cls)) or Class.isExternalFunction(cls) or
+       not List.any(variables, hasNestedModifier) then
+      return;
+    end if;
+
+    // The value is false for a record of which only some fields are included.
+    assigned := UnorderedMap.new<Boolean>(InstNode.hash, InstNode.refEqual);
+    unset := UnorderedMap.new<Boolean>(InstNode.hash, InstNode.refEqual);
+
+    for var in variables loop
+      stmts := assignVariableModifiers(var, assigned, unset, stmts);
+    end for;
+
+    for var in variables loop
+      checkSizeDependencies(var, assigned);
+    end for;
+
+    stmts := listReverseInPlace(stmts);
+
+    sections := match sections
+      case Sections.SECTIONS(algorithms = {alg})
+        algorithm
+          alg.statements := listAppend(stmts, alg.statements);
+          sections.algorithms := {alg};
+        then
+          sections;
+
+      else Sections.new({}, {}, {Algorithm.ALGORITHM(stmts, {}, {}, NONE(), InstNode.scopeRef(cls_node),
+        ElementSource.createElementSource(InstNode.info(cls_node)))}, {});
+    end match;
+
+    InstNode.updateClass(Class.setSections(sections, cls), cls_node);
+  end assignRecordModifiers;
+
+  function hasNestedModifier
+    "Returns true if a record variable without a binding has modifiers that the
+     code generation doesn't know."
+    input InstNode node;
+    output Boolean res;
+  protected
+    Component comp = InstNode.component(node);
+    Type ty = Component.getType(comp);
+  algorithm
+    res := Component.variability(comp) > Variability.CONSTANT and
+           Type.isRecord(Type.arrayElementType(ty)) and not Binding.hasExp(Component.getBinding(comp)) and
+           (Array.any(recordFields(node), hasModifiedFields) or
+            Type.isArray(ty) and Array.any(recordFields(node), isModifiedField));
+  end hasNestedModifier;
+
+  function isModifiedField
+    input InstNode field;
+    output Boolean res;
+  protected
+    Binding binding = Component.getBinding(InstNode.component(field));
+  algorithm
+    res := if Binding.hasExp(binding) then Binding.source(binding) == NFBinding.Source.MODIFIER
+           else hasModifiedFields(field);
+  end isModifiedField;
+
+  function hasModifiedFields
+    input InstNode node;
+    output Boolean res;
+  protected
+    Component comp = InstNode.component(node);
+  algorithm
+    res := Type.isRecord(Type.arrayElementType(Component.getType(comp))) and
+           not Binding.hasExp(Component.getBinding(comp)) and
+           Array.any(recordFields(node), isModifiedField);
+  end hasModifiedFields;
+
+  function recordFields
+    input InstNode node;
+    output array<InstNode> fields = ClassTree.getComponents(Class.classTree(InstNode.getClass(node)));
+  end recordFields;
+
+  function assignVariableModifiers
+    input InstNode node;
+    input UnorderedMap<InstNode, Boolean> assigned;
+    input UnorderedMap<InstNode, Boolean> unset;
+    input output list<Statement> stmts;
+  protected
+    Component comp = InstNode.component(node);
+    Type ty = Component.getType(comp);
+    type SubscriptList = list<Subscript>;
+    UnorderedMap<InstNode, SubscriptList> scopes;
+  algorithm
+    if Component.variability(comp) > Variability.CONSTANT then
+      scopes := UnorderedMap.new<SubscriptList>(InstNode.hash, InstNode.refEqual);
+      stmts := assignField(node, ComponentRef.fromNode(node, ty), true, not Type.isArray(ty),
+        scopes, assigned, unset, stmts);
+    end if;
+  end assignVariableModifiers;
+
+  function assignField
+    "Assigns the binding of a component, or the fields of a record without a
+     binding that are modified or depend on something that is assigned. A
+     binding that uses a variable without a value is not assigned."
+    input InstNode node;
+    input ComponentRef cref;
+    input Boolean isKnown "True if the code generation knows a modifier of the component.";
+    input Boolean areFieldsKnown "True if it knows the modifiers of the fields.";
+    input UnorderedMap<InstNode, list<Subscript>> scopes "The subscripts of the enclosing records.";
+    input UnorderedMap<InstNode, Boolean> assigned;
+    input UnorderedMap<InstNode, Boolean> unset;
+    input output list<Statement> stmts;
+  protected
+    Component comp = InstNode.component(node);
+    Binding binding = Component.getBinding(comp);
+    Type ty = Component.getType(comp);
+    Expression exp;
+  algorithm
+    if Binding.hasExp(binding) then
+      exp := Binding.getExp(binding);
+
+      if refersTo(exp, unset) then
+        UnorderedMap.add(node, true, unset);
+      elseif not isKnown and Binding.source(binding) == NFBinding.Source.MODIFIER or refersTo(exp, assigned) then
+        exp := Expression.map(exp, function qualifyFieldReferences(scopes = scopes));
+        stmts := listAppend(assignBinding(cref, exp, ty, scopes, Component.info(comp)), stmts);
+        InstNode.updateComponent(Component.setBinding(NFBinding.EMPTY_BINDING, comp), node);
+        UnorderedMap.add(node, true, assigned);
+      end if;
+    elseif Type.isRecord(Type.arrayElementType(ty)) then
+      stmts := assignRecordFields(node, cref, ty, areFieldsKnown, scopes, assigned, unset, stmts);
+    else
+      UnorderedMap.add(node, true, unset);
+    end if;
+  end assignField;
+
+  function assignBinding
+    "The code generation can't assign a slice of an array of records, so its
+     elements are assigned."
+    input ComponentRef cref;
+    input Expression exp;
+    input Type ty;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+    input SourceInfo info;
+    output list<Statement> stmts;
+  protected
+    list<Dimension> dims = Type.arrayDims(ty);
+    list<InstNode> iters;
+    list<Subscript> subs;
+    DAE.ElementSource source = ElementSource.createElementSource(info);
+  algorithm
+    if not listEmpty(dims) and Type.isRecord(Type.arrayElementType(ty)) and isSlice(exp) and
+       not List.any(dims, Dimension.isUnknown) then
+      (iters, subs) := makeDimensionIterators(dims, info);
+      stmts := {Statement.makeAssignment(Expression.fromCref(ComponentRef.setSubscripts(subs, cref)),
+        Expression.applySubscripts(subs, exp), Type.arrayElementType(ty), source)};
+      stmts := makeDimensionLoops(iters, dims, stmts, scopes, source);
+    else
+      stmts := {Statement.makeAssignment(Expression.fromCref(cref), exp, ty, source)};
+    end if;
+  end assignBinding;
+
+  function isSlice
+    input Expression exp;
+    output Boolean res;
+  algorithm
+    res := match exp
+      case Expression.CREF() then ComponentRef.hasSubscripts(exp.cref);
+      else false;
+    end match;
+  end isSlice;
+
+  function makeDimensionIterators
+    input list<Dimension> dims;
+    input SourceInfo info;
+    output list<InstNode> iters;
+    output list<Subscript> subs;
+  algorithm
+    iters := list(InstNode.newUniqueIterator(info, Dimension.typeOf(d)) for d in dims);
+    subs := list(Subscript.INDEX(Expression.fromCref(ComponentRef.makeIterator(i))) for i in iters);
+  end makeDimensionIterators;
+
+  function makeDimensionLoops
+    "Each statement gets its own loops, since a modifier can use other elements
+     of the array."
+    input list<InstNode> iters;
+    input list<Dimension> dims;
+    input output list<Statement> stmts;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+    input DAE.ElementSource source;
+  protected
+    list<Dimension> rest_dims = listReverse(dims);
+    Dimension dim;
+    Expression range;
+  algorithm
+    for iter in listReverse(iters) loop
+      dim :: rest_dims := rest_dims;
+      range := Expression.map(Dimension.toRange(dim), function qualifyFieldReferences(scopes = scopes));
+      stmts := list(Statement.FOR(iter, SOME(range), {s}, Statement.ForType.NORMAL(), source, {}) for s in stmts);
+    end for;
+  end makeDimensionLoops;
+
+  function assignRecordFields
+    input InstNode node;
+    input ComponentRef cref;
+    input Type ty;
+    input Boolean areFieldsKnown;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+    input UnorderedMap<InstNode, Boolean> assigned;
+    input UnorderedMap<InstNode, Boolean> unset;
+    input output list<Statement> stmts;
+  protected
+    list<Dimension> dims = Type.arrayDims(ty);
+    list<InstNode> iters;
+    list<Subscript> subs;
+    ComponentRef elem_cref;
+    list<Statement> body = {};
+    UnorderedSet<InstNode> fields, visited;
+  algorithm
+    if List.any(dims, Dimension.isUnknown) then
+      UnorderedMap.add(node, true, unset);
+      return;
+    end if;
+
+    (iters, subs) := makeDimensionIterators(dims, InstNode.info(node));
+    elem_cref := ComponentRef.setSubscripts(subs, cref);
+    UnorderedMap.add(node, subs, scopes);
+
+    fields := UnorderedSet.fromList(arrayList(recordFields(node)), InstNode.hash, InstNode.refEqual);
+    visited := UnorderedSet.new(InstNode.hash, InstNode.refEqual);
+
+    for field in recordFields(node) loop
+      body := assignFieldInOrder(field, fields, visited, elem_cref, areFieldsKnown, scopes, assigned, unset, body);
+    end for;
+
+    if Array.any(recordFields(node), function UnorderedMap.contains(map = unset)) then
+      UnorderedMap.add(node, false, unset);
+    end if;
+
+    if not listEmpty(body) then
+      UnorderedMap.add(node, false, assigned);
+      stmts := listAppend(makeDimensionLoops(iters, dims, body, scopes,
+        ElementSource.createElementSource(InstNode.info(node))), stmts);
+    end if;
+  end assignRecordFields;
+
+  function assignFieldInOrder
+    "Assigns the fields that the given field depends on first."
+    input InstNode field;
+    input UnorderedSet<InstNode> fields;
+    input UnorderedSet<InstNode> visited;
+    input ComponentRef recordCref;
+    input Boolean isKnown;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+    input UnorderedMap<InstNode, Boolean> assigned;
+    input UnorderedMap<InstNode, Boolean> unset;
+    input output list<Statement> stmts;
+  protected
+    Component comp = InstNode.component(field);
+    ComponentRef cref;
+  algorithm
+    if UnorderedSet.contains(field, visited) or Component.variability(comp) <= Variability.CONSTANT then
+      return;
+    end if;
+
+    UnorderedSet.add(field, visited);
+
+    for node in referencedNodes(field) loop
+      if UnorderedSet.contains(node, fields) then
+        stmts := assignFieldInOrder(node, fields, visited, recordCref, isKnown, scopes, assigned, unset, stmts);
+      end if;
+    end for;
+
+    cref := ComponentRef.prefixCref(field, Component.getType(comp), {}, recordCref);
+    stmts := assignField(field, cref, isKnown, false, scopes, assigned, unset, stmts);
+  end assignFieldInOrder;
+
+  function checkSizeDependencies
+    "Variables are allocated before the algorithm section, so their sizes can't
+     depend on something that is assigned in it."
+    input InstNode node;
+    input UnorderedMap<InstNode, Boolean> assigned;
+  protected
+    Type ty = InstNode.getType(node);
+  algorithm
+    for dim in Type.arrayDims(ty) loop
+      if not Dimension.isUnknown(dim) and refersTo(Dimension.sizeExp(dim), assigned) then
+        Error.addSourceMessage(Error.UNSUPPORTED_LANGUAGE_FEATURE,
+          {"\"size of " + InstNode.name(node) + " that depends on a modifier of a record\"",
+           "Use a size that does not depend on " + Dimension.toString(dim)}, InstNode.info(node));
+        fail();
+      end if;
+    end for;
+
+    if Type.isRecord(Type.arrayElementType(ty)) then
+      for field in recordFields(node) loop
+        checkSizeDependencies(field, assigned);
+      end for;
+    end if;
+  end checkSizeDependencies;
+
+  function refersTo
+    "Returns true if the expression uses the value of one of the nodes, or of
+     something that is a part of it."
+    input Expression exp;
+    input UnorderedMap<InstNode, Boolean> nodes "True if the whole variable or field is included.";
+    output Boolean res = Expression.contains(Expression.map(exp, removeSizeCall), function refersToCref(nodes = nodes));
+  end refersTo;
+
+  function refersToCref
+    input Expression exp;
+    input UnorderedMap<InstNode, Boolean> nodes;
+    output Boolean res = false;
+  protected
+    list<ComponentRef> parts;
+    InstNode node;
+  algorithm
+    () := match exp
+      case Expression.CREF()
+        algorithm
+          parts := ComponentRef.toListReverse(exp.cref, includeScope = true);
+
+          while not res and not listEmpty(parts) loop
+            node := ComponentRef.node(listHead(parts));
+            parts := listRest(parts);
+            res := if UnorderedMap.contains(node, nodes) then
+              listEmpty(parts) or UnorderedMap.getOrFail(node, nodes) else false;
+          end while;
+        then
+          ();
+
+      else ();
+    end match;
+  end refersToCref;
+
+  function removeSizeCall
+    "The size of a variable is known when it's allocated."
+    input output Expression exp;
+  algorithm
+    exp := match exp
+      case Expression.SIZE() then Expression.INTEGER(0);
+      else exp;
+    end match;
+  end removeSizeCall;
+
+  function referencedNodes
+    "Returns the nodes that the binding of a component refers to, or the bindings
+     of the fields if it's a record without a binding."
+    input InstNode node;
+    input output list<InstNode> nodes = {};
+  protected
+    Component comp = InstNode.component(node);
+    Binding binding = Component.getBinding(comp);
+  algorithm
+    if Binding.hasExp(binding) then
+      nodes := Expression.fold(Binding.getExp(binding), referencedNodesExp, nodes);
+    elseif Type.isRecord(Type.arrayElementType(Component.getType(comp))) then
+      nodes := Array.fold(recordFields(node), referencedNodes, nodes);
+    end if;
+  end referencedNodes;
+
+  function referencedNodesExp
+    input Expression exp;
+    input output list<InstNode> nodes;
+  algorithm
+    () := match exp
+      case Expression.CREF()
+        algorithm
+          for cr in ComponentRef.toListReverse(exp.cref, includeScope = true) loop
+            nodes := ComponentRef.node(cr) :: nodes;
+          end for;
+        then
+          ();
+
+      else ();
+    end match;
+  end referencedNodesExp;
+
+  function qualifyFieldReferences
+    "Makes references to fields of the enclosing records refer to the current
+     element, and replaces the split indices of the modifiers."
+    input output Expression exp;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+  protected
+    list<Subscript> subs;
+  algorithm
+    exp := match exp
+      case Expression.CREF()
+        algorithm
+          exp.cref := qualifyFieldCref(exp.cref, scopes);
+        then
+          exp;
+
+      case Expression.SUBSCRIPTED_EXP(split = true)
+        algorithm
+          subs := list(replaceSplitIndex(s, scopes) for s in exp.subscripts);
+        then
+          Expression.applySubscripts(subs, exp.exp);
+
+      else exp;
+    end match;
+  end qualifyFieldReferences;
+
+  function qualifyFieldCref
+    input output ComponentRef cref;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+  algorithm
+    cref := match cref
+      case ComponentRef.CREF(origin = NFComponentRef.Origin.SCOPE)
+        guard UnorderedMap.contains(ComponentRef.node(cref), scopes)
+        then ComponentRef.prefixCref(ComponentRef.node(cref), cref.ty,
+          UnorderedMap.getOrFail(ComponentRef.node(cref), scopes), qualifyFieldCref(cref.restCref, scopes));
+
+      case ComponentRef.CREF()
+        algorithm
+          cref.subscripts := list(replaceSplitIndex(s, scopes) for s in cref.subscripts);
+          cref.restCref := qualifyFieldCref(cref.restCref, scopes);
+        then
+          cref;
+
+      else cref;
+    end match;
+  end qualifyFieldCref;
+
+  function replaceSplitIndex
+    input output Subscript sub;
+    input UnorderedMap<InstNode, list<Subscript>> scopes;
+  algorithm
+    sub := match sub
+      case Subscript.SPLIT_INDEX() guard UnorderedMap.contains(InstNode.borrow(sub.node), scopes)
+        then listGet(UnorderedMap.getOrFail(InstNode.borrow(sub.node), scopes), sub.dimIndex);
+      else sub;
+    end match;
+  end replaceSplitIndex;
 
   function getLocalDependencies
     input InstNode node;
@@ -3161,7 +4098,9 @@ protected
     // If we have a record instance with fields that have bindings that refer to
     // other fields we'll get a dependency on the record instance itself here.
     // But that's actually fine, so remove it to avoid a false cycle being detected.
-    UnorderedSet.remove(node, deps);
+    if not Binding.hasExp(Component.getBinding(InstNode.component(node))) then
+      UnorderedSet.remove(node, deps);
+    end if;
 
     deps := Type.foldDims(InstNode.getType(node),
       function getLocalDependenciesDim(locals = locals), deps);
@@ -3182,7 +4121,7 @@ protected
 
     if Binding.hasExp(binding) then
       dependencies := getLocalDependenciesExp(Binding.getExp(binding), locals, dependencies);
-    elseif Type.isRecord(Component.getType(comp)) then
+    elseif Type.isRecord(Type.arrayElementType(Component.getType(comp))) then
       // If the component is a record instance without a binding, check the
       // bindings on the record fields instead.
       dependencies := ClassTree.foldComponents(

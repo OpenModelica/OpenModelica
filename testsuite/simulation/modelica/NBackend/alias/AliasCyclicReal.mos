@@ -1,0 +1,87 @@
+// name: AliasCyclicReal
+// keywords: NewBackend, Alias, ASSC, structurally singular, #9944
+// status: correct
+// teardown_command: rm -rf AliasCyclicReal.Unique* AliasCyclicReal.Singular* AliasCyclicReal.NoGround*
+
+loadString("
+package AliasCyclicReal
+  model Unique
+    Real a, b, c;
+  equation
+    a = b;
+    b = -c;
+    c = a;
+  end Unique;
+  model Singular
+    Real a, b, c, d;
+  equation
+    a = b;
+    b = c;
+    c = a;
+    d = -c;
+  end Singular;
+  model Coefficients
+    parameter Real p = 3;
+    Real x, y;
+  equation
+    x + y = p;
+    x - y = 2*p;
+  end Coefficients;
+  model NoGround
+    Modelica.Electrical.Analog.Basic.Resistor R(R = 1);
+    Modelica.Electrical.Analog.Basic.Capacitor C(C = 1, v(fixed = true, start = 12));
+  equation
+    connect(R.p, C.p);
+    connect(C.n, R.n);
+    annotation(uses(Modelica(version = \"4.1.0\")));
+  end NoGround;
+end AliasCyclicReal;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(AliasCyclicReal.Unique); getErrorString();
+simulate(AliasCyclicReal.Coefficients); getErrorString();
+{val(x, 1.0), val(y, 1.0)};
+translateModel(AliasCyclicReal.Singular); getErrorString();
+translateModel(AliasCyclicReal.NoGround); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "AliasCyclicReal.Unique_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AliasCyclicReal.Unique', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "AliasCyclicReal.Coefficients_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AliasCyclicReal.Coefficients', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {4.5, -1.5}
+// false
+// "Error: The model is structurally singular. These equations are redundant, or they contradict each other:
+//   a - c = 0
+//   c - b = 0
+//   b - a = 0
+// Thus, there are not enough equations for other variables. In an electrical circuit, the usual reason is a missing ground.
+// "
+// false
+// "Notification: Automatically loaded package Complex 4.1.0 due to uses annotation from Modelica.
+// Notification: Automatically loaded package ModelicaServices 4.1.0 due to uses annotation from Modelica.
+// Notification: Automatically loaded package Modelica 4.1.0 due to usage.
+// Error: The model is structurally singular. These equations are redundant, or they contradict each other:
+//   C.p.i + C.n.i = 0
+//   R.p.i + R.n.i = 0
+//   -(R.n.i + C.n.i) = 0
+//   -(R.p.i + C.p.i) = 0
+// Thus, there are not enough equations for other variables. In an electrical circuit, the usual reason is a missing ground.
+// "
+// endResult

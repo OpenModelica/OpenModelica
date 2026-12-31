@@ -1,6 +1,7 @@
 // name:      RecordDependencies
 // keywords:  parmodauto task graph record function call
 // status:    correct
+// suite: parmodauto
 // cflags:
 //
 // A call to a function that gives a record is one task that defines the

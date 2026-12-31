@@ -1,0 +1,56 @@
+// name: testDAEModeDelayedJumps
+// keywords: daeMode, delay, event
+// status: correct
+// teardown_command: rm -rf DelayedJumps DelayedJumps.exe DelayedJumps_* DelayedJumps.[chlwx]* DelayedJumps.makefile DelayedJumps.o DelayedJumpsShort* *.log
+//
+// Jumps that arrive with a delay in the algebraic variables of the DAE, also at
+// the same time as a time event, in simulations of seconds and of nanoseconds.
+// The solution is v1(t) = 3/4*u(t), v2(t) = 3/4*v1(t - td) and
+// v3(t) = 3/4*v2(t - td).
+
+setCommandLineOptions("--daeMode"); getErrorString();
+loadString("
+model DelayedJumps
+  parameter Real td = 1;
+  discrete Real start(start = 0, fixed = true);
+  Real u, v1, v2, v3, i1, i2, i3;
+  Real x(start = 0, fixed = true);
+equation
+  when sample(td/2, td) then
+    start = time;
+  end when;
+  u = if time >= td/2 and time < start + td/2 then 64 else 0;
+  v1 + i1 = u;
+  v1 = 3*i1;
+  v2 + i2 = delay(v1, td);
+  v2 = 3*i2;
+  v3 + i3 = delay(v2, td);
+  v3 = 3*i3;
+  der(x) = (v3 - x)/td;
+end DelayedJumps;
+
+model DelayedJumpsShort = DelayedJumps(td = 5e-9);
+"); getErrorString();
+echo(false);
+simulate(DelayedJumps, stopTime = 4, numberOfIntervals = 200); getErrorString();
+echo(true);
+max(abs({val(v2, 1.25), val(v2, 1.75) - 36, val(v3, 2.25), val(v3, 2.75) - 27, val(v3, 3.75) - 27})) < 1e-6;
+max(abs({val(x, 3) - 10.623672, val(x, 4) - 14.531903})) < 1e-3;
+echo(false);
+simulate(DelayedJumpsShort, stopTime = 2e-8, numberOfIntervals = 200); getErrorString();
+echo(true);
+max(abs({val(v2, 6.25e-9), val(v2, 8.75e-9) - 36, val(v3, 1.125e-8), val(v3, 1.375e-8) - 27})) < 1e-6;
+max(abs({val(x, 1.5e-8) - 10.623672, val(x, 2e-8) - 14.531903})) < 1e-3;
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// true
+// true
+// true
+// true
+// true
+// endResult

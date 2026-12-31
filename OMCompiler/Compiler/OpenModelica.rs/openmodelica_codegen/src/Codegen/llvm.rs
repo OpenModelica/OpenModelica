@@ -23,9 +23,10 @@ use wasm_encoder as we;
 
 use metamodelica::Result;
 
-use super::clif::{ParamPass, ResultPass, c_abi, read_before_write};
+use super::clif::{ParamPass, ResultPass, c_abi};
 use super::native::{Def, Field};
-use crate::Codegen::lower::{BUILTINS, CFn, HashMap, Op, VTy};
+use super::scalar_arrays::read_before_write;
+use crate::Codegen::lower::{BUILTINS, CArray, CFn, HashMap, MulAdd, Op, VTy};
 
 const UNSUPPORTED: &str = "Codegen: operation not lowered to LLVM";
 const BAD_TYPE: &str = "Codegen: operand type not lowered to LLVM";
@@ -67,6 +68,7 @@ pub(crate) struct LlvmModule {
     t: Types,
     /// Constant data by content.
     data: HashMap<Vec<u8>, LLVMValueRef>,
+    arrays: HashMap<std::sync::Arc<CArray>, LLVMValueRef>,
     /// `Op::CStatic` data by number.
     statics: HashMap<u32, LLVMValueRef>,
     intrinsics: HashMap<&'static str, (LLVMValueRef, LLVMTypeRef)>,
@@ -420,6 +422,7 @@ impl LlvmModule {
                 tm,
                 t,
                 data: HashMap::default(),
+                arrays: HashMap::default(),
                 statics: HashMap::default(),
                 intrinsics: HashMap::default(),
                 opt: machine.opt,
@@ -599,6 +602,30 @@ impl LlvmModule {
         }
     }
 
+    /// The read-only `base_array_t` of a constant array, made once for a module.
+    fn array(&mut self, a: &std::sync::Arc<CArray>) -> LLVMValueRef {
+        if let Some(g) = self.arrays.get(a) {
+            return *g;
+        }
+        let [sizes, data] = a.addresses().map(|(_, bytes, at)| unsafe {
+            let mut at = [LLVMConstInt(self.t.i64, u64::from(at), 0)];
+            LLVMConstInBoundsGEP2(self.t.i8, self.constant(bytes, 8), at.as_mut_ptr(), 1)
+        });
+        unsafe {
+            let int = |v: u32| LLVMConstInt(self.t.i32, u64::from(v), 0);
+            let mut fields = [int(a.ndims), sizes, data, int(0), int(0)];
+            let init = LLVMConstStructInContext(self.ctx, fields.as_mut_ptr(), fields.len() as c_uint, 0);
+            let g = LLVMAddGlobal(self.module, LLVMTypeOf(init), NONAME);
+            LLVMSetInitializer(g, init);
+            LLVMSetGlobalConstant(g, 1);
+            LLVMSetLinkage(g, LLVMLinkage::LLVMPrivateLinkage);
+            LLVMSetUnnamedAddress(g, LLVMUnnamedAddr::LLVMGlobalUnnamedAddr);
+            LLVMSetAlignment(g, 8);
+            self.arrays.insert(a.clone(), g);
+            g
+        }
+    }
+
     fn intrinsic(&mut self, name: &'static str, overloads: &[LLVMTypeRef]) -> Result<(LLVMValueRef, LLVMTypeRef)> {
         if let Some(i) = self.intrinsics.get(name) {
             return Ok(*i);
@@ -748,7 +775,9 @@ impl LlvmModule {
         Ok(())
     }
 
-    /// Calls of `real_real_pow` go to a copy in this module.
+    /// Calls of `real_real_pow` go to a copy in this module. It is not a local
+    /// function: LLVM changes the parameters of these, and [`Self::drop_real_pow`]
+    /// needs calls that fit the C runtime.
     fn define_real_pow(&mut self) -> Result<()> {
         unsafe {
             let runtime = LLVMGetNamedFunction(self.module, cstring(REAL_POW).as_ptr());
@@ -764,7 +793,6 @@ impl LlvmModule {
                 ops: &real_pow_ops(self.fma),
                 agg: None,
             })?;
-            LLVMSetLinkage(func, LLVMLinkage::LLVMInternalLinkage);
             let hint = LLVMGetEnumAttributeKindForName(c"inlinehint".as_ptr(), 10);
             LLVMAddAttributeAtIndex(func, u32::MAX, LLVMCreateEnumAttribute(self.ctx, hint, 0));
         }
@@ -1177,6 +1205,31 @@ impl Translator<'_> {
         Ok(())
     }
 
+    fn mul_add(&mut self, form: MulAdd) -> Result<()> {
+        let f64t = self.m.t.f64;
+        let mut v = [self.pop_ty(f64t)?, self.pop_ty(f64t)?, self.pop_ty(f64t)?];
+        v.reverse();
+        if form.addend_first {
+            v.rotate_left(1);
+        }
+        let [mut x, y, mut z] = v;
+        let b = self.b();
+        unsafe {
+            if form.neg_addend {
+                z = LLVMBuildFNeg(b, z, NONAME);
+            }
+            if form.neg_product {
+                x = LLVMBuildFNeg(b, x, NONAME);
+            }
+            let v = match self.m.fma {
+                true => self.call_intrinsic("llvm.fma", &[f64t], &mut [x, y, z])?,
+                false => LLVMBuildFAdd(b, LLVMBuildFMul(b, x, y, NONAME), z, NONAME),
+            };
+            self.stack.push(v);
+        }
+        Ok(())
+    }
+
     /// `i32.add`/`i32.sub`, which also move a pointer by an `i32`.
     fn add_sub(&mut self, add: bool) -> Result<()> {
         let y = self.pop()?;
@@ -1437,6 +1490,10 @@ impl Translator<'_> {
                 let g = self.m.constant(bytes, 8);
                 return self.push(g);
             }
+            Op::CArray(a) => {
+                let g = self.m.array(a);
+                return self.push(g);
+            }
             Op::CSymbol(name) => {
                 let dll = super::machine::current().runtime_dll;
                 let g = self.m.global(name);
@@ -1465,6 +1522,7 @@ impl Translator<'_> {
                 };
                 return self.push(v);
             }
+            Op::F64MulAdd(form) => return self.mul_add(*form),
             Op::PtrIndex(scale) => {
                 let index = self.pop()?;
                 let index = match Self::type_of(index) {

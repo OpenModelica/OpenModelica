@@ -44,6 +44,7 @@ pub use util::{lst, record_error};
 
 // The model: its driver, the functions and data around the equations, and the
 // sparsity patterns.
+mod inline;
 mod native;
 mod native_glue;
 mod native_sparsity;
@@ -55,6 +56,8 @@ mod scalar_arrays;
 mod c_src;
 #[cfg(feature = "native")]
 mod clif;
+#[cfg(feature = "native")]
+mod clif_spill;
 #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
 mod llvm;
 mod machine;

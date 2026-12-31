@@ -4354,6 +4354,10 @@ algorithm
         true:=intGt(i,ne);
       then
         inUnMatched;
+    // index reduction starts from the previous matching
+    case _ guard intGt(ass1[i],0)
+      then
+        cheapmatching(i+1,nv,ne,m,mT,ass1,ass2,inUnMatched);
     case _
       algorithm
         // search cheap matching
@@ -5387,7 +5391,7 @@ protected function sanityCheckArtificialStates
   input BackendDAE.StructurallySingularSystemHandlerArg arg;
 protected
   list<list<Integer>> eqns_1, unassignedStates, unassignedEqns;
-  list<Integer> flat_unassignedStates, flat_eqns, unmatched1, unassigned, preferStates;
+  list<Integer> flat_unassignedStates, flat_unassignedEqns, flat_eqns, unmatched1, unassigned, preferStates;
   UnorderedSet<Integer> excessStates = UnorderedSet.new(Util.id, intEq);
   list<BackendDAE.Var> reverted = {};
   Option<UnorderedSet<DAE.ComponentRef>> derCrefs = NONE();
@@ -5425,8 +5429,10 @@ algorithm
   end try;
   // A subset with more unassigned equations than states other than the
   // artificial prefer states turns some of those into dummy states anyway.
-  // Before anything is differentiated, leave them algebraic instead.
+  // Before anything is differentiated, leave those algebraic that do not
+  // replace another state.
   (_, constraintEqns, _, _, _) := arg;
+  flat_unassignedEqns := List.flatten(unassignedEqns);
   for states in if Array.all(constraintEqns, listEmpty) then unassignedStates else {} loop
     unassigned :: unassignedEqns := unassignedEqns;
     otherStates := 0;
@@ -5449,13 +5455,17 @@ algorithm
     end for;
     if listLength(unassigned) > otherStates then
       for state in preferStates loop
-        if UnorderedSet.add(state, excessStates) then
-          var := BackendVariable.getVarAt(syst.orderedVars, state);
-          reverted := BackendVariable.setVarKind(var, BackendDAE.VARIABLE()) :: reverted;
-        end if;
+        UnorderedSet.add(state, excessStates);
       end for;
     end if;
   end for;
+  if not UnorderedSet.isEmpty(excessStates) then
+    excessStates := UnorderedSet.fromList(excessPreferStates(excessStates, flat_unassignedEqns, syst, nv, ne, ass2), Util.id, intEq);
+    for state in UnorderedSet.toList(excessStates) loop
+      var := BackendVariable.getVarAt(syst.orderedVars, state);
+      reverted := BackendVariable.setVarKind(var, BackendDAE.VARIABLE()) :: reverted;
+    end for;
+  end if;
   if Flags.isSet(Flags.BLT_DUMP) and not listEmpty(reverted) then
     print(BackendDump.varListStringShort(reverted, "Artificial states that cannot all be states, treated as algebraic"));
   end if;
@@ -5591,6 +5601,169 @@ algorithm
     end if;
   end if;
 end sanityCheckArtificialStates;
+
+protected function excessPreferStates
+  "Returns the artificial prefer states that do not replace a state with a
+   lower StateSelect, see MLS 3.7, section 4.9.7.1.
+
+   With the prefer states as algebraic variables, each strong component
+   computes some of them from other states. If the component has fewer inputs
+   that depend on those states than prefer states, the choice of the state is
+   ambiguous. Then this component, and the ones that need its derivative, keep
+   the other states, unless one of those has StateSelect.avoid or
+   StateSelect.never."
+  input UnorderedSet<Integer> preferStates;
+  input list<Integer> unassignedEqns;
+  input BackendDAE.EqSystem syst;
+  input Integer nv;
+  input Integer ne;
+  input array<Integer> ass2 "eqn := ass2[var]";
+  output list<Integer> excess = {};
+protected
+  BackendDAE.AdjacencyMatrix m;
+  array<list<Integer>> unknowns = arrayCreate(ne, {}) "for each equation; nv + i is state i, i is its derivative";
+  array<Integer> eqnOf = arrayCreate(2*nv, 0) "eqn := eqnOf[unknown]";
+  array<Integer> unknownOf = arrayCreate(ne, 0) "unknown := unknownOf[eqn]";
+  array<Boolean> wanted = arrayCreate(2*nv, false) "unknowns to extend the assignment with";
+  array<Boolean> visited = arrayCreate(ne, false);
+  array<Boolean> needsState = arrayCreate(2*nv, false) "depends on a state that can be replaced";
+  array<Boolean> needsAvoided = arrayCreate(2*nv, false) "depends on a state with StateSelect.avoid or StateSelect.never";
+  array<Boolean> needsLoop = arrayCreate(2*nv, false) "depends on a loop with prefer states that stay algebraic";
+  list<Integer> constraints = {}, prefer;
+  UnorderedSet<Integer> inputs;
+  Boolean avoided, loop_, replaces;
+  BackendDAE.Var var;
+algorithm
+  SOME(m) := syst.m;
+  for e in 1:ne loop
+    arrayUpdate(unknowns, e, list(if i > 0 then i elseif UnorderedSet.contains(-i, preferStates) then -i else nv - i for i in m[e]));
+  end for;
+  for v in 1:nv loop
+    arrayUpdate(eqnOf, v, intMax(ass2[v], 0));
+  end for;
+
+  for v in UnorderedSet.toList(preferStates) loop
+    arrayUpdate(wanted, v, true);
+  end for;
+  for e in unassignedEqns loop
+    if extendAssignment(e, unknowns, eqnOf, wanted, visited) == 0 then
+      constraints := e :: constraints;
+    end if;
+  end for;
+  for v in UnorderedSet.toList(preferStates) loop
+    arrayUpdate(wanted, v, false);
+    if eqnOf[v] == 0 then
+      excess := v :: excess;
+    end if;
+  end for;
+
+  // The other equations are constraints between the states.
+  for v in 1:nv loop
+    var := BackendVariable.getVarAt(syst.orderedVars, v);
+    arrayUpdate(wanted, nv + v, BackendVariable.isNaturalState(var) and not BackendVariable.varStateSelectForced(var));
+  end for;
+  visited := arrayCreate(ne, false);
+  for e in constraints loop
+    extendAssignment(e, unknowns, eqnOf, wanted, visited);
+  end for;
+
+  for v in 1:2*nv loop
+    if eqnOf[v] > 0 then
+      arrayUpdate(unknownOf, eqnOf[v], v);
+    elseif wanted[v] then
+      arrayUpdate(needsState, v, true);
+      arrayUpdate(needsAvoided, v, match BackendVariable.varStateSelect(BackendVariable.getVarAt(syst.orderedVars, v - nv))
+        case DAE.DEFAULT() then false;
+        else true;
+      end match);
+    end if;
+  end for;
+
+  for comp in Sorting.Tarjan(unknowns, eqnOf) loop
+    prefer := list(unknownOf[e] for e guard UnorderedSet.contains(unknownOf[e], preferStates) in comp);
+    inputs := UnorderedSet.new(Util.id, intEq);
+    avoided := false;
+    loop_ := false;
+    for e in comp loop
+      for v in unknowns[e] loop
+        if needsState[v] then
+          UnorderedSet.add(v, inputs);
+        end if;
+        avoided := avoided or needsAvoided[v];
+        loop_ := loop_ or needsLoop[v];
+      end for;
+    end for;
+    replaces := avoided or not loop_ and UnorderedSet.size(inputs) >= listLength(prefer);
+    if not replaces and not listEmpty(prefer) then
+      excess := listAppend(prefer, excess);
+      loop_ := loop_ or not listEmpty(listRest(comp));
+    end if;
+    for e in comp loop
+      arrayUpdate(needsState, unknownOf[e], not UnorderedSet.isEmpty(inputs));
+      arrayUpdate(needsAvoided, unknownOf[e], avoided);
+      arrayUpdate(needsLoop, unknownOf[e], loop_);
+    end for;
+    if replaces then
+      for v in prefer loop
+        arrayUpdate(needsState, v, false);
+        arrayUpdate(needsAvoided, v, false);
+        arrayUpdate(needsLoop, v, false);
+      end for;
+    end if;
+  end for;
+end excessPreferStates;
+
+protected function extendAssignment
+  "Assigns an unknown to the equation along the shortest alternating path to a
+   wanted unknown that has no equation. The equations of a failed search stay
+   visited, as later searches cannot succeed from them either."
+  input Integer eqn;
+  input array<list<Integer>> unknowns;
+  input array<Integer> eqnOf;
+  input array<Boolean> wanted;
+  input array<Boolean> visited;
+  output Integer found = 0 "the wanted unknown";
+protected
+  list<Integer> seen = {eqn};
+  list<tuple<Integer, list<tuple<Integer, Integer>>>> queue = {(eqn, {})}, next = {} "equations and the paths to them";
+  list<tuple<Integer, Integer>> path;
+  Integer e, f, unknown;
+algorithm
+  if visited[eqn] then
+    return;
+  end if;
+  arrayUpdate(visited, eqn, true);
+  while found == 0 and not listEmpty(queue) loop
+    (e, path) :: queue := queue;
+    for u in unknowns[e] loop
+      f := eqnOf[u];
+      if f == 0 then
+        if wanted[u] then
+          found := u;
+          path := (u, e) :: path;
+          break;
+        end if;
+      elseif not visited[f] then
+        arrayUpdate(visited, f, true);
+        seen := f :: seen;
+        next := (f, (u, e) :: path) :: next;
+      end if;
+    end for;
+    if listEmpty(queue) then
+      queue := listReverse(next);
+      next := {};
+    end if;
+  end while;
+  if found > 0 then
+    for e in seen loop
+      arrayUpdate(visited, e, false);
+    end for;
+    for assignment in path loop
+      (unknown, e) := assignment;
+      arrayUpdate(eqnOf, unknown, e);
+    end for;
+  end if;
+end extendAssignment;
 
 protected function derivedCrefs
   "Returns the crefs that occur differentiated in the equations or the initial

@@ -3,7 +3,7 @@
 // status:   correct
 // teardown_command: rm -rf RecordConstantInComponentArray.NoMod* RecordConstantInComponentArray.ArrMod* RecordConstantInComponentArray.Nested* output.log
 //
-// A record with a constant element, modified per element of an array of
+// A record with constant elements, modified per element of an array of
 // components and passed to a function.
 //
 
@@ -11,6 +11,8 @@ loadString("
 package RecordConstantInComponentArray
   record R
     constant Integer n = 1;
+    constant Real a[2] = {1, 2};
+    constant String s = \"x\";
     parameter Real c = 1;
   end R;
 
@@ -19,7 +21,7 @@ package RecordConstantInComponentArray
     input R r;
     output Real y;
   algorithm
-    y := r.c*x + r.n + sum(ones(r.n));
+    y := r.c*x + r.n + sum(ones(r.n)) + 10*r.a[1] + 100*r.a[2] + (if r.s == \"z\" then 1000 else 0);
   end g;
 
   model Cell
@@ -32,7 +34,7 @@ package RecordConstantInComponentArray
   end NoMod;
 
   model ArrMod
-    Cell cell[2](r(n = {2, 3}, c = {1, 2}));
+    Cell cell[2](r(n = {2, 3}, c = {1, 2}, a = {{3, 4}, {5, 6}}, s = {\"y\", \"z\"}));
   end ArrMod;
 
   model Nested
@@ -43,14 +45,11 @@ end RecordConstantInComponentArray;
 "); getErrorString();
 
 simulate(RecordConstantInComponentArray.NoMod, stopTime=1); getErrorString();
-val(cell[1].y, 1);
-val(cell[2].y, 1);
+{val(cell[1].y, 0), val(cell[2].y, 0), val(cell[1].y, 1), val(cell[2].y, 1)};
 simulate(RecordConstantInComponentArray.ArrMod, stopTime=1); getErrorString();
-val(cell[1].y, 1);
-val(cell[2].y, 1);
+{val(cell[1].y, 0), val(cell[2].y, 0), val(cell[1].y, 1), val(cell[2].y, 1)};
 simulate(RecordConstantInComponentArray.Nested, stopTime=1); getErrorString();
-val(a[2].cell[1].y, 1);
-val(b.cell[2].y, 1);
+{val(a[2].cell[1].y, 0), val(b.cell[2].y, 0), val(a[2].cell[1].y, 1), val(b.cell[2].y, 1)};
 // Result:
 // true
 // ""
@@ -62,8 +61,7 @@ val(b.cell[2].y, 1);
 // "
 // end SimulationResult;
 // ""
-// 3.0
-// 3.0
+// {212.0, 212.0, 213.0, 213.0}
 // record SimulationResult
 //     resultFile = "RecordConstantInComponentArray.ArrMod_res.mat",
 //     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordConstantInComponentArray.ArrMod', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
@@ -72,8 +70,7 @@ val(b.cell[2].y, 1);
 // "
 // end SimulationResult;
 // ""
-// 5.0
-// 8.0
+// {434.0, 1656.0, 435.0, 1658.0}
 // record SimulationResult
 //     resultFile = "RecordConstantInComponentArray.Nested_res.mat",
 //     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordConstantInComponentArray.Nested', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
@@ -82,6 +79,5 @@ val(b.cell[2].y, 1);
 // "
 // end SimulationResult;
 // ""
-// 3.0
-// 8.0
+// {212.0, 1656.0, 213.0, 1658.0}
 // endResult

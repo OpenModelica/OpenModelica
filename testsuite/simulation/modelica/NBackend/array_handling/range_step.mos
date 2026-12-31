@@ -1,0 +1,49 @@
+// name: range_step
+// keywords: NewBackend, for-equation, range, step
+// status: correct
+// teardown_command: rm -rf RangeStep*
+//
+// The last value of the ranges is not the end of the range.
+
+loadString("
+model RangeStep
+  parameter Integer n = 6;
+  Real x[n];
+  Real y[n];
+equation
+  for i in 1:2:n loop
+    x[i] = i*time;
+  end for;
+  for i in 2:2:n loop
+    x[i] = 2*x[i-1];
+  end for;
+  for i in n:-4:1 loop
+    y[i] = i*time;
+    y[i-1] = -i*time;
+  end for;
+  for i in 3:4 loop
+    y[i] = 0.5*time;
+  end for;
+end RangeStep;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(RangeStep, stopTime=1.0); getErrorString();
+{val(x[1], 1.0), val(x[2], 1.0), val(x[3], 1.0), val(x[4], 1.0), val(x[5], 1.0), val(x[6], 1.0)};
+{val(y[1], 1.0), val(y[2], 1.0), val(y[3], 1.0), val(y[4], 1.0), val(y[5], 1.0), val(y[6], 1.0)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RangeStep_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RangeStep', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 2.0, 3.0, 6.0, 5.0, 10.0}
+// {-2.0, 2.0, 0.5, 0.5, -6.0, 6.0}
+// endResult

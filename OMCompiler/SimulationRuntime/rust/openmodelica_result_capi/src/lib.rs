@@ -14,6 +14,7 @@ use std::ptr;
 use openmodelica_result_files::cmp::Algorithm;
 use openmodelica_result_files::file::{self, ResultFile, Tolerances, TubeDiff};
 
+pub mod datarecon;
 pub mod writer;
 
 #[allow(non_camel_case_types)]

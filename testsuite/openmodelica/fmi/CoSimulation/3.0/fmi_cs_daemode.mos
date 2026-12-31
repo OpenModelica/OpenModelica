@@ -1,7 +1,7 @@
 // name: fmi_cs_daemode.mos
 // keywords: FMI 2.0 3.0 export CoSimulation daeMode IDA
 // status: correct
-// teardown_command: rm -rf DaeModeWhenLoop* fmi_cs_daemode_*
+// teardown_command: rm -rf DaeModeWhenLoop* DaeModeSample* DaeModeNoRes* fmi_cs_daemode_*
 //
 // The Co-Simulation FMU of a --daeMode model integrates the residual form with
 // IDA. The model is the one of fmi3_wasm_daemode.mos, which the ODE backend
@@ -10,6 +10,9 @@
 // needs FMI 3.0. So does me_cs of 2.0+3.0, whose modelDescription.xml is the
 // FMI 2.0 one. A wasm target would export wasm FMUs, which also serve Model
 // Exchange of FMI 2.0; fmi3_wasm_daemode*.mos test those.
+//
+// DaeModeSample and DaeModeNoRes, which has nothing for IDA, count each sample
+// event that the importer handles in Event Mode.
 
 loadFile("fmi3_wasm_daemode.mo"); getErrorString();
 setCommandLineOptions(if regexBool(getEnvironmentVar("OPENMODELICA_TEST_SIMCODETARGET"), "^wasm") then "--simCodeTarget=C" else ""); getErrorString();
@@ -28,6 +31,26 @@ buildModelFMU(DaeModeWhenLoop, version="2.0", fmuType="me_cs", fileNamePrefix="D
 system("unzip -cqq DaeModeWhenLoop_mecs.fmu modelDescription.xml | grep -cE \"<(ModelExchange|CoSimulation)\""); getErrorString();
 buildModelFMU(DaeModeWhenLoop, version="2.0+3.0", fmuType="me_cs", fileNamePrefix="DaeModeWhenLoop_both"); getErrorString();
 system("unzip -cqq DaeModeWhenLoop_both.fmu modelDescription.xml | grep -cE \"<(ModelExchange|CoSimulation)\""); getErrorString();
+
+loadString("
+model DaeModeSample
+  Real x(start = 1, fixed = true);
+  Integer k(start = 0, fixed = true);
+equation
+  der(x) = -x;
+  when sample(0, 0.5) then
+    k = pre(k) + 1;
+  end when;
+  annotation(__OpenModelica_commandLineOptions = \"--daeMode\");
+end DaeModeSample;
+"); getErrorString();
+loadFile("fmi3_wasm_daemode_nores.mo"); getErrorString();
+buildModelFMU(DaeModeSample, version="3.0", fmuType="cs"); getErrorString();
+buildModelFMU(DaeModeNoRes, version="3.0", fmuType="cs"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../simulate_fmu_fmpy.py --event-mode DaeModeSample.fmu fmi_cs_daemode_sample.csv 2.0 k"); getErrorString();
+{val(k, t, "fmi_cs_daemode_sample.csv") for t in {0.25, 0.75, 1.25, 1.75}}; getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../simulate_fmu_fmpy.py --event-mode DaeModeNoRes.fmu fmi_cs_daemode_nores.csv 2.0 k"); getErrorString();
+{val(k, t, "fmi_cs_daemode_nores.csv") for t in {0.25, 0.75, 1.25, 1.75}}; getErrorString();
 
 // Result:
 // true
@@ -76,5 +99,26 @@ system("unzip -cqq DaeModeWhenLoop_both.fmu modelDescription.xml | grep -cE \"<(
 // "
 // 1
 // 0
+// ""
+// true
+// ""
+// true
+// ""
+// "DaeModeSample.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// "DaeModeNoRes.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// LOG_STDOUT | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// 0
+// ""
+// {1.0, 2.0, 3.0, 4.0}
+// ""
+// 0
+// ""
+// {1.0, 2.0, 3.0, 4.0}
 // ""
 // endResult

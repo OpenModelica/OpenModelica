@@ -1,0 +1,58 @@
+// name: RecordTupleOutput
+// keywords: record, array member, function with several outputs
+// status: correct
+// teardown_command: rm -rf RecordTupleOutput_* RecordTupleOutput RecordTupleOutput.exe RecordTupleOutput.c RecordTupleOutput.o RecordTupleOutput.makefile RecordTupleOutput.libs RecordTupleOutput.log
+//
+// The second output of a function is a record with arrays and an inner record.
+
+loadString("
+model RecordTupleOutput
+  record Inner
+    Integer n;
+    Real m[2, 2];
+  end Inner;
+
+  record R
+    Real u;
+    Real a[3];
+    Boolean b[2];
+    Inner q;
+  end R;
+
+  function f
+    input Real u;
+    output Real y;
+    output R r;
+  algorithm
+    y := 2*u;
+    r := R(u, u*{1, 2, 3}, {u > 0.5, u < 0.5}, Inner(integer(4*u), {{u, 2}, {3, 4*u}}));
+    annotation(Inline = false);
+  end f;
+
+  Real y;
+  R r;
+  R s;
+equation
+  (y, r) = f(time);
+algorithm
+  (, s) := f(2*time);
+end RecordTupleOutput;
+"); getErrorString();
+simulate(RecordTupleOutput, stopTime = 1); getErrorString();
+{val(y, 1), val(r.u, 1), val(r.a[1], 1), val(r.a[3], 1), val(r.b[1], 1), val(r.b[2], 1), val(r.q.n, 1), val(r.q.m[1, 1], 1), val(r.q.m[1, 2], 1), val(r.q.m[2, 1], 1), val(r.q.m[2, 2], 1)};
+{val(s.u, 1), val(s.a[1], 1), val(s.a[3], 1), val(s.b[1], 1), val(s.q.n, 1), val(s.q.m[1, 1], 1), val(s.q.m[2, 1], 1), val(s.q.m[2, 2], 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordTupleOutput_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordTupleOutput', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {2.0, 1.0, 1.0, 3.0, 1.0, 0.0, 4.0, 1.0, 2.0, 3.0, 4.0}
+// {2.0, 2.0, 6.0, 1.0, 8.0, 2.0, 3.0, 8.0}
+// endResult

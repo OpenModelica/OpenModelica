@@ -1696,9 +1696,9 @@ void MainWindow::exportModelFMU(LibraryTreeItem *pLibraryTreeItem, const FMUDefa
     platforms.append("static"); // default is static
   }
 #if defined(__EMSCRIPTEN__)
-  // A browser omc has no C code generator, so the model always goes into a wasm
-  // FMU, and it can add only the native platforms it has a precompiled driver for.
-  const QStringList fmuPlatforms = omcWorkerFmuPlatforms();
+  // A browser omc has no C code generator, so the model goes into a wasm FMU
+  // unless the target language is cranelift.
+  const QStringList fmuPlatforms = omcWorkerFmuPlatforms(targetLanguage);
   QList<QString> nativePlatforms;
   foreach (QString platform, platforms) {
     if (fmuPlatforms.contains(platform)) {
@@ -1706,9 +1706,11 @@ void MainWindow::exportModelFMU(LibraryTreeItem *pLibraryTreeItem, const FMUDefa
     }
   }
   platforms = nativePlatforms;
-  platforms.append("wasm");
+  if (targetLanguage != "cranelift") {
+    platforms.append("wasm");
+  }
 #endif
-  if (platforms.empty()) {
+  if (platforms.empty() && !omcBuildsFmu) {
     MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, GUIMessages::getMessage(GUIMessages::FMU_EMPTY_PLATFORMS).arg(Helper::toolsOptionsPath),
                                                           Helper::scriptingKind, Helper::warningLevel));
   }
@@ -3694,10 +3696,22 @@ void MainWindow::importNgspiceNetlist()
   hideProgressBar();
 }
 
+/*!
+ * \brief MainWindow::getModelWidgetToExport
+ * Returns the model of the diagram window in the plotting perspective, otherwise the current model.
+ */
+ModelWidget* MainWindow::getModelWidgetToExport()
+{
+  if (isPlottingPerspectiveActive()) {
+    DiagramWindow *pDiagramWindow = mpPlotWindowContainer->getDiagramWindow();
+    return pDiagramWindow ? pDiagramWindow->getModelWidget() : nullptr;
+  }
+  return mpModelWidgetContainer->getCurrentModelWidget();
+}
+
 bool MainWindow::checkModelActiveExportModelAsImage()
 {
-  ModelWidget *pModelWidget = mpModelWidgetContainer->getCurrentModelWidget();
-  if (!pModelWidget) {
+  if (!getModelWidgetToExport()) {
     MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, GUIMessages::getMessage(GUIMessages::NO_MODELICA_CLASS_OPEN)
                                                 .arg(tr("exporting to Image")), Helper::scriptingKind, Helper::notificationLevel));
     return false;
@@ -3711,7 +3725,7 @@ void MainWindow::exportModelAsImage()
   if (!checkModelActiveExportModelAsImage()) {
     return;
   }
-  ModelWidget *pModelWidget = mpModelWidgetContainer->getCurrentModelWidget();
+  ModelWidget *pModelWidget = getModelWidgetToExport();
   LibraryTreeItem *pLibraryTreeItem = pModelWidget->getLibraryTreeItem();
   QString fileName;
   fileName = StringHandler::getSaveFileName(this, QString("%1 - %2").arg(Helper::applicationName, Helper::exportAsImage),
@@ -3734,7 +3748,7 @@ QImage MainWindow::exportModelAsImage(QString fileName, bool drawExtents, ViewSe
      if (!checkModelActiveExportModelAsImage()) {
        return QImage();
      }
-     pModelWidget = mpModelWidgetContainer->getCurrentModelWidget();
+     pModelWidget = getModelWidgetToExport();
   }
   LibraryTreeItem *pLibraryTreeItem = pModelWidget->getLibraryTreeItem();
   // show the progressbar and set the message in status bar
@@ -3883,13 +3897,10 @@ void MainWindow::runOMSensPlugin()
 {
   if (!mpOMSensPlugin) {
     // load OMSens plugin
-#ifdef Q_OS_MAC
-    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("OMSens is not supported on macOS"), Helper::scriptingKind, Helper::errorLevel));
-    return;
-  }
-#else
 #ifdef Q_OS_WIN
     QPluginLoader loader(QString("%1/lib/%2/omc/omsensplugin.dll").arg(Helper::OpenModelicaHome, HOST_SHORT));
+#elif defined(Q_OS_MACOS)
+    QPluginLoader loader(QString("%1/lib/%2/omc/libomsensplugin.dylib").arg(Helper::OpenModelicaHome, HOST_SHORT));
 #else
     QPluginLoader loader(QString("%1/lib/%2/omc/libomsensplugin.so").arg(Helper::OpenModelicaHome, HOST_SHORT));
 #endif
@@ -3918,7 +3929,6 @@ void MainWindow::runOMSensPlugin()
   } else {
     QMessageBox::information(this, QString("%1 - %2").arg(Helper::applicationName).arg(Helper::information), tr("Please open a model before starting the OMSens plugin."), QMessageBox::Ok);
   }
-#endif
 }
 
 /*!
@@ -5279,7 +5289,6 @@ void MainWindow::createMenus()
     // add data CRML menu to menu bar
     menuBar()->addAction(pCRMLMenu->menuAction());
   }
-#ifndef Q_OS_MAC
   // Sensitivity Optimization menu
   QMenu *pSensitivityOptimizationMenu = new QMenu(menuBar());
   pSensitivityOptimizationMenu->setTitle(Helper::sensitivityOptimization);
@@ -5287,7 +5296,6 @@ void MainWindow::createMenus()
   pSensitivityOptimizationMenu->addAction(mpRunOMSensAction);
   // add Sensitivity Optimization menu to menu bar
   menuBar()->addAction(pSensitivityOptimizationMenu->menuAction());
-#endif
   // Debug menu
   QMenu *pDebugMenu = new QMenu(menuBar());
   pDebugMenu->setTitle(tr("&Debug"));

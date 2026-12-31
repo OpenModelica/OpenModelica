@@ -39,6 +39,7 @@ extern "C" {
 #include "../simulation_info_json.h"
 #include "../jacobian_util.h"
 #include "util/omc_error.h"
+#include "util/omc_lapack.h"
 
 #include "util/varinfo.h"
 #include "model_help.h"
@@ -52,12 +53,6 @@ extern "C" {
 /* Private function prototypes */
 
 int wrapper_fvec_newton(int n, double* x, double* fvec, NLS_USERDATA* userData, int fj);
-
-/* External function prototypes */
-
-extern double enorm_(int *n, double *x);
-extern int dgesv_(int *n, int *nrhs, doublereal *a, int *lda, int *ipiv, doublereal *b, int *ldb, int *info);
-
 
 /**
  * @brief Calculate residual f(x) or Jacobian J(x).

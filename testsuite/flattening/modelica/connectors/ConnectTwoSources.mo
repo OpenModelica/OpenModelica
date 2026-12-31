@@ -2,7 +2,7 @@
 // keywords: connect
 // status:   correct
 //
-// Connecting two sources should not be allowed.
+// Connecting two sources gives a warning.
 //
 
 connector RealInput = input Real;
@@ -21,4 +21,6 @@ end ConnectTwoSources;
 // equation
 //   ri1 = ri2;
 // end ConnectTwoSources;
+// [flattening/modelica/connectors/ConnectTwoSources.mo:14:3-14:20:writable] Warning: Connecting two signal sources while connecting ri1 to ri2.
+//
 // endResult

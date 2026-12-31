@@ -66,6 +66,7 @@ import InstContext = NFInstContext;
 
 protected
 import Absyn;
+import AbsynUtil;
 import Attributes = NFAttributes;
 import Builtin = NFBuiltin;
 import BuiltinCall = NFBuiltinCall;
@@ -135,7 +136,7 @@ algorithm
   next_context := InstContext.set(context, NFInstContext.CLASS);
   typeClassType(cls, NFBinding.EMPTY_BINDING, next_context, cls);
   typeComponents(cls, next_context);
-  checkStreamConnectorClass(cls);
+  checkConnectorClass(cls);
   execStat("NFTyping.typeComponents");
   typeBindings(cls, next_context);
   execStat("NFTyping.typeBindings");
@@ -265,6 +266,36 @@ algorithm
   cls := InstNode.getClass(clsNode);
 
   ty := match cls
+    // A component of function type, i.e. a functional input parameter.
+    case _
+        guard InstNode.isComponent(instanceNode) and Class.isFunction(cls)
+      algorithm
+        // The function is normally instantiated when a call of the parameter is
+        // instantiated, but the parameter might not be called anywhere.
+        Function.instFunctionNode(clsNode, context, InstNode.info(clsNode), instanceNode);
+        fn :: _ := Function.typeNodeCache(clsNode);
+        ty := Type.FUNCTION(fn, NFType.FunctionType.FUNCTIONAL_PARAMETER);
+
+        () := match cls
+          case Class.INSTANCED_CLASS()
+            algorithm
+              cls.ty := ty;
+              InstNode.updateClass(cls, clsNode);
+            then
+              ();
+
+          case Class.EXPANDED_DERIVED()
+            algorithm
+              typeClassType(cls.baseClass, componentBinding, context, instanceNode);
+              InstNode.updateClass(Class.TYPED_DERIVED(ty, cls.baseClass, cls.restriction), clsNode);
+            then
+              ();
+
+          else ();
+        end match;
+      then
+        ty;
+
     case Class.INSTANCED_CLASS(restriction = Restriction.CONNECTOR(isExpandable = is_expandable))
       algorithm
         ty := Type.COMPLEX(InstNode.identityCell(clsNode), makeConnectorType(cls.elements, is_expandable));
@@ -286,20 +317,6 @@ algorithm
     case Class.INSTANCED_CLASS(ty = Type.COMPLEX(complexTy = ComplexType.EXTENDS_TYPE(node)))
       algorithm
         ty := typeClassType(InstNode.borrow(node), componentBinding, context, instanceNode);
-        cls.ty := ty;
-        InstNode.updateClass(cls, clsNode);
-      then
-        ty;
-
-    // A component of function type, i.e. a functional input parameter.
-    case Class.INSTANCED_CLASS(restriction = Restriction.FUNCTION())
-        guard InstNode.isComponent(instanceNode)
-      algorithm
-        // The function is normally instantiated when a call of the parameter is
-        // instantiated, but the parameter might not be called anywhere.
-        Function.instFunctionNode(clsNode, context, InstNode.info(clsNode));
-        fn :: _ := Function.typeNodeCache(clsNode);
-        ty := Type.FUNCTION(fn, NFType.FunctionType.FUNCTIONAL_PARAMETER);
         cls.ty := ty;
         InstNode.updateClass(cls, clsNode);
       then
@@ -404,18 +421,9 @@ algorithm
     return;
   end if;
 
-  // Modelica 3.2 section 9.3.1:
-  // For each non-partial connector class the number of flow variables shall
-  // be equal to the number of variables that are neither parameter, constant,
-  // input, output, stream nor flow.
-  if pots <> flows and not Flags.isConfigFlagSet(Flags.ALLOW_NON_STANDARD_MODELICA, "unbalancedModel") then
-    if Flags.getConfigBool(Flags.WARN_NON_STANDARD_MODELICA) then
-      Error.addNonStandardWarning("unbalancedModel", Error.UNBALANCED_CONNECTOR,
-        {InstNode.name(component), String(pots), String(flows)}, InstNode.info(component));
-    else
-      Error.addStrictMessage(Error.UNBALANCED_CONNECTOR,
-        {InstNode.name(component), String(pots), String(flows)}, InstNode.info(component));
-    end if;
+  // A protected component of a connector class without flow variables is legal.
+  if not (flows == 0 and streams == 0 and InstNode.isProtected(component)) then
+    checkConnectorBalance(component, pots, flows);
   end if;
 
   // Modelica 3.2 section 15.1:
@@ -427,36 +435,63 @@ algorithm
   end if;
 end checkConnectorTypeBalance;
 
-function checkStreamConnectorClass
-  "A stream connector must have exactly one flow variable, MLS 3.7 section
-   15.1. Connector components are checked in checkConnectorTypeBalance, this
-   checks a connector that is itself the class being instantiated."
+function checkConnectorBalance
+  "For each non-partial connector class the number of flow variables shall be
+   equal to the number of variables that are neither parameter, constant, input,
+   output, stream nor flow, MLS 3.7 section 9.3.1."
+  input InstNode node;
+  input Integer pots;
+  input Integer flows;
+algorithm
+  if pots <> flows and not Flags.isConfigFlagSet(Flags.ALLOW_NON_STANDARD_MODELICA, "unbalancedModel") then
+    if Flags.getConfigBool(Flags.WARN_NON_STANDARD_MODELICA) then
+      Error.addNonStandardWarning("unbalancedModel", Error.UNBALANCED_CONNECTOR,
+        {InstNode.name(node), String(pots), String(flows)}, InstNode.info(node));
+    else
+      Error.addStrictMessage(Error.UNBALANCED_CONNECTOR,
+        {InstNode.name(node), String(pots), String(flows)}, InstNode.info(node));
+    end if;
+  end if;
+end checkConnectorBalance;
+
+function checkConnectorClass
+  "Checks the variables of a connector that is itself the class being
+   instantiated. Connector components are checked in checkConnectorTypeBalance."
   input InstNode cls;
 protected
   Class c = InstNode.getClass(cls);
-  Integer flows = 0, streams = 0;
-  ConnectorType.Type cty;
+  Integer pots = 0, flows = 0, streams = 0, p, f, s;
+  Boolean known_size = true, known;
 algorithm
-  if not Restriction.isConnector(Class.restriction(c)) then
+  if not Restriction.isConnector(Class.restriction(c)) or Class.isBuiltin(c) then
     return;
   end if;
 
   for comp in ClassTree.enumerateComponents(Class.classTree(c)) loop
-    cty := Component.connectorType(InstNode.component(comp));
-
-    if ConnectorType.isFlow(cty) then
-      flows := flows + 1;
-    elseif ConnectorType.isStream(cty) then
-      streams := streams + 1;
-    end if;
+    (p, f, s, known) := Component.countConnectorVars(InstNode.component(comp), false);
+    pots := pots + p;
+    flows := flows + f;
+    streams := streams + s;
+    known_size := known_size and known;
   end for;
 
+  if not known_size then
+    return;
+  end if;
+
+  // A stream connector must have exactly one scalar flow variable, MLS 3.7
+  // section 15.1.
   if streams > 0 and flows <> 1 then
     Error.addSourceMessage(Error.MISMATCHED_FLOW_IN_STREAM_CONNECTOR,
       {InstNode.name(cls), String(flows)}, InstNode.info(cls));
     fail();
   end if;
-end checkStreamConnectorClass;
+
+  if flows > 0 and not InstNode.isPartial(cls) and
+     Restriction.isNonexpandableConnector(Class.restriction(c)) then
+    checkConnectorBalance(cls, pots, flows);
+  end if;
+end checkConnectorClass;
 
 function checkBlockConnector
   "Checks that all variables in a public connector component of a block are
@@ -1193,7 +1228,7 @@ algorithm
         end try;
         ErrorExt.delCheckpoint(getInstanceName());
 
-        c.binding := binding;
+        c.binding := checkStartBinding(binding, node, c, context);
         c.state := ComponentState.TypeChecked;
 
         InstNode.updateComponent(c, node);
@@ -1213,6 +1248,7 @@ algorithm
           if Binding.isTyped(c.binding) then
             c.binding := TypeCheck.matchBinding(c.binding, c.ty, InstNode.name(component), node, context);
             checkComponentBindingVariability(component, c, c.binding, context);
+            c.binding := checkStartBinding(c.binding, node, c, context);
           end if;
 
           c.state := ComponentState.TypeChecked;
@@ -1267,6 +1303,42 @@ algorithm
 
   end match;
 end typeComponentBinding;
+
+function checkStartBinding
+  "Warns about a parameter that only has a start value, except if its input
+   field is disabled. MLS 3.7 section 8.6."
+  input output Binding binding;
+  input InstNode node;
+  input Component component;
+  input InstContext.Type context;
+protected
+  Absyn.Exp absyn_exp;
+  Expression enable;
+  SourceInfo info;
+algorithm
+  if Binding.source(binding) <> NFBinding.Source.START then
+    return;
+  end if;
+
+  binding := Binding.setSource(NFBinding.Source.MODIFIER, binding);
+  info := InstNode.info(node);
+
+  ErrorExt.setCheckpoint(getInstanceName());
+  try
+    SOME(absyn_exp) := Component.getDialogEnable(component);
+    enable := Inst.instExp(absyn_exp, InstNode.parent(node), context, info);
+    enable := typeExp(enable, context, info);
+    enable := Ceval.evalExp(enable);
+  else
+    enable := Expression.BOOLEAN(true);
+  end try;
+  ErrorExt.rollBack(getInstanceName());
+
+  if not Expression.isFalse(enable) then
+    Error.addSourceMessage(Error.UNBOUND_PARAMETER_WITH_START_VALUE_WARNING,
+      {AbsynUtil.pathString(InstNode.scopePath(node)), Binding.toString(binding)}, info);
+  end if;
+end checkStartBinding;
 
 function checkComponentBindingVariability
   input InstNode node;
@@ -1873,21 +1945,33 @@ function typeSubscriptedExp2
   output Purity purity;
 protected
   list<Expression> expl;
+  list<Type> tys;
+  Type array_ty = Type.UNKNOWN(), elem_ty;
+  Variability var;
+  Purity pur;
 algorithm
   (outExp, ty, variability, purity) := match exp
     case Expression.ARRAY()
       guard not listEmpty(splitSubs) and not arrayEmpty(exp.elements)
       algorithm
         expl := {};
+        tys := {};
         variability := Variability.CONSTANT;
         purity := Purity.PURE;
 
         for e in exp.elements loop
-          (e, ty, variability, purity) := typeSubscriptedExp2(e, listRest(splitSubs), context, info);
+          (e, ty, var, pur) := typeSubscriptedExp2(e, listRest(splitSubs), context, info);
+          elem_ty := Type.arrayElementType(ty);
+          array_ty := if listEmpty(tys) then elem_ty else superType(elem_ty, array_ty, e);
           expl := e :: expl;
+          tys := elem_ty :: tys;
+          variability := Prefixes.variabilityMax(var, variability);
+          purity := Prefixes.purityMin(pur, purity);
         end for;
 
-        expl := listReverseInPlace(expl);
+        // The elements can have different sizes, so only their element types must match.
+        expl := castElements(expl, tys, array_ty, context, info);
+        ty := Type.setArrayElementType(ty, array_ty);
         ty := Type.liftArrayLeft(ty, Dimension.fromInteger(listLength(expl)));
         outExp := Expression.makeArray(ty, listArray(expl), exp.literal);
       then
@@ -2053,6 +2137,7 @@ protected
   Component c;
   Type ty;
   array<Dimension> dims;
+  InstContext.Type node_context;
 algorithm
   // TODO: If the cref has subscripts it becomes trickier to correctly calculate
   //       the dimension. For now we take the easy way out and just type the
@@ -2070,6 +2155,7 @@ algorithm
   // error message.
   crl := ComponentRef.toListReverse(cref, includeScope = false);
   index := dimIndex;
+  node_context := InstContext.crefContext(cref, context);
 
   for cr in crl loop
     () := match cr
@@ -2083,7 +2169,7 @@ algorithm
           // we need to take into consideration. To avoid making this more complicated
           // than it already is we make sure that the component is typed in that case.
           if Class.hasDimensions(InstNode.getClass(Component.classInstance(c))) then
-            typeComponent(node, context);
+            typeComponent(node, node_context);
             c := InstNode.component(node);
           end if;
 
@@ -2093,7 +2179,7 @@ algorithm
                 dim_count := arrayLength(dims);
 
                 if index <= dim_count and index > 0 then
-                  dim := typeDimension(dims, index, node, c.binding, context, c.info);
+                  dim := typeDimension(dims, index, node, c.binding, node_context, c.info);
                   checkCyclicDimension(dim, node, index, c.info);
                   return;
                 end if;
@@ -2256,7 +2342,7 @@ algorithm
         // The context used when typing a component node depends on where the
         // component was declared, not where it's used. This can be different to
         // the given context, e.g. for package constants used in a function.
-        node_ty := typeComponent(cr_node, InstContext.nodeContext(cr_node, context), typeChildren = firstPart or not InstContext.inDimension(context));
+        node_ty := typeComponent(cr_node, InstContext.crefContext(cref, context), typeChildren = firstPart or not InstContext.inDimension(context));
 
         (subs, subs_var) := typeSubscripts(cref.subscripts, node_ty, Expression.CREF(node_ty, cref), context, info);
         (rest_cr, rest_var) := typeCref2(cref.restCref, context, info, false);
@@ -2413,7 +2499,11 @@ algorithm
       then
         (ty, Expression.variability(e));
 
-    case Subscript.WHOLE() then (Type.UNKNOWN(), Dimension.variability(dimension));
+    // The size of a component is constant, also if it could not be deduced
+    // because the binding is missing (allowed in the instance API).
+    case Subscript.WHOLE()
+      then (Type.UNKNOWN(), if Dimension.isUnknown(dimension) and not InstContext.inFunction(context) then
+        Variability.CONSTANT else Dimension.variability(dimension));
 
     else
       algorithm
@@ -2422,6 +2512,19 @@ algorithm
         fail();
   end match;
 end typeSubscript;
+
+function isIndexType
+  input Type ty;
+  output Boolean res;
+algorithm
+  res := match ty
+    case Type.REAL() then false;
+    case Type.STRING() then false;
+    case Type.CLOCK() then false;
+    case Type.COMPLEX() then false;
+    else true;
+  end match;
+end isIndexType;
 
 function checkSubscriptType
   input output Expression subscriptExp;
@@ -2441,6 +2544,11 @@ algorithm
     Error.addSourceMessage(Error.SUBSCRIPT_TYPE_MISMATCH,
       {Expression.toString(subscriptExp), Type.toString(subscriptType), Type.toString(expected_ty)}, info);
     fail();
+  elseif Type.isUnknown(expected_ty) and not isIndexType(subscriptType) then
+    // The dimension is [:] in a function.
+    Error.addSourceMessage(Error.SUBSCRIPT_TYPE_MISMATCH,
+      {Expression.toString(subscriptExp), Type.toString(subscriptType), "Integer, Boolean or enumeration"}, info);
+    fail();
   end if;
 end checkSubscriptType;
 
@@ -2459,10 +2567,9 @@ protected
   list<Expression> expl = {}, expl2 = {};
   Variability var;
   Purity pur;
-  Type ty1 = Type.UNKNOWN(), ty2, ty3;
+  Type ty1 = Type.UNKNOWN(), ty2;
   list<Type> tys = {};
-  MatchKind mk;
-  Integer array_len, idx;
+  Integer array_len;
   InstContext.Type next_context;
 algorithm
   // A literal that already has a type, e.g. the value of a script variable,
@@ -2486,16 +2593,7 @@ algorithm
       variability := Prefixes.variabilityMax(var, variability);
       purity := Prefixes.purityMin(pur, purity);
 
-      (, ty3, mk) := TypeCheck.matchTypes(ty2, ty1, exp, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
-      if TypeCheck.isIncompatibleMatch(mk) then
-        // Try the other way around to get the super-type of the array
-        (, ty3, mk) := TypeCheck.matchTypes(ty1, ty2, exp, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
-        if TypeCheck.isCompatibleMatch(mk) then
-          ty1 := ty3;
-        end if;
-      else
-        ty1 := ty3;
-      end if;
+      ty1 := superType(ty2, ty1, exp);
       expl := exp :: expl;
       tys := ty2 :: tys;
     end for;
@@ -2507,23 +2605,62 @@ algorithm
   end if;
 
   // Give the actual error-messages here after we got the super-type of the array
-  idx := array_len;
-  for e in expl loop
-    ty2::tys := tys;
-    (exp, , mk) := TypeCheck.matchTypes(ty2, ty1, e, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
-    expl2 := exp::expl2;
-    if not InstContext.inAnnotation(context) then // forget errors when handling annotations
-      if TypeCheck.isIncompatibleMatch(mk) then
-        Error.addSourceMessage(Error.NF_ARRAY_TYPE_MISMATCH, {String(idx), Expression.toString(exp), Type.toString(ty2), Type.toString(ty1)}, info);
-        fail();
-      end if;
-    end if;
-    idx := idx-1;
-  end for;
+  expl2 := castElements(expl, tys, ty1, context, info);
 
   arrayType := Type.liftArrayLeft(ty1, Dimension.fromExpList(expl2));
   arrayExp := Expression.makeArray(arrayType, listArray(expl2), isLiteral);
 end typeArray;
+
+function superType
+  "Returns the type that both an element and the elements before it can be cast
+   to, or the type of the elements before it if there is none."
+  input Type elementType;
+  input Type arrayType;
+  input Expression element;
+  output Type ty;
+protected
+  MatchKind mk;
+algorithm
+  (, ty, mk) := TypeCheck.matchTypes(elementType, arrayType, element, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
+
+  if TypeCheck.isIncompatibleMatch(mk) then
+    (, ty, mk) := TypeCheck.matchTypes(arrayType, elementType, element, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
+    ty := if TypeCheck.isCompatibleMatch(mk) then ty else arrayType;
+  end if;
+end superType;
+
+function castElements
+  "Casts the elements of an array to the given type, or gives an error if an
+   element doesn't have a compatible type. The elements and their types are
+   given in reverse order."
+  input list<Expression> reverseElements;
+  input list<Type> reverseTypes;
+  input Type ty;
+  input InstContext.Type context;
+  input SourceInfo info;
+  output list<Expression> elements = {};
+protected
+  list<Type> tys = reverseTypes;
+  Type elem_ty;
+  Expression exp;
+  MatchKind mk;
+  Integer idx = listLength(reverseElements);
+algorithm
+  for e in reverseElements loop
+    elem_ty :: tys := tys;
+    (exp, , mk) := TypeCheck.matchTypes(elem_ty, ty, e, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
+
+    // Forget errors when handling annotations.
+    if TypeCheck.isIncompatibleMatch(mk) and not InstContext.inAnnotation(context) then
+      Error.addSourceMessage(Error.NF_ARRAY_TYPE_MISMATCH,
+        {String(idx), Expression.toString(exp), Type.toString(elem_ty), Type.toString(ty)}, info);
+      fail();
+    end if;
+
+    elements := exp :: elements;
+    idx := idx - 1;
+  end for;
+end castElements;
 
 function typeMatrix "The array concatenation operator"
   input list<list<Expression>> elements;
@@ -3361,6 +3498,7 @@ protected
   InstContext.Type next_context;
   SourceInfo info;
   Boolean lhs_deleted, rhs_deleted;
+  String lhs_str, rhs_str, lhs_diff, rhs_diff;
 algorithm
   info := ElementSource.getInfo(source);
 
@@ -3384,10 +3522,13 @@ algorithm
           Type.isExpandableConnector(Type.arrayElementType(rhs_ty))) then
     (lhs, rhs, _, mk) := TypeCheck.matchExpressions(lhs, lhs_ty, rhs, rhs_ty, NFTypeCheck.ALLOW_UNKNOWN);
 
-    if TypeCheck.isIncompatibleMatch(mk) then
-      // TODO: Better error message.
+    // Connected elements must have the same primitive type, MLS 3.7 section 9.3.
+    if TypeCheck.isIncompatibleMatch(mk) or TypeCheck.isCastMatch(mk) then
+      lhs_str := Expression.toString(lhsConn);
+      rhs_str := Expression.toString(rhsConn);
+      (lhs_diff, rhs_diff) := TypeCheck.connectorDifference(lhs_ty, rhs_ty);
       Error.addSourceMessage(Error.CONNECT_TYPE_MISMATCH,
-        {Expression.toString(lhsConn), Expression.toString(rhsConn)}, info);
+        {lhs_str, rhs_str, lhs_str, lhs_diff, rhs_str, rhs_diff}, info);
       fail();
     end if;
   end if;
@@ -3412,7 +3553,6 @@ function checkConnector
   output Boolean deleted;
 protected
   ComponentRef cr;
-  list<Subscript> subs;
 algorithm
   () := match connExp
     case Expression.CREF(cref = cr as ComponentRef.CREF(origin = Origin.CREF))
@@ -3428,16 +3568,13 @@ algorithm
         end if;
 
         // subscripts that depend on resizable parameters are allowed
-        if ComponentRef.subscriptsVariability(cr) > Variability.NON_STRUCTURAL_PARAMETER then
-          subs := ComponentRef.subscriptsAllFlat(cr);
-          for sub in subs loop
-            if Subscript.variability(sub) > Variability.NON_STRUCTURAL_PARAMETER then
-              Error.addSourceMessage(Error.CONNECTOR_NON_PARAMETER_SUBSCRIPT,
-                {Expression.toString(connExp), Subscript.toString(sub)}, info);
-              fail();
-            end if;
-          end for;
-        end if;
+        for sub in ComponentRef.subscriptsAllFlat(cr) loop
+          if Subscript.variability(sub) > Variability.NON_STRUCTURAL_PARAMETER then
+            Error.addSourceMessage(Error.CONNECTOR_NON_PARAMETER_SUBSCRIPT,
+              {Expression.toString(connExp), Subscript.toString(sub)}, info);
+            fail();
+          end if;
+        end for;
 
         deleted := ComponentRef.isDeleted(cr);
       then
@@ -3730,6 +3867,7 @@ protected
   SourceInfo info = ElementSource.getInfo(source);
   Expression e1, e2;
   Type ty1, ty2, ty;
+  Variability var1, var2;
   MatchKind mk;
 algorithm
   if InstContext.inWhen(context) and not InstContext.inClocked(context) then
@@ -3741,14 +3879,29 @@ algorithm
     end if;
   end if;
 
-  (e1, ty1) := typeExp(lhsExp, InstContext.set(context, NFInstContext.LHS), info);
-  (e2, ty2) := typeExp(rhsExp, InstContext.set(context, NFInstContext.RHS), info);
+  (e1, ty1, var1) := typeExp(lhsExp, InstContext.set(context, NFInstContext.LHS), info);
+  (e2, ty2, var2) := typeExp(rhsExp, InstContext.set(context, NFInstContext.RHS), info);
   (e2, e1, ty, mk) := TypeCheck.matchExpressions(e2, ty2, e1, ty1);
 
   if TypeCheck.isIncompatibleMatch(mk) then
     Error.addSourceMessage(Error.EQUATION_TYPE_MISMATCH_ERROR,
       {Expression.toString(lhsExp) + " = " + Expression.toString(rhsExp),
        Type.toString(ty1) + " = " + Type.toString(ty2)}, info);
+    fail();
+  end if;
+
+  if InstContext.inWhen(context) then
+    checkAssignment(e1, e2, var1, context, info);
+  end if;
+
+  // MLS 3.7 section 3.8.5: both sides of a non-Real equation must be
+  // discrete-time expressions.
+  if Type.isDiscrete(ty) and
+     not (InstContext.inDiscreteScope(context) or InstContext.inClocked(context)) and
+     Prefixes.variabilityMax(var1, var2) == Variability.CONTINUOUS then
+    Error.addSourceMessage(Error.NON_DISCRETE_EQUATION,
+      {Expression.toString(lhsExp) + " = " + Expression.toString(rhsExp),
+       Expression.toString(if var1 == Variability.CONTINUOUS then lhsExp else rhsExp)}, info);
     fail();
   end if;
 

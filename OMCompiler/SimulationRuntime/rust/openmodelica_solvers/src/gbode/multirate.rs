@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 use super::conf::{CtrlMethod, GbfConf, Interpolation, NlsMethod};
 use super::nls_generic::Starts;
 use super::tableau::{Estimator, GmType, SvpType, Tableau};
-use super::{GB_MINIMAL_STEP_SIZE, Gbode, Solved, ctrl, interp};
+use super::{ActiveStates, GB_MINIMAL_STEP_SIZE, Gbode, Solved, ctrl, interp};
 use crate::gbode::math::{abs, pow, sqrt};
 use crate::omclog;
 use crate::{Ode, Result};
@@ -719,8 +719,8 @@ impl GbodeF {
         let jac_dag = eval_dags(!is_explicit);
         if !is_explicit && jac_dag == Some(false) {
             return Err(super::setup_throw(
-                "Cannot create multirate data structures without a valid Jacobian DAG. Use a symbolic \
-                 Jacobian (--generateDynamicJacobian=symbolic), an explicit integrator, or switch to \
+                "Cannot create multirate data structures without the equations of the Jacobian. Use \
+                 a symbolic Jacobian (--generateDynamicJacobian=symbolic), an explicit integrator, or switch to \
                  single-rate integration.",
             ));
         }
@@ -1058,6 +1058,8 @@ impl Gbode {
                             omclog::g(gbf.step_size, 0, 6),
                         );
                     }
+                    let time = gbf.time + gbf.last_step_size;
+                    self.log_states(time, 1, ActiveStates::Fast);
                     continue;
                 }
                 break;
@@ -1126,6 +1128,7 @@ impl Gbode {
                 let gbf = self.gbf.as_mut().expect("multirate without gbf");
                 gbf.time = event_time;
                 gbf.y_old.copy_from_slice(&y_ev);
+                self.log_states(event_time, 0, ActiveStates::None);
                 return Ok(InnerStep::Event(event_time));
             }
 
@@ -1174,6 +1177,8 @@ impl Gbode {
                         omclog::g(gbf.step_size, 0, 6),
                     );
                 }
+                let time = gbf.time;
+                self.log_states(time, 0, ActiveStates::Fast);
             }
 
             let done = {
@@ -2123,11 +2128,12 @@ impl Gbode {
     }
 
     fn find_root_gbf(&mut self, ode: &mut dyn Ode, mut a: f64, mut b: f64) -> Result<f64> {
-        let ttol = super::MINIMAL_STEP_SIZE + super::MINIMAL_STEP_SIZE * abs(b - a);
+        let min_step = super::MINIMAL_STEP_SIZE * crate::time_scale(self.start_time, self.stop_time);
+        let ttol = min_step + super::MINIMAL_STEP_SIZE * abs(b - a);
         let mut iters = crate::bisection_iterations(b - a, ttol);
         self.zc_backup.copy_from_slice(&self.zc);
         let n = self.n_states;
-        while abs(b - a) > super::MINIMAL_STEP_SIZE && iters > 0 {
+        while abs(b - a) > min_step && iters > 0 {
             iters -= 1;
             let c = 0.5 * (a + b);
             let mut y = vec![0.0; n];

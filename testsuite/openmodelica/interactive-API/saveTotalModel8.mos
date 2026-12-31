@@ -1,0 +1,157 @@
+// name: saveTotalModel8
+// keywords: saveTotalModel import extends #11080
+// status: correct
+// teardown_command: rm -f saveTotalModel8_total.mo
+//
+// The classes in the path of a used import are saved, also if they only inherit
+// the imported element.
+
+loadString("
+package Lib
+  package Base
+    replaceable constant Real k = 1;
+    function f
+      input Real x;
+      output Real y = k*x;
+    end f;
+    function g
+      input Real x;
+      output Real y = -k*x;
+    end g;
+  end Base;
+end Lib;
+package P
+  package Media
+    package A
+      extends Lib.Base(k = 2);
+    end A;
+    package B = Lib.Base(k = 3);
+    package C
+      extends Lib.Base(k = 4);
+    end C;
+    package D
+      extends Lib.Base(k = 5);
+    end D;
+    package Unused
+      extends Lib.Base(k = 6);
+    end Unused;
+  end Media;
+  block Qualified
+    import P.Media.A.f;
+    import P.Media.Unused.g;
+    Real y = f(time);
+  end Qualified;
+  block Named
+    import h = P.Media.B.f;
+    Real y = h(time);
+  end Named;
+  block Group
+    import P.Media.C.{f, minus = g};
+    Real y = f(time) + 10*minus(time);
+  end Group;
+  block Unqualified
+    import P.Media.D.*;
+    Real y = f(time);
+  end Unqualified;
+  model M
+    Qualified q;
+    Named n;
+    Group g;
+    Unqualified u;
+  end M;
+end P;
+"); getErrorString();
+saveTotalModel("saveTotalModel8_total.mo", P.M); getErrorString();
+clear();
+loadFile("saveTotalModel8_total.mo"); getErrorString();
+list(P);
+instantiateModel(M_total); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// true
+// ""
+// "package P
+//   package Media
+//     package A
+//       extends Lib.Base(k = 2);
+//     end A;
+//
+//     package B = Lib.Base(k = 3);
+//
+//     package C
+//       extends Lib.Base(k = 4);
+//     end C;
+//
+//     package D
+//       extends Lib.Base(k = 5);
+//     end D;
+//   end Media;
+//
+//   block Qualified
+//     import P.Media.A.f;
+//     import P.Media.Unused.g;
+//     Real y = f(time);
+//   end Qualified;
+//
+//   block Named
+//     import h = P.Media.B.f;
+//     Real y = h(time);
+//   end Named;
+//
+//   block Group
+//     import P.Media.C.f;
+//     import minus = P.Media.C.g;
+//     Real y = f(time) + 10*minus(time);
+//   end Group;
+//
+//   block Unqualified
+//     import P.Media.D.*;
+//     Real y = f(time);
+//   end Unqualified;
+//
+//   model M
+//     Qualified q;
+//     Named n;
+//     Group g;
+//     Unqualified u;
+//   end M;
+// end P;"
+// "function P.Media.A.f
+//   input Real x;
+//   output Real y = 2.0 * x;
+// end P.Media.A.f;
+//
+// function P.Media.B.f
+//   input Real x;
+//   output Real y = 3.0 * x;
+// end P.Media.B.f;
+//
+// function P.Media.C.f
+//   input Real x;
+//   output Real y = 4.0 * x;
+// end P.Media.C.f;
+//
+// function P.Media.C.g
+//   input Real x;
+//   output Real y = -4.0 * x;
+// end P.Media.C.g;
+//
+// function P.Media.D.f
+//   input Real x;
+//   output Real y = 5.0 * x;
+// end P.Media.D.f;
+//
+// class M_total
+//   Real q.y = P.Media.A.f(time);
+//   Real n.y = P.Media.B.f(time);
+//   Real g.y = P.Media.C.f(time) + 10.0 * P.Media.C.g(time);
+//   Real u.y = P.Media.D.f(time);
+// end M_total;
+// "
+// ""
+// endResult

@@ -51,7 +51,10 @@
 #include "../arrayIndex.h"
 #include "dae_mode.h"
 #include "dassl.h"
+#include "delay.h"
+#include "discrete_changes.h"
 #include "epsilon.h"
+#include "events.h"
 #include "external_input.h"
 #include "simulation/jacobian_util.h"
 #include "model_help.h"
@@ -198,11 +201,6 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
 
   idaData->residualFunction = residualFunctionIDA;
 
-  /* Start measuring time */    /* TODO: Why start here? */
-  if (measure_time_flag) {
-    rt_tick(SIM_TIMER_SOLVER);
-  }
-
   /* change parameter for DAE mode */
   if (compiledInDAEMode) {
     idaData->daeMode = TRUE;
@@ -220,6 +218,10 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   {
     idaData->states = (double*) malloc(idaData->N*sizeof(double));
     idaData->statesDer = (double*) calloc(idaData->N,sizeof(double));
+    idaData->eventStart.realVars = (modelica_real*) calloc(data->modelData->nVariablesReal, sizeof(modelica_real));
+    idaData->eventStart.integerVars = (modelica_integer*) calloc(data->modelData->nVariablesInteger, sizeof(modelica_integer));
+    idaData->eventStart.booleanVars = (modelica_boolean*) calloc(data->modelData->nVariablesBoolean, sizeof(modelica_boolean));
+    idaData->eventStart.stringVars = (modelica_string*) omc_alloc_interface.malloc_uncollectable(data->modelData->nVariablesString * sizeof(modelica_string));
 
     memcpy(idaData->states, data->localData[0]->realVars, sizeof(double)*data->modelData->nStates);
     // and  also algebraic vars
@@ -246,6 +248,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   idaData->ysave = (double*) malloc(idaData->N*sizeof(double));
   idaData->ypsave = (double*) malloc(idaData->N*sizeof(double));
   idaData->delta_hh = (double*) malloc(idaData->N*sizeof(double));
+  idaData->colorColumns = NULL;
+  idaData->odeColors = NULL;
+  idaData->daeEvalStage = EVAL_DYNAMIC;
   idaData->nominal = (double*) malloc(idaData->N*sizeof(double));
   idaData->newdelta = N_VNew_Serial(idaData->N, idaData->sunctx);
 
@@ -447,7 +452,7 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
       return -1;
     }
     idaData->J = SUNSparseMatrix(idaData->N, idaData->N, idaData->NNZ + idaData->N, SUN_CSC_MAT, idaData->sunctx);
-    idaData->linSol = SUNLinSol_KLU(idaData->y_linSol, idaData->J, idaData->sunctx);
+    idaData->linSol = _omc_SUNLinSol_KLU(idaData->y_linSol, idaData->J, idaData->sunctx);
     if (idaData->linSol == NULL) {
       raiseStreamPrint(threadData, "##IDA## In function SUNLinSol_KLU: Input incompatible.");
       return -1;
@@ -521,13 +526,10 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   infoStreamPrint(OMC_LOG_SOLVER, 0, "Jacobian is calculated by \"%s\"", JACOBIAN_METHOD_DESC[idaData->jacobianMethod]);
 
   /* Set max error test fails */
-  if (omc_flag[FLAG_IDA_MAXERRORTESTFAIL])
-  {
-    int maxErrorTestFails = atoi(omc_flagValue[FLAG_IDA_MAXERRORTESTFAIL]);
-    flag = IDASetMaxErrTestFails(idaData->ida_mem, maxErrorTestFails);
-    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxErrTestFails")) {
-      return -1;
-    }
+  flag = IDASetMaxErrTestFails(idaData->ida_mem,
+      omc_flag[FLAG_IDA_MAXERRORTESTFAIL] ? atoi(omc_flagValue[FLAG_IDA_MAXERRORTESTFAIL]) : 100);
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxErrTestFails")) {
+    return -1;
   }
 
   /* set maximum number of nonlinear solver iterations at one step */
@@ -579,6 +581,22 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     }
   }
 
+  /* define maximum step size */
+  if (omc_flag[FLAG_MAX_STEP_SIZE]) {
+    double maxStepSize = atof(omc_flagValue[FLAG_MAX_STEP_SIZE]);
+
+    assertStreamReturn(threadData, maxStepSize >= DASSL_STEP_EPS, -1, "Selected maximum step size %e is too small.", maxStepSize);
+
+    if (idaData->internalSteps && omc_flag[FLAG_NOEQUIDISTANT_OUT_TIME]) {
+      maxStepSize = fmin(maxStepSize, atof(omc_flagValue[FLAG_NOEQUIDISTANT_OUT_TIME]));
+    }
+    flag = IDASetMaxStep(idaData->ida_mem, maxStepSize);
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxStep")) {
+      return -1;
+    }
+    infoStreamPrint(OMC_LOG_SOLVER, 0, "maximum step size %g", maxStepSize);
+  }
+
   /* define initial step size */
   if (omc_flag[FLAG_INITIAL_STEP_SIZE]) {
     double initialStepSize = atof(omc_flagValue[FLAG_INITIAL_STEP_SIZE]);
@@ -596,6 +614,10 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
 
   /* Initialize sensitivities analysis */
   idaData->idaSmode = omc_flag[FLAG_IDAS] ? 1 : 0;
+  if (idaData->idaSmode && data->modelData->nSensitivityParamVars == 0) {
+    warningStreamPrint(OMC_LOG_STDOUT, 0, "No sensitivities are calculated. They need the compiler flag --calculateSensitivities and changeable Real parameters at the top level of the model.");
+    idaData->idaSmode = 0;
+  }
 
   if (idaData->idaSmode) {
     idaData->Ns = data->modelData->nSensitivityParamVars;
@@ -646,8 +668,6 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   }
   messageClose(OMC_LOG_SOLVER);
 
-  if (measure_time_flag) rt_clear(SIM_TIMER_SOLVER); /* TODO Initialization should not add to this timer... */
-
   return 0;
 }
 
@@ -666,22 +686,29 @@ void ida_solver_deinitial(IDA_SOLVER *idaData)
     SUNMatDestroy(idaData->scaleMatrix);
   }
 
+  /* Free dae-mode data */
+  if (idaData->daeMode) {
+    free(idaData->states);
+    free(idaData->statesDer);
+    free(idaData->eventStart.realVars);
+    free(idaData->eventStart.integerVars);
+    free(idaData->eventStart.booleanVars);
+    omc_string_slots_release(idaData->eventStart.stringVars, idaData->userData->data->modelData->nVariablesString);
+    omc_alloc_interface.free_uncollectable(idaData->eventStart.stringVars);
+  }
+
   /* free work arrays */
   free(idaData->userData);
   free(idaData->ysave);
   free(idaData->ypsave);
   free(idaData->delta_hh);
+  freeColorColumns(idaData->colorColumns);
+  freeOdeColors(idaData->odeColors);
 
   /* Free linear solver data */
   N_VDestroy_Serial(idaData->y_linSol);
   SUNMatDestroy(idaData->J);
   SUNLinSolFree(idaData->linSol);
-
-  /* Free dae-mode data */
-  if (idaData->daeMode) {
-    free(idaData->states);
-    free(idaData->statesDer);
-  }
 
   /* Free sensitivity-mode data */
   if (idaData->idaSmode) {
@@ -722,6 +749,11 @@ static void setDAEVarsFromIDA(DATA* data, IDA_SOLVER* idaData)
  * Handles events by reinitialize main IDA solver, initializing next step and
  * evaluate DAE residual equations.
  *
+ * The first evaluation of the discrete equations has the algebraic variables
+ * from before the event. It only gives IDACalcIC the discrete variables to use.
+ * The second evaluation starts from the same states and discrete variables, so
+ * a when-clause has its effect once.
+ *
  * @param data        Runtime data struct.
  * @param threadData  Thread data for error handling.
  * @return int        Return 0.
@@ -732,21 +764,20 @@ int ida_event_update(DATA* data, threadData_t *threadData)
   int flag;
   long nonLinIters;
   double init_h;
-
-  data->simulationInfo->needToIterate = 0 /* FALSE */;
+  modelica_boolean predictedChange;
 
   memcpy(idaData->states, data->localData[0]->realVars, sizeof(double)*data->modelData->nStates);
   getAlgebraicDAEVars(data, idaData->states + data->modelData->nStates);
   memcpy(idaData->statesDer, data->localData[0]->realVars + data->modelData->nStates, sizeof(double)*data->modelData->nStates);
 
+  copyDiscreteVars(data, &idaData->eventStart, data->localData[0]);
+
   /* update inner algebraic get new values from data */
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
   evaluateDAEResiduals_wrapperEventUpdate(data, threadData);
+  predictedChange = anyDiscreteChange(data);
   getAlgebraicDAEVars(data, idaData->states + data->modelData->nStates);
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
 
   infoStreamPrint(OMC_LOG_SOLVER, 0, "##IDA## do event update at %.15g", data->localData[0]->timeValue);
-  memcpy(idaData->states, data->localData[0]->realVars, sizeof(double)*data->modelData->nStates);
   memcpy(idaData->statesDer, data->localData[0]->realVars + data->modelData->nStates, sizeof(double)*data->modelData->nStates);
   memcpy(NV_DATA_S(idaData->y), idaData->states, idaData->N);
   memcpy(NV_DATA_S(idaData->yp), idaData->statesDer, idaData->N);
@@ -758,18 +789,10 @@ int ida_event_update(DATA* data, threadData_t *threadData)
     return -1;
   }
 
-  /* get initial step to provide a direction of the solution */
+  /* get initial step to provide a direction of the solution for IDACalcIC */
   flag = IDAGetActualInitStep(idaData->ida_mem, &init_h);
   checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDAGetActualInitStep");
-  /* provide a feasible step-size if it's too small */
-  if (init_h < DBL_EPSILON){
-    init_h = DBL_EPSILON;
-    flag = IDASetInitStep(idaData->ida_mem, init_h);
-    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetInitStep")) {
-      return -1;
-    }
-    infoStreamPrint(OMC_LOG_SOLVER, 0, "##IDA## corrected step-size at %.15g", init_h);
-  }
+  init_h = fmax(init_h, DBL_EPSILON);
 
   /* increase limits of the non-linear solver */
   IDASetMaxNumStepsIC(idaData->ida_mem, 2*idaData->N*10);
@@ -796,16 +819,16 @@ int ida_event_update(DATA* data, threadData_t *threadData)
 
   /* IDACalcIC leaves its last residual evaluation in realVars, which can be a Jacobian perturbation */
   setDAEVarsFromIDA(data, idaData);
+  copyDiscreteVars(data, data->localData[0], &idaData->eventStart);
+  data->simulationInfo->needToIterate = 0 /* FALSE */;
 
   /* update inner algebraic variables */
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
   evaluateDAEResiduals_wrapperEventUpdate(data, threadData);
 
-  setDAEVarsFromIDA(data, idaData);
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
-
-  /* reset initial step size again to default */
-  IDASetInitStep(idaData->ida_mem, 0.0);
+  /* the algebraic variables belong to a change that did not occur */
+  if (predictedChange && !anyDiscreteChange(data)) {
+    data->simulationInfo->needToIterate = 1 /* TRUE */;
+  }
 
   return 0;
 }
@@ -831,9 +854,12 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   int stepsMode;    /* Has to be IDA_NORMAL (1) or IDA_ONE_STEP (2) */
   int restartAfterLSFail = 0;
   int workRetries = 0;
+  double quotaTime = solverInfo->currentTime;
+  double tstop, delayEvent = DBL_MAX;
+  modelica_boolean skipSolver = FALSE;
   const modelica_boolean storeSolverSteps = spatialDistributionStoresSolverSteps(data, solverInfo->solverRootFinding);
 
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
+  startSolverTimer();
 
   IDA_SOLVER *idaData = (IDA_SOLVER*) solverInfo->solverData;
 
@@ -882,6 +908,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
         idaData->y,
         idaData->yp);
     if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDAReInit")) {
+      stopSolverTimer();
       return -1;
     }
 
@@ -905,6 +932,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
       }
       flag = IDASensReInit(idaData->ida_mem, IDA_SIMULTANEOUS, idaData->yS, idaData->ySp);
       if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASensReInit")) {
+        stopSolverTimer();
         return -1;
       }
     }
@@ -929,7 +957,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
       NV_Ith_S(idaData->y, i) = NV_Ith_S(idaData->y, i) + NV_Ith_S(idaData->yp, i) * solverInfo->currentStepSize;
     }
     sData->timeValue = solverInfo->currentTime + solverInfo->currentStepSize;
-    if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
+    stopSolverTimer();
     data->callback->functionODE(data, threadData);
     solverInfo->currentTime = sData->timeValue;
 
@@ -950,8 +978,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
       tout = data->simulationInfo->stopTime;
     }
     stepsMode = IDA_ONE_STEP;
-    flag = IDASetStopTime(idaData->ida_mem, tout);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetStopTime");
+    tstop = tout;
   }
   else
   {
@@ -959,18 +986,50 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
     stepsMode = data->modelData->nSpatialDistributions > 0 ? IDA_ONE_STEP : IDA_NORMAL;
 #ifdef OMC_FMI_RUNTIME
     /* The inputs of an FMU can change at the communication point */
-    IDASetStopTime(idaData->ida_mem, tout);
+    tstop = tout;
 #else
     /* Never step past the next time event */
-    if (data->modelData->nSpatialDistributions > 0 || data->simulationInfo->nextSampleEvent < DBL_MAX)
+    tstop = data->modelData->nSpatialDistributions > 0 ? tout : fmax(data->simulationInfo->nextSampleEvent, tout);
+#endif
+  }
+
+#if !defined(OMC_NDELAY_EXPRESSIONS) || OMC_NDELAY_EXPRESSIONS>0
+  /* IDA can't step over the jump of an algebraic variable at a delayed event:
+   * stop right before it and go on from the event. */
+  if (idaData->daeMode)
+  {
+    delayEvent = nextDelayEvent(data, solverInfo->currentTime);
+    data->simulationInfo->delayPhase = DELAY_CONTINUOUS;
+  }
+  if (delayEvent < DBL_MAX)
+  {
+    const double rounding = delayRounding(data, delayEvent);
+    const double before = delayEvent - 4*rounding;
+    tstop = fmin(tstop, before);
+    if (before < tout)
     {
-      IDASetStopTime(idaData->ida_mem, data->modelData->nSpatialDistributions > 0 ? tout : fmax(data->simulationInfo->nextSampleEvent, tout));
+      if (tout - delayEvent <= rounding)
+      {
+        delayEvent = tout;
+      }
+      tout = before;
+      skipSolver = tout - solverInfo->currentTime <= 12*rounding;
     }
     else
     {
-      IDAClearStopTime(idaData->ida_mem);
+      delayEvent = DBL_MAX;
     }
+  }
 #endif
+
+  if (tstop < DBL_MAX && !skipSolver)
+  {
+    flag = IDASetStopTime(idaData->ida_mem, tstop);
+    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetStopTime");
+  }
+  else
+  {
+    IDAClearStopTime(idaData->ida_mem);
   }
 
 
@@ -978,13 +1037,13 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   {
     infoStreamPrint(OMC_LOG_SOLVER, 1, "##IDA## new step from %.15g to %.15g", solverInfo->currentTime, tout);
 
-    if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
+    stopSolverTimer();
 #ifndef OMC_FMI_RUNTIME
     /* read input vars */
     externalInputUpdate(data);
     data->callback->input_function(data, threadData);
 #endif
-    if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
+    startSolverTimer();
 
     if (omc_flag[FLAG_IDA_SCALING])
     {
@@ -992,7 +1051,15 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
       idaScaleData(idaData);
     }
 
-    flag = IDASolve(idaData->ida_mem, tout, &solverInfo->currentTime, idaData->y, idaData->yp, stepsMode);
+    if (skipSolver)
+    {
+      solverInfo->currentTime = tout;
+      flag = IDA_SUCCESS;
+    }
+    else
+    {
+      flag = IDASolve(idaData->ida_mem, tout, &solverInfo->currentTime, idaData->y, idaData->yp, stepsMode);
+    }
 
     if (omc_flag[FLAG_IDA_SCALING])
     {
@@ -1011,7 +1078,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
     const modelica_boolean intermediateStep = flag == IDA_SUCCESS && solverInfo->currentTime < tout;
 #ifdef OMC_FMI_RUNTIME
     if (storeSolverSteps && intermediateStep && idaData->daeMode)
-      data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_ALGEBRAIC);
+      evaluateDAEAlgebraicsHoldAsserts(data, threadData);
 #endif
     if (spatialDistributionAfterSolverCall(data, threadData, storeSolverSteps, intermediateStep) != SPATIAL_DISTRIBUTION_STEP_OK) {
       retVal = IDA_RES_FAIL;
@@ -1040,7 +1107,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
       rootFailed = 1 /* TRUE */;
       finished = 1 /* TRUE */;
     }
-    else if (flag == IDA_TOO_MUCH_WORK && workRetries++ < SOLVER_WORK_RETRIES)
+    else if (flag == IDA_TOO_MUCH_WORK && continueAfterWorkQuota(solverInfo->currentTime, &quotaTime, &workRetries))
     {
       warningStreamPrint(OMC_LOG_SOLVER, 0, "##IDA## has done too much work with small steps at time = %.15g. Continuing to solve anyway.", solverInfo->currentTime);
     }
@@ -1058,6 +1125,13 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
       infoStreamPrint(OMC_LOG_STDOUT, 0, "##IDA## %d error occurred at time = %.15g", flag, solverInfo->currentTime);
       finished = 1 /* TRUE */;
       retVal = flag;
+    }
+
+    IDAGetNumSteps(idaData->ida_mem, &tmp);
+    if (!retVal && solverTooSlow(data, solverInfo, tmp))
+    {
+      finished = 1 /* TRUE */;
+      retVal = IDA_TOO_MUCH_WORK;
     }
 
     /* closing new step message */
@@ -1088,6 +1162,19 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
     }
 
   } while(!finished && !OMC_ERROR_RAISED());
+
+  if (delayEvent < DBL_MAX && IDAflagIsSuccess(flag) && solverInfo->currentTime >= tout)
+  {
+    /* other delays need the values before the event, too */
+    setDAEVarsFromIDA(data, idaData);
+    evaluateDAEAlgebraicsHoldAsserts(data, threadData);
+    solverInfo->currentTime = sData->timeValue = delayEvent;
+    if (!OMC_ERROR_RAISED())
+    {
+      data->callback->function_storeDelayed(data, threadData);
+    }
+    data->simulationInfo->delayPhase = DELAY_BEFORE_EVENT;
+  }
   if (OMC_ERROR_RAISED() && !rootFailed && data->modelData->nSpatialDistributions == 0) { OMC_ERROR_CLEAR(); }
 
   threadData->currentErrorStage = saveJumpState;
@@ -1147,7 +1234,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   solverInfo->solverStatsTmp.nConvergenceTestFailures = tmp;
 
   /* get more statistics */
-  if (omc_useStream[OMC_LOG_SOLVER_V])
+  if (OMC_ACTIVE_STREAM(OMC_LOG_SOLVER_V))
   {
     long int tmp1,tmp2;
     double dtmp;
@@ -1170,7 +1257,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   }
 
   infoStreamPrint(OMC_LOG_SOLVER, 0, "##IDA## Finished Integrator step.");
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
+  stopSolverTimer();
 
   return retVal;
 }
@@ -1190,6 +1277,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
  */
 static int residualFunctionIDA(double time, N_Vector yy, N_Vector yp, N_Vector rr, void* user_data)
 {
+  const modelica_boolean solverTimer = stopSolverTimer();
   IDA_SOLVER* idaData = (IDA_SOLVER*) user_data;
   DATA* data = idaData->userData->data;
   threadData_t* threadData = idaData->userData->threadData;
@@ -1246,24 +1334,15 @@ static int residualFunctionIDA(double time, N_Vector yy, N_Vector yp, N_Vector r
 
 #ifndef OMC_FMI_RUNTIME
   /* read input vars */
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
   externalInputUpdate(data);
   data->callback->input_function(data, threadData);
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
 #endif
 
   if (idaData->daeMode)
   {
     /* eval residual vars */
-    if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
-    data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_DYNAMIC);
-    if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
-    /* get residual variables */
-    for(i=0; i < idaData->N; i++)
-    {
-      NV_Ith_S(rr, i) = data->simulationInfo->daeModeData->residualVars[i];
-      infoStreamPrint(OMC_LOG_SOLVER_V, 0, "%ld. residual = %e", i, NV_Ith_S(rr, i));
-    }
+    data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, idaData->daeEvalStage);
+    memcpy(delta, data->simulationInfo->daeModeData->residualVars, sizeof(double)*idaData->N);
   }
   else
   {
@@ -1280,16 +1359,21 @@ static int residualFunctionIDA(double time, N_Vector yy, N_Vector yp, N_Vector r
       memcpy(data->localData[0]->realVars, states, sizeof(double)*data->modelData->nStates);
     }
     /* eval function ODE */
-    if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
     data->callback->functionODE(data, threadData);
-    if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
     for(i=0; i < idaData->N; i++)
     {
       NV_Ith_S(rr, i) = data->localData[0]->realVars[data->modelData->nStates + i] - NV_Ith_S(yp, i);
-      infoStreamPrint(OMC_LOG_SOLVER_V, 0, "%ld. residual = %e", i, NV_Ith_S(rr, i));
     }
     if (perturbedStates)
       memcpy(data->localData[0]->realVars, idaData->ysave, sizeof(double)*data->modelData->nStates);
+  }
+
+  if (OMC_ACTIVE_STREAM(OMC_LOG_SOLVER_V))
+  {
+    for(i=0; i < idaData->N; i++)
+    {
+      infoStreamPrint(OMC_LOG_SOLVER_V, 0, "%ld. residual = %e", i, delta[i]);
+    }
   }
 
   /* scale ressidual rr */
@@ -1314,7 +1398,7 @@ static int residualFunctionIDA(double time, N_Vector yy, N_Vector yp, N_Vector r
     unsetContext(data);
   }
   messageClose(OMC_LOG_SOLVER_V);
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
+  if (solverTimer) startSolverTimer();
 
   return retVal;
 }
@@ -1334,6 +1418,7 @@ static int residualFunctionIDA(double time, N_Vector yy, N_Vector yp, N_Vector r
  */
 static int rootsFunctionIDA(double time, N_Vector yy, N_Vector yp, double *gout, void* user_data)
 {
+  const modelica_boolean solverTimer = stopSolverTimer();
   IDA_SOLVER* idaData = (IDA_SOLVER*) user_data;
   DATA* data = idaData->userData->data;
   threadData_t* threadData = idaData->userData->threadData;
@@ -1368,7 +1453,6 @@ static int rootsFunctionIDA(double time, N_Vector yy, N_Vector yp, double *gout,
   data->localData[0]->timeValue = time;
 
   /* Exlude zero-crossings eval from sim timer */
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
 
   /* Update inputs and evaluate zero crossings */
 #ifndef OMC_FMI_RUNTIME
@@ -1384,7 +1468,6 @@ static int rootsFunctionIDA(double time, N_Vector yy, N_Vector yp, double *gout,
   }
   data->callback->function_ZeroCrossings(data, threadData, gout);
 
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
   threadData->currentErrorStage = saveJumpState;
 
   /* scale data again */
@@ -1397,9 +1480,23 @@ static int rootsFunctionIDA(double time, N_Vector yy, N_Vector yp, double *gout,
     unsetContext(data);
   }
   messageClose(OMC_LOG_SOLVER_V);
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);   // TODO: Why do we have two rt_tick calls? Keep only this one?
+  if (solverTimer) startSolverTimer();
 
   return OMC_ERROR_RAISED() ? -1 : 0;
+}
+
+/* The columns of `sp`, the pattern of the numerical Jacobian, by color. */
+static const COLOR_COLUMNS* getColorColumns(IDA_SOLVER *idaData, const SPARSE_PATTERN *sp)
+{
+  if (!idaData->colorColumns)
+  {
+    idaData->colorColumns = allocColorColumns(sp);
+    if (!idaData->daeMode && !idaData->idaSmode)
+    {
+      idaData->odeColors = allocOdeColors(idaData->userData->data, idaData->userData->threadData, sp->maxColors, idaData->colorColumns);
+    }
+  }
+  return idaData->colorColumns;
 }
 
 /**
@@ -1438,6 +1535,7 @@ static int jacColoredNumericalDense(double currentTime, double cj, N_Vector yy, 
   double *abstol = N_VGetArrayPointer_Serial(idaData->absoluteTolerance);
   double rtol = data->simulationInfo->tolerance;
   long int i,j,l,ii;
+  unsigned int k;
 
   double currentStep;
 
@@ -1455,55 +1553,57 @@ static int jacColoredNumericalDense(double currentTime, double cj, N_Vector yy, 
   {
     sparsePattern = data->simulationInfo->analyticJacobians[index].sparsePattern;
   }
+  const COLOR_COLUMNS *colorColumns = getColorColumns(idaData, sparsePattern);
 
   setContext(data, currentTime, CONTEXT_JACOBIAN);
 
+  const ODE_COLORS *odeColors = startOdeColors(data, idaData->odeColors, currentTime, states);
   for(i = 0; i < sparsePattern->maxColors; i++)
   {
-    for(ii=0; ii < idaData->N; ii++)
+    selectOdeColor(data, odeColors, i);
+    for(k = colorColumns->start[i]; k < colorColumns->start[i+1]; k++)
     {
-      if(sparsePattern->colorCols[ii]-1 == i)
-      {
-        delta_hhh = currentStep * yprime[ii];
-        delta_hh[ii] = numericalJacobianStep(states[ii], delta_hhh, rtol*fabs(states[ii]) + abstol[ii],
-                                             idaData->jacNominalFactor * idaData->nominal[ii]);
-        delta_hh[ii] = (delta_hhh >= 0 ? delta_hh[ii] : -delta_hh[ii]);
-        delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];      // Due to floating-point arithmetic rounding errors can result in: delta_hh[ii] != (states[ii] + delta_hh[ii]) - states[ii]
-        ysave[ii] = states[ii];
-        states[ii] += delta_hh[ii];
+      ii = colorColumns->columns[k];
+      delta_hhh = currentStep * yprime[ii];
+      delta_hh[ii] = numericalJacobianStep(states[ii], delta_hhh, rtol*fabs(states[ii]) + abstol[ii],
+                                           idaData->jacNominalFactor * idaData->nominal[ii]);
+      delta_hh[ii] = (delta_hhh >= 0 ? delta_hh[ii] : -delta_hh[ii]);
+      delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];      // Due to floating-point arithmetic rounding errors can result in: delta_hh[ii] != (states[ii] + delta_hh[ii]) - states[ii]
+      ysave[ii] = states[ii];
+      states[ii] += delta_hh[ii];
 
-        if (idaData->daeMode){
-          ypsave[ii] = yprime[ii];
-          yprime[ii] += cj * delta_hh[ii];
-        }
-
-        delta_hh[ii] = 1. / delta_hh[ii];
+      if (idaData->daeMode){
+        ypsave[ii] = yprime[ii];
+        yprime[ii] += cj * delta_hh[ii];
       }
+
+      delta_hh[ii] = 1. / delta_hh[ii];
     }
 
+    idaData->daeEvalStage = EVAL_COLOR(i);
     idaData->residualFunction(currentTime, yy, yp, idaData->newdelta, (void*) idaData);   /* Points to residualFunctionIDA */
+    idaData->daeEvalStage = EVAL_DYNAMIC;
 
     increaseJacContext(data);
 
-    for(ii = 0; ii < idaData->N; ii++)
+    for(k = colorColumns->start[i]; k < colorColumns->start[i+1]; k++)
     {
-      if(sparsePattern->colorCols[ii]-1 == i)
+      ii = colorColumns->columns[k];
+      j = sparsePattern->leadindex[ii];
+      while(j < sparsePattern->leadindex[ii+1])
       {
-        j = sparsePattern->leadindex[ii];
-        while(j < sparsePattern->leadindex[ii+1])
-        {
-          l  =  sparsePattern->index[j];
-          SM_ELEMENT_D(Jac, l, ii) = (newdelta[l] - delta[l]) * delta_hh[ii];
-          j++;
-        };
-        states[ii] = ysave[ii];
-        if (idaData->daeMode)
-        {
-          yprime[ii] = ypsave[ii];
-        }
+        l  =  sparsePattern->index[j];
+        SM_ELEMENT_D(Jac, l, ii) = (newdelta[l] - delta[l]) * delta_hh[ii];
+        j++;
+      };
+      states[ii] = ysave[ii];
+      if (idaData->daeMode)
+      {
+        yprime[ii] = ypsave[ii];
       }
     }
   }
+  endOdeColors(data, odeColors);
   unsetContext(data);
 
   return 0;
@@ -1572,7 +1672,7 @@ static int callDenseJacobian(sunrealtype tt, sunrealtype cj, N_Vector yy,
   int retVal;
 
   /* profiling */
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
+  const modelica_boolean solverTimer = stopSolverTimer();
   rt_tick(SIM_TIMER_JACOBIAN);
 
   if (idaData->jacobianMethod == COLOREDNUMJAC || idaData->jacobianMethod == NUMJAC)
@@ -1602,7 +1702,7 @@ static int callDenseJacobian(sunrealtype tt, sunrealtype cj, N_Vector yy,
 
   /* profiling */
   rt_accumulate(SIM_TIMER_JACOBIAN);
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
+  if (solverTimer) startSolverTimer();
 
   return retVal;
 }
@@ -1637,6 +1737,7 @@ static int jacoColoredNumericalSparse(double currentTime, N_Vector yy,
   double rtol = data->simulationInfo->tolerance;
 
   long int i,j,ii;
+  unsigned int k;
   int nth = 0;
   int disBackup = idaData->useScaling;
 
@@ -1655,6 +1756,8 @@ static int jacoColoredNumericalSparse(double currentTime, N_Vector yy,
   {
     sparsePattern = data->simulationInfo->analyticJacobians[index].sparsePattern;
   }
+  const COLOR_COLUMNS *colorColumns = getColorColumns(idaData, sparsePattern);
+  const modelica_boolean scaled = omc_flag[FLAG_IDA_SCALING] && idaData->useScaling;
 
   /* Reset Jacobian matrix */
   SUNMatZero(Jac);
@@ -1671,58 +1774,59 @@ static int jacoColoredNumericalSparse(double currentTime, N_Vector yy,
     idaReScaleData(idaData);
   }
 
+  const ODE_COLORS *odeColors = startOdeColors(data, idaData->odeColors, currentTime, states);
   for(i = 0; i < sparsePattern->maxColors; i++)
   {
-    for(ii=0; ii < idaData->N; ii++)
+    selectOdeColor(data, odeColors, i);
+    for(k = colorColumns->start[i]; k < colorColumns->start[i+1]; k++)
     {
-      if(sparsePattern->colorCols[ii]-1 == i)
-      {
-        delta_hhh = currentStep * yprime[ii];
-        delta_hh[ii] = numericalJacobianStep(states[ii], delta_hhh, rtol*fabs(states[ii]) + abstol[ii],
-                                             idaData->jacNominalFactor * idaData->nominal[ii]);
-        delta_hh[ii] = (delta_hhh >= 0 ? delta_hh[ii] : -delta_hh[ii]);
-        delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];     // Due to floating-point arithmetic rounding errors can result in: delta_hh[ii] != (states[ii] + delta_hh[ii]) - states[ii]
-        ysave[ii] = states[ii];
-        states[ii] += delta_hh[ii];
+      ii = colorColumns->columns[k];
+      delta_hhh = currentStep * yprime[ii];
+      delta_hh[ii] = numericalJacobianStep(states[ii], delta_hhh, rtol*fabs(states[ii]) + abstol[ii],
+                                           idaData->jacNominalFactor * idaData->nominal[ii]);
+      delta_hh[ii] = (delta_hhh >= 0 ? delta_hh[ii] : -delta_hh[ii]);
+      delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];     // Due to floating-point arithmetic rounding errors can result in: delta_hh[ii] != (states[ii] + delta_hh[ii]) - states[ii]
+      ysave[ii] = states[ii];
+      states[ii] += delta_hh[ii];
 
-        if (idaData->daeMode){
-          ypsave[ii] = yprime[ii];
-          yprime[ii] += cj * delta_hh[ii];
-        }
-
-        delta_hh[ii] = 1. / delta_hh[ii];
+      if (idaData->daeMode){
+        ypsave[ii] = yprime[ii];
+        yprime[ii] += cj * delta_hh[ii];
       }
+
+      delta_hh[ii] = 1. / delta_hh[ii];
     }
     idaData->useScaling = FALSE;
+    idaData->daeEvalStage = EVAL_COLOR(i);
     idaData->residualFunction(currentTime, yy, yp, idaData->newdelta, userData);  /* Points to residualFunctionIDA */
+    idaData->daeEvalStage = EVAL_DYNAMIC;
     idaData->useScaling = disBackup;
 
     increaseJacContext(data);
 
-    for(ii = 0; ii < idaData->N; ii++)
+    for(k = colorColumns->start[i]; k < colorColumns->start[i+1]; k++)
     {
-      if(sparsePattern->colorCols[ii]-1 == i)
+      ii = colorColumns->columns[k];
+      nth = sparsePattern->leadindex[ii];
+      while(nth < sparsePattern->leadindex[ii+1])
       {
-        nth = sparsePattern->leadindex[ii];
-        while(nth < sparsePattern->leadindex[ii+1])
-        {
-          j  =  sparsePattern->index[nth];
-          /* use row scaling for jacobian elements */
-          if (!idaData->useScaling || !omc_flag[FLAG_IDA_SCALING]){
-            setJacElementSundialsSparse(j, ii, nth, (newdelta[j] - delta[j]) * delta_hh[ii], Jac, SM_CONTENT_S(Jac)->M);
-          } else {
-            setJacElementSundialsSparse(j, ii, nth, ((newdelta[j] - delta[j]) * delta_hh[ii]) / idaData->resScale[j] * idaData->yScale[ii], Jac, SM_CONTENT_S(Jac)->M);
-          }
-          nth++;
-        };
-        states[ii] = ysave[ii];
-        if (idaData->daeMode)
-        {
-          yprime[ii] = ypsave[ii];
+        j  =  sparsePattern->index[nth];
+        /* use row scaling for jacobian elements */
+        if (!scaled){
+          setJacElementSundialsSparse(j, ii, nth, (newdelta[j] - delta[j]) * delta_hh[ii], Jac, SM_CONTENT_S(Jac)->M);
+        } else {
+          setJacElementSundialsSparse(j, ii, nth, ((newdelta[j] - delta[j]) * delta_hh[ii]) / idaData->resScale[j] * idaData->yScale[ii], Jac, SM_CONTENT_S(Jac)->M);
         }
+        nth++;
+      };
+      states[ii] = ysave[ii];
+      if (idaData->daeMode)
+      {
+        yprime[ii] = ypsave[ii];
       }
     }
   }
+  endOdeColors(data, odeColors);
   setSundialsSparseColPtrs(sparsePattern, Jac);
 
   /* scale idaData->y and idaData->yp again */
@@ -1781,7 +1885,7 @@ static int callSparseJacobian(double currentTime, double cj,
   SUNErrCode flag;
 
   /* profiling */
-  if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
+  const modelica_boolean solverTimer = stopSolverTimer();
   rt_tick(SIM_TIMER_JACOBIAN);
 
   if (idaData->jacobianMethod == COLOREDSYMJAC || idaData->jacobianMethod == SYMJAC
@@ -1811,7 +1915,7 @@ static int callSparseJacobian(double currentTime, double cj,
 
   /* profiling */
   rt_accumulate(SIM_TIMER_JACOBIAN);
-  if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
+  if (solverTimer) startSolverTimer();
 
   return 0;
 }

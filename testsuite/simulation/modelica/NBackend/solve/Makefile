@@ -2,6 +2,7 @@ TEST = ../../../../rtest -v
 
 TESTFILES = \
 solveCallExp.mos \
+algorithmArrayPart.mos \
 FunctionInverseSolve.mos \
 scalarFromArrayEquation.mos \
 scalarFromSingleElementArray.mos \
@@ -11,6 +12,8 @@ solveMultaryBinary.mos \
 solveSumArrayElement.mos \
 solveForArrayBodyRow.mos \
 solveForIfBodyRow.mos \
+variableIndexUnknown.mos \
+conditionImplicit.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

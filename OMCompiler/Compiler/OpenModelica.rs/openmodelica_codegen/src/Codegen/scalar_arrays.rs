@@ -8,8 +8,9 @@ use we::Instruction as I;
 use super::native::Job;
 use crate::Codegen::lower::{HashMap, Op, VTy};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 enum Val {
+    #[default]
     Other,
     /// A candidate's data pointer.
     Data(u32),
@@ -111,65 +112,177 @@ fn op_effect(op: &Op) -> (usize, usize) {
         Op::PtrLoad(_) => (1, 1),
         Op::PtrStore(_) => (2, 0),
         Op::PtrIndex(_) => (2, 1),
+        Op::F64MulAdd(_) => (3, 1),
         Op::CCall(f) => (f.params.len(), f.result.is_some() as usize),
         Op::CCallPtr(f) => (f.params.len() + 1, f.result.is_some() as usize),
         _ => (0, 1),
     }
 }
 
-/// The operand stack through a body, with the blocks' heights.
+/// The locals that a read can reach before any write. Only these need the
+/// zero that a wasm local starts with.
+pub(super) fn read_before_write(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
+    /// The locals written on every path, as bits; `None` in unreachable code.
+    type Set = Option<Vec<u64>>;
+    fn meet(a: &mut Set, b: &Set) {
+        match (a.as_mut(), b) {
+            (_, None) => {}
+            (None, Some(b)) => *a = Some(b.clone()),
+            (Some(a), Some(b)) => a.iter_mut().zip(b).for_each(|(x, y)| *x &= y),
+        }
+    }
+    struct Frame {
+        is_loop: bool,
+        /// The set at an `if`, for its `else`; `None` for other frames.
+        at_if: Option<Set>,
+        /// The meet of the sets that reach the end.
+        at_end: Set,
+    }
+    let n = params + locals;
+    let mut out = vec![false; n];
+    let mut cur: Set = Some(vec![0; n.div_ceil(64)]);
+    if let Some(bits) = cur.as_mut() {
+        (0..params).for_each(|l| bits[l / 64] |= 1 << (l % 64));
+    }
+    let mut frames: Vec<Frame> = Vec::new();
+    let branch = |frames: &mut Vec<Frame>, cur: &Set, depth: u32| {
+        let Some(i) = frames.len().checked_sub(1 + depth as usize) else {
+            return;
+        };
+        if !frames[i].is_loop {
+            meet(&mut frames[i].at_end, cur);
+        }
+    };
+    for op in ops {
+        let Op::Wasm(i) = op else { continue };
+        match i {
+            I::LocalGet(l) => {
+                let l = *l as usize;
+                if let Some(bits) = &cur
+                    && l < n
+                    && bits[l / 64] & (1 << (l % 64)) == 0
+                {
+                    out[l] = true;
+                }
+            }
+            I::LocalSet(l) | I::LocalTee(l) => {
+                let l = *l as usize;
+                if let Some(bits) = cur.as_mut()
+                    && l < n
+                {
+                    bits[l / 64] |= 1 << (l % 64);
+                }
+            }
+            I::Block(_) | I::Loop(_) => frames.push(Frame {
+                is_loop: matches!(i, I::Loop(_)),
+                at_if: None,
+                at_end: None,
+            }),
+            I::If(_) => frames.push(Frame {
+                is_loop: false,
+                at_if: Some(cur.clone()),
+                at_end: None,
+            }),
+            I::Else => {
+                let Some(f) = frames.last_mut() else { continue };
+                meet(&mut f.at_end, &cur);
+                let Some(at_if) = f.at_if.take() else {
+                    return vec![true; n];
+                };
+                cur = at_if;
+            }
+            I::End => {
+                let Some(f) = frames.pop() else { continue };
+                meet(&mut cur, &f.at_end);
+                if let Some(at_if) = &f.at_if {
+                    meet(&mut cur, at_if);
+                }
+            }
+            I::Br(d) => {
+                branch(&mut frames, &cur, *d);
+                cur = None;
+            }
+            I::BrIf(d) => branch(&mut frames, &cur, *d),
+            I::BrTable(targets, d) => {
+                for t in targets.iter().chain([d]) {
+                    branch(&mut frames, &cur, *t);
+                }
+                cur = None;
+            }
+            I::Return | I::Unreachable => cur = None,
+            _ => {}
+        }
+    }
+    out
+}
+
+/// What a pass knows of the values on the operand stack; the default is a value
+/// that it knows nothing of.
 #[derive(Default)]
-struct Stack {
-    vals: Vec<Val>,
+pub(super) struct Stack<V> {
+    vals: Vec<V>,
     /// The height at each open block and its results.
     blocks: Vec<(usize, usize)>,
 }
 
-impl Stack {
-    fn pop(&mut self, n: usize) -> Vec<Val> {
+impl<V: Default> Stack<V> {
+    pub(super) fn pop(&mut self) -> V {
         let floor = self.blocks.last().map_or(0, |b| b.0);
-        let at = self.vals.len().saturating_sub(n).max(floor);
-        let mut v = self.vals.split_off(at);
-        while v.len() < n {
-            v.insert(0, Val::Other);
+        match self.vals.len() > floor {
+            true => self.vals.pop().unwrap_or_default(),
+            false => V::default(),
         }
+    }
+
+    /// The last `n` values, the lowest first.
+    fn take(&mut self, n: usize) -> Vec<V> {
+        let mut v: Vec<V> = (0..n).map(|_| self.pop()).collect();
+        v.reverse();
         v
     }
 
-    fn push(&mut self, v: Val, n: usize) {
-        self.vals.extend(std::iter::repeat_n(v, n));
+    pub(super) fn pops(&mut self, n: usize, mut escape: impl FnMut(V)) {
+        (0..n).for_each(|_| escape(self.pop()));
     }
 
-    /// Track a control instruction; false for a block type the pass does not know.
-    fn control(&mut self, i: &I, mut escape: impl FnMut(Val)) -> Option<bool> {
-        match i {
-            I::Block(bt) | I::Loop(bt) => {
+    pub(super) fn push(&mut self, v: V) {
+        self.vals.push(v);
+    }
+
+    pub(super) fn push_unknown(&mut self, n: usize) {
+        self.vals.extend((0..n).map(|_| V::default()));
+    }
+
+    fn cut(&mut self, height: usize, escape: impl FnMut(V)) {
+        self.vals.drain(height.min(self.vals.len())..).for_each(escape);
+    }
+
+    /// Track an instruction; `None` for one that a pass cannot go on after.
+    /// `escape` gets the values that it takes.
+    pub(super) fn track(&mut self, op: &Op, mut escape: impl FnMut(V)) -> Option<()> {
+        let known = match op {
+            Op::Wasm(i) => effect(i),
+            op => Some(op_effect(op)),
+        };
+        match (known, op) {
+            (Some((pops, pushes)), _) => {
+                self.pops(pops, escape);
+                self.push_unknown(pushes);
+            }
+            (None, Op::Wasm(i @ (I::Block(bt) | I::Loop(bt) | I::If(bt)))) => {
                 let n = results(bt)?;
+                self.pops(matches!(i, I::If(_)) as usize, &mut escape);
                 self.blocks.push((self.vals.len(), n));
             }
-            I::If(bt) => {
-                let n = results(bt)?;
-                self.pop(1).into_iter().for_each(&mut escape);
-                self.blocks.push((self.vals.len(), n));
+            (None, Op::Wasm(I::Else)) => self.cut(self.blocks.last()?.0, escape),
+            (None, Op::Wasm(I::End)) => {
+                let (height, n) = self.blocks.pop().unwrap_or((0, 0));
+                self.cut(height, escape);
+                self.push_unknown(n);
             }
-            I::Else => {
-                let (h, _) = *self.blocks.last()?;
-                self.vals
-                    .split_off(h.min(self.vals.len()))
-                    .into_iter()
-                    .for_each(&mut escape);
-            }
-            I::End => {
-                let (h, n) = self.blocks.pop().unwrap_or((0, 0));
-                self.vals
-                    .split_off(h.min(self.vals.len()))
-                    .into_iter()
-                    .for_each(&mut escape);
-                self.push(Val::Other, n);
-            }
-            _ => return Some(false),
+            _ => return None,
         }
-        Some(true)
+        Some(())
     }
 }
 
@@ -228,25 +341,25 @@ pub(super) fn scalarize(job: &mut Job, data_off: u32) {
     let slot_of: HashMap<u32, u32> = found.iter().map(|(d, (s, _))| (*s, *d)).collect();
     // The elements of each candidate that is still one, by offset.
     let mut elems: Elems = found.keys().map(|d| (*d, Some(HashMap::default()))).collect();
-    let mut stack = Stack::default();
+    let mut stack: Stack<Val> = Stack::default();
     for op in &job.ops {
         match op {
-            Op::Wasm(I::LocalGet(l)) if found.contains_key(l) => stack.push(Val::Data(*l), 1),
-            Op::Wasm(I::LocalGet(l)) if slot_of.contains_key(l) => stack.push(Val::Slot(*l), 1),
-            Op::Wasm(I::I32Const(c)) => stack.push(Val::Const(*c as i64), 1),
-            Op::CSize(c) => stack.push(Val::Const(*c as i64), 1),
-            Op::PtrIndex(scale) => match stack.pop(2)[..] {
-                [Val::Data(d), Val::Const(k)] if k >= 0 => stack.push(Val::Elem(d, k as u32 * scale, *scale), 1),
+            Op::Wasm(I::LocalGet(l)) if found.contains_key(l) => stack.push(Val::Data(*l)),
+            Op::Wasm(I::LocalGet(l)) if slot_of.contains_key(l) => stack.push(Val::Slot(*l)),
+            Op::Wasm(I::I32Const(c)) => stack.push(Val::Const(*c as i64)),
+            Op::CSize(c) => stack.push(Val::Const(*c as i64)),
+            Op::PtrIndex(scale) => match stack.take(2)[..] {
+                [Val::Data(d), Val::Const(k)] if k >= 0 => stack.push(Val::Elem(d, k as u32 * scale, *scale)),
                 [a, b] => {
                     escape(&mut elems, &slot_of, a);
                     escape(&mut elems, &slot_of, b);
-                    stack.push(Val::Other, 1);
+                    stack.push_unknown(1);
                 }
                 _ => unreachable!(),
             },
             Op::Wasm(i) if access(i).is_some() => {
                 let (ty, off, store) = access(i).expect("an access");
-                let v = stack.pop(1 + store as usize);
+                let v = stack.take(1 + store as usize);
                 match v[0] {
                     Val::Elem(d, base, size) => {
                         let at = base + off;
@@ -267,10 +380,10 @@ pub(super) fn scalarize(job: &mut Job, data_off: u32) {
                 }
                 match store {
                     true => escape(&mut elems, &slot_of, v[1]),
-                    false => stack.push(Val::Other, 1),
+                    false => stack.push_unknown(1),
                 }
             }
-            Op::PtrStore(_) => match stack.pop(2)[..] {
+            Op::PtrStore(_) => match stack.take(2)[..] {
                 // The data pointer into its own descriptor, which only its
                 // release reads.
                 [Val::Slot(s), Val::Data(d)] if slot_of[&s] == d => {}
@@ -282,7 +395,7 @@ pub(super) fn scalarize(job: &mut Job, data_off: u32) {
                 _ => unreachable!(),
             },
             Op::CCall(f) | Op::CCallPtr(f) => {
-                let v = stack.pop(op_effect(op).0);
+                let v = stack.take(op_effect(op).0);
                 let benign = matches!(
                     (f.name.as_ref(), v.as_slice()),
                     ("omc_array_release", [Val::Slot(_)]) | ("memset", [Val::Data(_), Val::Const(0), Val::Const(_)])
@@ -290,24 +403,15 @@ pub(super) fn scalarize(job: &mut Job, data_off: u32) {
                 if !benign {
                     v.into_iter().for_each(|x| escape(&mut elems, &slot_of, x));
                 }
-                stack.push(Val::Other, op_effect(op).1);
+                stack.push_unknown(op_effect(op).1);
             }
-            Op::Wasm(i) => match stack.control(i, |x| escape(&mut elems, &slot_of, x)) {
-                Some(true) => {}
-                Some(false) => {
-                    let Some((p, q)) = effect(i) else { return };
-                    let v = stack.pop(p);
-                    if !matches!(i, I::Drop) {
-                        v.into_iter().for_each(|x| escape(&mut elems, &slot_of, x));
-                    }
-                    stack.push(Val::Other, q);
-                }
-                None => return,
-            },
+            Op::Wasm(I::Drop) => {
+                stack.pop();
+            }
             other => {
-                let (p, q) = op_effect(other);
-                stack.pop(p).into_iter().for_each(|x| escape(&mut elems, &slot_of, x));
-                stack.push(Val::Other, q);
+                if stack.track(other, |x| escape(&mut elems, &slot_of, x)).is_none() {
+                    return;
+                }
             }
         }
     }
@@ -344,7 +448,7 @@ fn rewrite(job: &mut Job, found: &HashMap<u32, (u32, u32)>, chosen: &HashMap<u32
     let is_slot = |s: &u32| chosen.keys().any(|d| found[d].0 == *s);
     let ops = std::mem::take(&mut job.ops);
     let mut out = Vec::with_capacity(ops.len());
-    let mut stack = Stack::default();
+    let mut stack: Stack<Val> = Stack::default();
     let mut markers: Vec<Marker> = Vec::new();
     let mut k = 0;
     while k < ops.len() {
@@ -379,7 +483,7 @@ fn rewrite(job: &mut Job, found: &HashMap<u32, (u32, u32)>, chosen: &HashMap<u32
                     data: *d,
                     off: *c as u32 * scale,
                 });
-                stack.push(Val::Other, 1);
+                stack.push_unknown(1);
                 k += 3;
                 continue;
             }
@@ -392,32 +496,56 @@ fn rewrite(job: &mut Job, found: &HashMap<u32, (u32, u32)>, chosen: &HashMap<u32
             if let Some(p) = markers.iter().rposition(|m| m.depth == at) {
                 let m = markers.remove(p);
                 let l = local_of[&(m.data, m.off + moff)];
-                stack.pop(1 + store as usize);
-                if !store {
-                    stack.push(Val::Other, 1);
-                }
+                stack.pops(1 + store as usize, |_| {});
+                stack.push_unknown(!store as usize);
                 out.push(Op::Wasm(if store { I::LocalSet(l) } else { I::LocalGet(l) }));
                 k += 1;
                 continue;
             }
         }
-        match op {
-            Op::Wasm(i) => {
-                if stack.control(i, |_| {}) == Some(false) {
-                    let (p, q) = effect(i).unwrap_or((0, 0));
-                    stack.pop(p);
-                    stack.push(Val::Other, q);
-                }
-            }
-            other => {
-                let (p, q) = op_effect(other);
-                stack.pop(p);
-                stack.push(Val::Other, q);
-            }
-        }
+        stack.track(op, |_| {});
         markers.retain(|m| m.depth < stack.vals.len());
         out.push(op.clone());
         k += 1;
     }
     job.ops = out;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locals_read_before_write() {
+        let ops: Vec<Op> = [
+            I::LocalGet(0),
+            I::LocalSet(1),
+            I::LocalGet(1),
+            I::LocalGet(2),
+            I::Drop,
+            I::If(we::BlockType::Empty),
+            I::I32Const(1),
+            I::LocalSet(3),
+            I::Else,
+            I::I32Const(2),
+            I::LocalSet(3),
+            I::I32Const(3),
+            I::LocalSet(4),
+            I::End,
+            I::LocalGet(3),
+            I::LocalGet(4),
+            I::Drop,
+            I::Drop,
+            I::Block(we::BlockType::Empty),
+            I::Br(0),
+            I::LocalGet(5),
+            I::Drop,
+            I::End,
+            I::End,
+        ]
+        .into_iter()
+        .map(Op::Wasm)
+        .collect();
+        assert_eq!(read_before_write(1, 5, &ops), [false, false, true, false, true, false]);
+    }
 }

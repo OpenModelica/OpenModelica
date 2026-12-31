@@ -1,5 +1,5 @@
 //! `-l`'s C half: the four `analyticJacobians[INDEX_JAC_{A,B,C,D}]` C's
-//! `linearization/linearize.cpp` drives, handed to the shared implementation
+//! `linearization/linearize.c` drives, handed to the shared implementation
 //! through the flat window [`Layout::linz_off`] describes.
 
 use core::ffi::c_int;

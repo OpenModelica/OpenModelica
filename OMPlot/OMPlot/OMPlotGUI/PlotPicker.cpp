@@ -216,11 +216,14 @@ QwtText PlotPicker::trackerText(const QPoint &pos) const
         toolTip += QString("<br /><br />");
       }
       if (mpPlot->getParentPlotWindow()->isPlotParametric() || mpPlot->getParentPlotWindow()->isPlotArrayParametric()) {
-        toolTip += QString("Name: <b>%1</b><br />X: <b>%2</b><br />Y: <b>%4</b><br />Filename: <b>%6</b>")
+        toolTip += QString("Name: <b>%1</b><br />X: <b>%2</b><br />Y: <b>%4</b><br />")
                    .arg(pPlotCurve->title().text())
                    .arg(x)
-                   .arg(yText)
-                   .arg(pPlotCurve->getFileName());
+                   .arg(yText);
+        if (index < pPlotCurve->mTimeVector.size()) {
+          toolTip += QString("Time: <b>%1</b> s<br />").arg(pPlotCurve->mTimeVector.at(index));
+        }
+        toolTip += QString("Filename: <b>%1</b>").arg(pPlotCurve->getFileName());
       } else {
         toolTip += QString("Name: <b>%1</b><br />Value: <b>%2</b> at <b>%3</b> %4<br />Filename: <b>%5</b>")
                    .arg(pPlotCurve->title().text())

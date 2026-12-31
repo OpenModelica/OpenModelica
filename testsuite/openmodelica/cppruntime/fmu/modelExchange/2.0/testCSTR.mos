@@ -55,8 +55,7 @@ getErrorString();
 // true
 // ""
 // "CSTRModel.fmu"
-// "[openmodelica/cppruntime/fmu/modelExchange/2.0/CSTR.mo:24:3-28:72:writable] Warning: Variable cA has attribute stateSelect=StateSelect.always, but can't be selected as a state.
-// "
+// ""
 // 0
 // "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 // <fmiModelDescription
@@ -143,7 +142,7 @@ getErrorString();
 //   <ModelVariables>
 //   <!-- Index of variable = \"1\" -->
 //   <ScalarVariable
-//     name=\"previous(_D_outputAlias_TK)\"
+//     name=\"'previous(_D_outputAlias_TK)'\"
 //     valueReference=\"0\"
 //     description=\"Coolant temperature\"
 //     variability=\"discrete\"
@@ -153,7 +152,7 @@ getErrorString();
 //   </ScalarVariable>
 //   <!-- Index of variable = \"2\" -->
 //   <ScalarVariable
-//     name=\"previous(_D_outputAlias_cA)\"
+//     name=\"'previous(_D_outputAlias_cB)'\"
 //     valueReference=\"1\"
 //     description=\"Concentration\"
 //     variability=\"discrete\"
@@ -163,22 +162,22 @@ getErrorString();
 //   </ScalarVariable>
 //   <!-- Index of variable = \"3\" -->
 //   <ScalarVariable
-//     name=\"previous(_D_outputAlias_cB)\"
+//     name=\"'previous(T)'\"
 //     valueReference=\"2\"
+//     variability=\"discrete\"
+//     clockIndex=\"1\"
+//     >
+//     <Real nominal=\"100.0\" unit=\"degC\"/>
+//   </ScalarVariable>
+//   <!-- Index of variable = \"4\" -->
+//   <ScalarVariable
+//     name=\"'previous(cA)'\"
+//     valueReference=\"3\"
 //     description=\"Concentration\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
 //     >
 //     <Real unit=\"mol/l\"/>
-//   </ScalarVariable>
-//   <!-- Index of variable = \"4\" -->
-//   <ScalarVariable
-//     name=\"previous(T)\"
-//     valueReference=\"3\"
-//     variability=\"discrete\"
-//     clockIndex=\"1\"
-//     >
-//     <Real nominal=\"100.0\" unit=\"degC\"/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"5\" -->
 //   <ScalarVariable
@@ -193,6 +192,7 @@ getErrorString();
 //   <ScalarVariable
 //     name=\"der(_D_outputAlias_cA)\"
 //     valueReference=\"5\"
+//     description=\"Concentration\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
 //     >
@@ -218,8 +218,17 @@ getErrorString();
 //   </ScalarVariable>
 //   <!-- Index of variable = \"9\" -->
 //   <ScalarVariable
+//     name=\"der(cA)\"
+//     valueReference=\"8\"
+//     variability=\"discrete\"
+//     clockIndex=\"1\"
+//     >
+//     <Real/>
+//   </ScalarVariable>
+//   <!-- Index of variable = \"10\" -->
+//   <ScalarVariable
 //     name=\"_D_outputAlias_TK\"
-//     valueReference=\"11\"
+//     valueReference=\"12\"
 //     description=\"Coolant temperature\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
@@ -227,32 +236,21 @@ getErrorString();
 //     initial=\"exact\">
 //     <Real start=\"112.9\" nominal=\"100.0\" unit=\"degC\"/>
 //   </ScalarVariable>
-//   <!-- Index of variable = \"10\" -->
+//   <!-- Index of variable = \"11\" -->
 //   <ScalarVariable
-//     name=\"_D_outputAlias_cA\"
-//     valueReference=\"12\"
+//     name=\"_D_outputAlias_cB\"
+//     valueReference=\"14\"
 //     description=\"Concentration\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
 //     previous=\"2\"
-//     initial=\"exact\">
-//     <Real start=\"2.14\" unit=\"mol/l\"/>
-//   </ScalarVariable>
-//   <!-- Index of variable = \"11\" -->
-//   <ScalarVariable
-//     name=\"_D_outputAlias_cB\"
-//     valueReference=\"13\"
-//     description=\"Concentration\"
-//     variability=\"discrete\"
-//     clockIndex=\"1\"
-//     previous=\"3\"
 //     initial=\"exact\">
 //     <Real start=\"1.09\" unit=\"mol/l\"/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"12\" -->
 //   <ScalarVariable
 //     name=\"QK_flow\"
-//     valueReference=\"14\"
+//     valueReference=\"15\"
 //     description=\"Heat flow rate\"
 //     causality=\"input\"
 //     >
@@ -261,7 +259,7 @@ getErrorString();
 //   <!-- Index of variable = \"13\" -->
 //   <ScalarVariable
 //     name=\"QK_flow_sampled\"
-//     valueReference=\"15\"
+//     valueReference=\"16\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
 //     >
@@ -270,17 +268,17 @@ getErrorString();
 //   <!-- Index of variable = \"14\" -->
 //   <ScalarVariable
 //     name=\"T\"
-//     valueReference=\"16\"
+//     valueReference=\"17\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
-//     previous=\"4\"
+//     previous=\"3\"
 //     initial=\"exact\">
 //     <Real start=\"114.2\" nominal=\"100.0\" unit=\"degC\"/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"15\" -->
 //   <ScalarVariable
 //     name=\"TF\"
-//     valueReference=\"17\"
+//     valueReference=\"18\"
 //     description=\"Feed temperature\"
 //     causality=\"input\"
 //     >
@@ -289,7 +287,7 @@ getErrorString();
 //   <!-- Index of variable = \"16\" -->
 //   <ScalarVariable
 //     name=\"TK\"
-//     valueReference=\"18\"
+//     valueReference=\"19\"
 //     description=\"Coolant temperature\"
 //     variability=\"discrete\"
 //     causality=\"output\"
@@ -300,7 +298,7 @@ getErrorString();
 //   <!-- Index of variable = \"17\" -->
 //   <ScalarVariable
 //     name=\"VF_flow\"
-//     valueReference=\"19\"
+//     valueReference=\"20\"
 //     description=\"Feed flow rate\"
 //     causality=\"input\"
 //     >
@@ -309,18 +307,19 @@ getErrorString();
 //   <!-- Index of variable = \"18\" -->
 //   <ScalarVariable
 //     name=\"cA\"
-//     valueReference=\"20\"
+//     valueReference=\"21\"
 //     description=\"Concentration\"
 //     variability=\"discrete\"
 //     causality=\"output\"
 //     clockIndex=\"1\"
-//     >
-//     <Real unit=\"mol/l\"/>
+//     previous=\"4\"
+//     initial=\"exact\">
+//     <Real start=\"2.14\" unit=\"mol/l\"/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"19\" -->
 //   <ScalarVariable
 //     name=\"cB\"
-//     valueReference=\"21\"
+//     valueReference=\"22\"
 //     description=\"Concentration\"
 //     variability=\"discrete\"
 //     causality=\"output\"
@@ -331,7 +330,7 @@ getErrorString();
 //   <!-- Index of variable = \"20\" -->
 //   <ScalarVariable
 //     name=\"k[1]\"
-//     valueReference=\"22\"
+//     valueReference=\"23\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
 //     >
@@ -340,7 +339,7 @@ getErrorString();
 //   <!-- Index of variable = \"21\" -->
 //   <ScalarVariable
 //     name=\"k[2]\"
-//     valueReference=\"23\"
+//     valueReference=\"24\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
 //     >
@@ -349,7 +348,7 @@ getErrorString();
 //   <!-- Index of variable = \"22\" -->
 //   <ScalarVariable
 //     name=\"k[3]\"
-//     valueReference=\"24\"
+//     valueReference=\"25\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
 //     >
@@ -358,7 +357,7 @@ getErrorString();
 //   <!-- Index of variable = \"23\" -->
 //   <ScalarVariable
 //     name=\"AR\"
-//     valueReference=\"25\"
+//     valueReference=\"26\"
 //     description=\"reactor surface area\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
@@ -368,7 +367,7 @@ getErrorString();
 //   <!-- Index of variable = \"24\" -->
 //   <ScalarVariable
 //     name=\"Cp\"
-//     valueReference=\"26\"
+//     valueReference=\"27\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -377,7 +376,7 @@ getErrorString();
 //   <!-- Index of variable = \"25\" -->
 //   <ScalarVariable
 //     name=\"CpK\"
-//     valueReference=\"27\"
+//     valueReference=\"28\"
 //     description=\"coolant heat capacity\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
@@ -387,7 +386,7 @@ getErrorString();
 //   <!-- Index of variable = \"26\" -->
 //   <ScalarVariable
 //     name=\"E[1]\"
-//     valueReference=\"28\"
+//     valueReference=\"29\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -396,7 +395,7 @@ getErrorString();
 //   <!-- Index of variable = \"27\" -->
 //   <ScalarVariable
 //     name=\"E[2]\"
-//     valueReference=\"29\"
+//     valueReference=\"30\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -405,7 +404,7 @@ getErrorString();
 //   <!-- Index of variable = \"28\" -->
 //   <ScalarVariable
 //     name=\"E[3]\"
-//     valueReference=\"30\"
+//     valueReference=\"31\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -414,7 +413,7 @@ getErrorString();
 //   <!-- Index of variable = \"29\" -->
 //   <ScalarVariable
 //     name=\"H[1]\"
-//     valueReference=\"31\"
+//     valueReference=\"32\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -423,7 +422,7 @@ getErrorString();
 //   <!-- Index of variable = \"30\" -->
 //   <ScalarVariable
 //     name=\"H[2]\"
-//     valueReference=\"32\"
+//     valueReference=\"33\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -432,7 +431,7 @@ getErrorString();
 //   <!-- Index of variable = \"31\" -->
 //   <ScalarVariable
 //     name=\"H[3]\"
-//     valueReference=\"33\"
+//     valueReference=\"34\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -441,7 +440,7 @@ getErrorString();
 //   <!-- Index of variable = \"32\" -->
 //   <ScalarVariable
 //     name=\"VR\"
-//     valueReference=\"34\"
+//     valueReference=\"35\"
 //     description=\"reactor volume\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
@@ -451,7 +450,7 @@ getErrorString();
 //   <!-- Index of variable = \"33\" -->
 //   <ScalarVariable
 //     name=\"cAF\"
-//     valueReference=\"35\"
+//     valueReference=\"36\"
 //     description=\"Concentration of substance A in feed\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
@@ -461,7 +460,7 @@ getErrorString();
 //   <!-- Index of variable = \"34\" -->
 //   <ScalarVariable
 //     name=\"k0[1]\"
-//     valueReference=\"36\"
+//     valueReference=\"37\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -470,7 +469,7 @@ getErrorString();
 //   <!-- Index of variable = \"35\" -->
 //   <ScalarVariable
 //     name=\"k0[2]\"
-//     valueReference=\"37\"
+//     valueReference=\"38\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -479,7 +478,7 @@ getErrorString();
 //   <!-- Index of variable = \"36\" -->
 //   <ScalarVariable
 //     name=\"k0[3]\"
-//     valueReference=\"38\"
+//     valueReference=\"39\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -488,7 +487,7 @@ getErrorString();
 //   <!-- Index of variable = \"37\" -->
 //   <ScalarVariable
 //     name=\"kw\"
-//     valueReference=\"39\"
+//     valueReference=\"40\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -497,7 +496,7 @@ getErrorString();
 //   <!-- Index of variable = \"38\" -->
 //   <ScalarVariable
 //     name=\"mK\"
-//     valueReference=\"40\"
+//     valueReference=\"41\"
 //     description=\"coolant mass\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
@@ -507,7 +506,7 @@ getErrorString();
 //   <!-- Index of variable = \"39\" -->
 //   <ScalarVariable
 //     name=\"rho\"
-//     valueReference=\"41\"
+//     valueReference=\"42\"
 //     variability=\"fixed\"
 //     causality=\"parameter\"
 //     >
@@ -516,7 +515,7 @@ getErrorString();
 //   <!-- Index of variable = \"40\" -->
 //   <ScalarVariable
 //     name=\"samplePeriod\"
-//     valueReference=\"42\"
+//     valueReference=\"43\"
 //     description=\"Period of clock\"
 //     variability=\"fixed\"
 //     causality=\"calculatedParameter\"
@@ -550,10 +549,10 @@ getErrorString();
 //       <Unknown index=\"19\" dependencies=\"1 2 3 4 12 15 17\" dependenciesKind=\"dependent dependent dependent dependent dependent dependent dependent\" />
 //     </Outputs>
 //     <DiscreteStates>
-//       <Unknown index=\"9\" dependencies=\"1 2 3 4 12 15 17\" dependenciesKind=\"dependent dependent dependent dependent dependent dependent dependent\" />
 //       <Unknown index=\"10\" dependencies=\"1 2 3 4 12 15 17\" dependenciesKind=\"dependent dependent dependent dependent dependent dependent dependent\" />
 //       <Unknown index=\"11\" dependencies=\"1 2 3 4 12 15 17\" dependenciesKind=\"dependent dependent dependent dependent dependent dependent dependent\" />
 //       <Unknown index=\"14\" dependencies=\"1 2 3 4 12 15 17\" dependenciesKind=\"dependent dependent dependent dependent dependent dependent dependent\" />
+//       <Unknown index=\"18\" dependencies=\"1 2 3 4 12 15 17\" dependenciesKind=\"dependent dependent dependent dependent dependent dependent dependent\" />
 //     </DiscreteStates>
 //     <InitialUnknowns>
 //       <Unknown index=\"40\" dependencies=\"\" dependenciesKind=\"\" />

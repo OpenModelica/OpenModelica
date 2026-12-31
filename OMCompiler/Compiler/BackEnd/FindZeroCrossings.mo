@@ -58,6 +58,7 @@ import DAEDump;
 import DAEUtil;
 import Error;
 import Expression;
+import ExpressionSimplify;
 import Flags;
 import HashTableExpToIndex;
 import List;
@@ -70,8 +71,8 @@ import MetaModelica.Dangerous.listReverseInPlace;
 import ExpressionBasics;
 import Config;
 
-type ZCArgType  = tuple<tuple<BackendDAE.ZeroCrossingSet, BackendDAE.ZeroCrossingSet, BackendDAE.ZeroCrossingSet, Integer>, tuple<Integer, BackendDAE.Variables, BackendDAE.Variables>, Option<list<BackendDAE.SimIterator>>>;
-type ForLoop = tuple<DAE.Exp, list<DAE.Exp>, DAE.Exp> "iterator, iterator values, range";
+type ZCArgType  = tuple<tuple<BackendDAE.ZeroCrossingSet, BackendDAE.ZeroCrossingSet, BackendDAE.ZeroCrossingSet, Integer>, tuple<Integer, BackendDAE.Variables, BackendDAE.Variables>, list<ForLoop>>;
+type ForLoop = tuple<DAE.Exp, list<DAE.Exp>, DAE.Exp> "iterator, iterator values (empty for the range of a reduction), range";
 type ForArgType = tuple<list<ForLoop>, tuple<BackendDAE.ZeroCrossingSet, BackendDAE.ZeroCrossingSet, BackendDAE.ZeroCrossingSet, Integer>, tuple<Integer, BackendDAE.Variables, BackendDAE.Variables>> "the for-loops are innermost first";
 // =============================================================================
 // section for preOptModule >>encapsulateWhenConditions<<
@@ -334,7 +335,7 @@ algorithm
         ht := BaseHashTable.add((inCondition, inIndex), inHT);
         crStr := "$whenCondition" + intString(inIndex);
 
-        var := BackendDAE.VAR(DAE.CREF_IDENT(crStr, DAE.T_BOOL_DEFAULT, {}), BackendDAE.DISCRETE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_BOOL_DEFAULT, NONE(), NONE(), {}, inSource, DAEUtil.setProtectedAttr(SOME(DAE.emptyVarAttrBool), true), NONE(), SOME(DAE.BCONST(true)), SOME(SCode.COMMENT(NONE(), SOME(ExpressionBasics.printExpStr(inCondition)))), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), true, false, false);
+        var := BackendDAE.VAR(DAE.CREF_IDENT(crStr, DAE.T_BOOL_DEFAULT, {}), BackendDAE.DISCRETE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_BOOL_DEFAULT, NONE(), NONE(), {}, inSource, DAEUtil.setProtectedAttr(SOME(DAE.emptyVarAttrBool), true), NONE(), SOME(DAE.BCONST(true)), SOME(SCode.COMMENT(NONE(), SOME(ExpressionBasics.printExpStr(inCondition)))), DAE.NON_CONNECTOR(), true, false, false);
         var := BackendVariable.setVarFixed(var, true);
         eqn := BackendDAE.EQUATION(DAE.CREF(DAE.CREF_IDENT(crStr, DAE.T_BOOL_DEFAULT, {}), DAE.T_BOOL_DEFAULT), inCondition, inSource, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC);
 
@@ -489,7 +490,7 @@ algorithm
     case DAE.ARRAY(array={condition}) algorithm
       crStr := "$whenCondition" + intString(inIndex);
 
-      var := BackendDAE.VAR(DAE.CREF_IDENT(crStr, DAE.T_BOOL_DEFAULT, {}), BackendDAE.DISCRETE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_BOOL_DEFAULT, NONE(), NONE(), {}, inSource, DAEUtil.setProtectedAttr(SOME(DAE.emptyVarAttrBool), true), NONE(), SOME(DAE.BCONST(true)), SOME(SCode.COMMENT(NONE(), SOME(ExpressionBasics.printExpStr(inCondition)))), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), true, false, false);
+      var := BackendDAE.VAR(DAE.CREF_IDENT(crStr, DAE.T_BOOL_DEFAULT, {}), BackendDAE.DISCRETE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_BOOL_DEFAULT, NONE(), NONE(), {}, inSource, DAEUtil.setProtectedAttr(SOME(DAE.emptyVarAttrBool), true), NONE(), SOME(DAE.BCONST(true)), SOME(SCode.COMMENT(NONE(), SOME(ExpressionBasics.printExpStr(inCondition)))), DAE.NON_CONNECTOR(), true, false, false);
       var := BackendVariable.setVarFixed(var, true);
       stmt := DAE.STMT_ASSIGN(DAE.T_BOOL_DEFAULT, DAE.CREF(DAE.CREF_IDENT(crStr, DAE.T_BOOL_DEFAULT, {}), DAE.T_BOOL_DEFAULT), condition, inSource);
 
@@ -505,7 +506,7 @@ algorithm
     case _ algorithm
       crStr := "$whenCondition" + intString(inIndex);
 
-      var := BackendDAE.VAR(DAE.CREF_IDENT(crStr, DAE.T_BOOL_DEFAULT, {}), BackendDAE.DISCRETE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_BOOL_DEFAULT, NONE(), NONE(), {}, inSource, DAEUtil.setProtectedAttr(SOME(DAE.emptyVarAttrBool), true), NONE(), SOME(DAE.BCONST(true)), SOME(SCode.COMMENT(NONE(), SOME(ExpressionBasics.printExpStr(inCondition)))), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), true, false, false);
+      var := BackendDAE.VAR(DAE.CREF_IDENT(crStr, DAE.T_BOOL_DEFAULT, {}), BackendDAE.DISCRETE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_BOOL_DEFAULT, NONE(), NONE(), {}, inSource, DAEUtil.setProtectedAttr(SOME(DAE.emptyVarAttrBool), true), NONE(), SOME(DAE.BCONST(true)), SOME(SCode.COMMENT(NONE(), SOME(ExpressionBasics.printExpStr(inCondition)))), DAE.NON_CONNECTOR(), true, false, false);
       var := BackendVariable.setVarFixed(var, true);
       stmt := DAE.STMT_ASSIGN(DAE.T_BOOL_DEFAULT, DAE.CREF(DAE.CREF_IDENT(crStr, DAE.T_BOOL_DEFAULT, {}), DAE.T_BOOL_DEFAULT), inCondition, inSource);
 
@@ -605,7 +606,7 @@ algorithm
         eqs_lst1 := listReverse(eqs_lst1);
         eqns1 := BackendEquation.listEquation(eqs_lst1);
         if Flags.isSet(Flags.RELIDX) then
-          print("findZeroCrossings1 number of relations: " + intString(ZeroCrossings.count(relations)) + "\n");
+          print("findZeroCrossings1 number of relations: " + intString(ZeroCrossings.length(relations)) + "\n");
           print("findZeroCrossings1 sample index: " + intString(ZeroCrossings.length(sampleLst)) + "\n");
         end if;
         // replace zerocrossing expressions also in jacobian matrices
@@ -961,7 +962,7 @@ algorithm
   if Flags.isSet(Flags.RELIDX) then
     BackendDump.debugStrExpStr("start: ", e, "\n");
   end if;
-  (eres, ((outZeroCrossings, outrelationsinZC, outSamplesLst, outCountMathFunctions), _, _)) := Expression.traverseExpTopDown(e, collectZC, ((inZeroCrossings, inrelationsinZC, inSamplesLst, incountMathFunctions), (counteq, vars, globalKnownVars), NONE()));
+  (eres, ((outZeroCrossings, outrelationsinZC, outSamplesLst, outCountMathFunctions), _, _)) := Expression.traverseExpTopDown(e, collectZC, ((inZeroCrossings, inrelationsinZC, inSamplesLst, incountMathFunctions), (counteq, vars, globalKnownVars), {}));
 end findZeroCrossings3;
 
 protected function operatorEventsSupported
@@ -986,6 +987,8 @@ algorithm
   (outExp,cont,outTpl) := match (inExp, inTpl, operatorEventsSupported())
     local
       DAE.Exp e, e1, e2, e_1, e_2, eres, eres1;
+      list<DAE.Exp> expl;
+      String name;
       DAE.Exp index, delay, delayMax, in0, in1, x, dir, initPnts, initVals;
       BackendDAE.Variables vars, globalKnownVars;
       BackendDAE.ZeroCrossingSet zeroCrossings, samples;
@@ -993,12 +996,13 @@ algorithm
       DAE.Operator op;
       Integer eq_count, itmp, numMathFunctions, oldNumRelations;
       BackendDAE.ZeroCrossing zc;
+      list<BackendDAE.ZeroCrossing> zc_lst;
       DAE.CallAttributes attr;
       DAE.Type ty;
       tuple<Integer, BackendDAE.Variables, BackendDAE.Variables> tp1;
       ZCArgType tpl;
       Boolean empty;
-      Option<list<BackendDAE.SimIterator>> iters;
+      list<ForLoop> loops, usedLoops;
 
     case (DAE.CALL(path=Absyn.IDENT(name="noEvent")), _, _)
     then (inExp, false, inTpl);
@@ -1006,9 +1010,11 @@ algorithm
     case (DAE.CALL(path=Absyn.IDENT(name="smooth")), _, _)
     then (inExp, false, inTpl);
 
-    case (DAE.CALL(path=Absyn.IDENT(name="sample")), ((_, _, samples, _), (eq_count, _, _), iters), _) algorithm
-      zc := createZeroCrossing(inExp, {eq_count}, iters);
-      mergeZeroCrossings(zc, samples);
+    case (DAE.CALL(path=Absyn.IDENT(name="sample")), ((_, _, samples, _), (eq_count, _, globalKnownVars), loops), _) algorithm
+      usedLoops := loopsInExps(loops, {inExp});
+      for zc in createLoopCrossings(inExp, usedLoops, 0, {eq_count}, globalKnownVars) loop
+        mergeZeroCrossings(zc, samples);
+      end for;
       //itmp = (listLength(zc_lst)-listLength(zeroCrossings));
       //indx = indx + (listLength(zc_lst) - listLength(zeroCrossings));
       if Flags.isSet(Flags.RELIDX) then
@@ -1016,65 +1022,64 @@ algorithm
       end if;
     then (inExp, true, inTpl);
 
-    case (outExp as DAE.REDUCTION(), ((zeroCrossings, relations, samples, numMathFunctions), tp1, _) ,_) algorithm
+    case (outExp as DAE.REDUCTION(), ((zeroCrossings, relations, samples, numMathFunctions), tp1, loops), _) algorithm
       if Flags.isSet(Flags.RELIDX) then
         print("collectZC searching in: " + ExpressionBasics.printExpStr(inExp) + "\n");
       end if;
-      iters := SOME(list(BackendDAEUtil.createIterator(iter) for iter in outExp.iterators));
-      (e, ((zeroCrossings, relations, samples, numMathFunctions), tp1, _)) := Expression.traverseExpTopDown(outExp.expr, collectZC, ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters));
+      (e, ((zeroCrossings, relations, samples, numMathFunctions), tp1, _)) := Expression.traverseExpTopDown(outExp.expr, collectZC, ((zeroCrossings, relations, samples, numMathFunctions), tp1, reductionLoops(inExp, loops)));
       outExp.expr := e;
-    then (outExp, false, ((zeroCrossings, relations, samples, numMathFunctions), tp1, NONE()));
+    then (outExp, false, ((zeroCrossings, relations, samples, numMathFunctions), tp1, loops));
 
     // delay() can trigger events which are are handled individually via the function $delayZeroCrossing() > 0
-    case (DAE.CALL(path=Absyn.IDENT(name="delay"), expLst={index, e, delay, delayMax}, attr = attr), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), iters), true)
+    case (DAE.CALL(path=Absyn.IDENT(name="delay"), expLst={index, e, delay, delayMax}, attr = attr), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, globalKnownVars), loops), true)
       algorithm
         // traverse relevant arguments
-        (e, ((_, relations, samples, numMathFunctions), tp1, iters))                     := Expression.traverseExpTopDown(e, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, iters));
-        (delay, ((_, relations, samples, numMathFunctions), tp1, iters))                 := Expression.traverseExpTopDown(delay, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, iters));
+        (e, ((_, relations, samples, numMathFunctions), tp1, loops))                     := Expression.traverseExpTopDown(e, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, loops));
+        (delay, ((_, relations, samples, numMathFunctions), tp1, loops))                 := Expression.traverseExpTopDown(delay, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, loops));
 
         // create zero crossing function
-        eres1 := DAE.CALL(Absyn.IDENT("$delayZeroCrossing"), {index, DAE.ICONST(ZeroCrossings.count(relations)), delay}, attr);
-        e_1 := DAE.RELATION(eres1, DAE.GREATER(DAE.T_REAL_DEFAULT) ,DAE.RCONST(0.0), ZeroCrossings.count(relations), NONE());
-        zc := createZeroCrossing(eres1, {eq_count}, iters);
-        (eres, relations, _) := zcIndex(e_1, relations, ZeroCrossings.count(relations), zc);
-        zc := createZeroCrossing(eres, {eq_count}, iters);
-        (DAE.RELATION(index=itmp), zeroCrossings, _) := zcIndex(eres, zeroCrossings, ZeroCrossings.count(relations), zc);
+        eres1 := DAE.CALL(Absyn.IDENT("$delayZeroCrossing"), {index, DAE.ICONST(ZeroCrossings.length(relations)), delay}, attr);
+        usedLoops := loopsInExps(loops, {eres1});
+        itmp := ZeroCrossings.length(relations);
+        eres := DAE.RELATION(eres1, DAE.GREATER(DAE.T_REAL_DEFAULT), DAE.RCONST(0.0), itmp, loopOffset(usedLoops, globalKnownVars));
+        ZeroCrossings.push_list(relations, createLoopCrossings(eres1, usedLoops, itmp, {eq_count}, globalKnownVars));
+        ZeroCrossings.add_list(zeroCrossings, createLoopCrossings(eres, usedLoops, itmp, {eq_count}, globalKnownVars));
 
         if Flags.isSet(Flags.RELIDX) then
           print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + " index: " + intString(itmp) + "\n");
         end if;
 
-    then (DAE.CALL(Absyn.IDENT(name="delay"), {index, e, delay, delayMax}, attr), true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters));
+    then (DAE.CALL(Absyn.IDENT(name="delay"), {index, e, delay, delayMax}, attr), true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, loops));
 
     // spatialDistribution() can trigger events which are handled individually via the function $spatialDistributionZeroCrossing() > 0
-    case (DAE.CALL(path=Absyn.IDENT(name="spatialDistribution"), expLst = {index, in0, in1, x, dir, initPnts, initVals}, attr = attr), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), iters), true)
+    case (DAE.CALL(path=Absyn.IDENT(name="spatialDistribution"), expLst = {index, in0, in1, x, dir, initPnts, initVals}, attr = attr), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, globalKnownVars), loops), true)
       algorithm
         // traverse relevant arguments
-        (in0, ((_, relations, samples, numMathFunctions), tp1, iters))                     := Expression.traverseExpTopDown(in0, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, iters));
-        (in1, ((_, relations, samples, numMathFunctions), tp1, iters))                     := Expression.traverseExpTopDown(in1, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, iters));
-        (x, ((_, relations, samples, numMathFunctions), tp1, iters))                       := Expression.traverseExpTopDown(x, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, iters));
-        (dir, ((_, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), iters)) := Expression.traverseExpTopDown(dir, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, iters));
+        (in0, ((_, relations, samples, numMathFunctions), tp1, loops))                     := Expression.traverseExpTopDown(in0, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, loops));
+        (in1, ((_, relations, samples, numMathFunctions), tp1, loops))                     := Expression.traverseExpTopDown(in1, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, loops));
+        (x, ((_, relations, samples, numMathFunctions), tp1, loops))                       := Expression.traverseExpTopDown(x, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, loops));
+        (dir, ((_, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), loops)) := Expression.traverseExpTopDown(dir, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, loops));
 
         // create zero crossing function
-        eres1 := DAE.CALL(Absyn.IDENT("$spatialDistributionZeroCrossing"), {index, DAE.ICONST(ZeroCrossings.count(relations)), x, dir}, attr);
-        e_1 := DAE.RELATION(eres1, DAE.GREATER(DAE.T_REAL_DEFAULT) ,DAE.RCONST(0.0), ZeroCrossings.count(relations), NONE());
-        zc := createZeroCrossing(eres1, {eq_count}, iters);
-        (eres, relations, _) := zcIndex(e_1, relations, ZeroCrossings.count(relations), zc);
-        zc := createZeroCrossing(eres, {eq_count}, iters);
-        (DAE.RELATION(index=itmp), zeroCrossings, _) := zcIndex(eres, zeroCrossings, ZeroCrossings.count(relations), zc);
+        eres1 := DAE.CALL(Absyn.IDENT("$spatialDistributionZeroCrossing"), {index, DAE.ICONST(ZeroCrossings.length(relations)), x, dir}, attr);
+        usedLoops := loopsInExps(loops, {eres1});
+        itmp := ZeroCrossings.length(relations);
+        eres := DAE.RELATION(eres1, DAE.GREATER(DAE.T_REAL_DEFAULT), DAE.RCONST(0.0), itmp, loopOffset(usedLoops, globalKnownVars));
+        ZeroCrossings.push_list(relations, createLoopCrossings(eres1, usedLoops, itmp, {eq_count}, globalKnownVars));
+        ZeroCrossings.add_list(zeroCrossings, createLoopCrossings(eres, usedLoops, itmp, {eq_count}, globalKnownVars));
 
         if Flags.isSet(Flags.RELIDX) then
           print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + " index: " + intString(itmp) + "\n");
         end if;
 
-    then (DAE.CALL(Absyn.IDENT(name="spatialDistribution"), {index, in0, in1, x, dir, initPnts, initVals}, attr), true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters));
+    then (DAE.CALL(Absyn.IDENT(name="spatialDistribution"), {index, in0, in1, x, dir, initPnts, initVals}, attr), true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, loops));
 
     // function with discrete expressions generate no zerocrossing
     case (DAE.LUNARY(exp=e1), ((_, relations, _, _), (_, vars, globalKnownVars), _), _)
       guard not BackendDAEUtil.hasExpContinuousParts(e1, vars, globalKnownVars)
       algorithm
       if Flags.isSet(Flags.RELIDX) then
-        print("discrete LUNARY: " + intString(ZeroCrossings.count(relations)) + "\n");
+        print("discrete LUNARY: " + intString(ZeroCrossings.length(relations)) + "\n");
       end if;
       //fcall(Flags.RELIDX, BackendDump.debugExpStr, (inExp, "\n"));
     then (inExp, true, inTpl);
@@ -1083,44 +1088,40 @@ algorithm
       guard not (BackendDAEUtil.hasExpContinuousParts(e1, vars, globalKnownVars) or BackendDAEUtil.hasExpContinuousParts(e2, vars, globalKnownVars))
       algorithm
       if Flags.isSet(Flags.RELIDX) then
-        print("discrete LBINARY: " + intString(ZeroCrossings.count(relations)) + "\n");
+        print("discrete LBINARY: " + intString(ZeroCrossings.length(relations)) + "\n");
       end if;
       //fcall(Flags.RELIDX, BackendDump.debugExpStr, (inExp, "\n"));
     then (inExp, true, inTpl);
 
     // coditions that are zerocrossings.
-    case (DAE.LUNARY(exp=e1, operator=op), ((zeroCrossings, relations, _, _), _, iters), _) algorithm
+    case (DAE.LUNARY(exp=e1, operator=op), ((zeroCrossings, relations, _, _), (_, _, globalKnownVars), loops), _) algorithm
       if Flags.isSet(Flags.RELIDX) then
-        print("continues LUNARY: " + intString(ZeroCrossings.count(relations)) + "\n");
+        print("continues LUNARY: " + intString(ZeroCrossings.length(relations)) + "\n");
       end if;
       (e1, tpl as (_, (eq_count, _, _), _)) := Expression.traverseExpTopDown(e1, collectZC, inTpl);
       e_1 := DAE.LUNARY(op, e1);
-      zc := createZeroCrossing(e_1, {eq_count}, iters);
-      empty := not ZeroCrossings.contains(zeroCrossings, zc);
-      if empty then
-        ZeroCrossings.add(zeroCrossings, zc);
-      end if;
+      itmp := ZeroCrossings.length(zeroCrossings);
+      ZeroCrossings.add_list(zeroCrossings, createLoopCrossings(e_1, loopsInExps(loops, {e_1}), 0, {eq_count}, globalKnownVars));
+      empty := ZeroCrossings.length(zeroCrossings) > itmp;
       if Flags.isSet(Flags.RELIDX) then
         BackendDump.debugExpStr(e_1, "\n");
       end if;
     then (e_1, false, if empty then tpl else inTpl);
 
-    case (DAE.LBINARY(exp1=e1, operator=op, exp2=e2), ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters), _) algorithm
+    case (DAE.LBINARY(exp1=e1, operator=op, exp2=e2), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (_, _, globalKnownVars), loops), _) algorithm
       if Flags.isSet(Flags.RELIDX) then
-        print("continues LBINARY: " + String(ZeroCrossings.count(relations)) + "\n");
+        print("continues LBINARY: " + String(ZeroCrossings.length(relations)) + "\n");
         BackendDump.debugExpStr(inExp, "\n");
       end if;
-      oldNumRelations := ZeroCrossings.count(relations);
-      (e_1, ((_, relations, samples, numMathFunctions), tp1, iters)) := Expression.traverseExpTopDown(e1, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, iters));
-      (e_2, ((_, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), iters)) := Expression.traverseExpTopDown(e2, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, iters));
-      if intGt(ZeroCrossings.count(relations), oldNumRelations) then
+      oldNumRelations := ZeroCrossings.length(relations);
+      (e_1, ((_, relations, samples, numMathFunctions), tp1, loops)) := Expression.traverseExpTopDown(e1, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, loops));
+      (e_2, ((_, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), loops)) := Expression.traverseExpTopDown(e2, collectZC, ((ZeroCrossings.new(), relations, samples, numMathFunctions), tp1, loops));
+      if intGt(ZeroCrossings.length(relations), oldNumRelations) then
         e_1 := DAE.LBINARY(e_1, op, e_2);
-        zc := createZeroCrossing(e_1, {eq_count}, iters);
-        empty := not ZeroCrossings.contains(zeroCrossings, zc);
+        itmp := ZeroCrossings.length(zeroCrossings);
+        ZeroCrossings.add_list(zeroCrossings, createLoopCrossings(e_1, loopsInExps(loops, {e_1}), 0, {eq_count}, globalKnownVars));
+        empty := ZeroCrossings.length(zeroCrossings) > itmp;
         cont := false;
-        if empty then
-          ZeroCrossings.add(zeroCrossings, zc);
-        end if;
         if Flags.isSet(Flags.RELIDX) then
           BackendDump.dumpZeroCrossingList(ZeroCrossings.toList(zeroCrossings), "LBINARY");
         end if;
@@ -1128,138 +1129,67 @@ algorithm
         empty := true;
         cont := true;
       end if;
-    then (if cont then inExp else e_1, cont, if not cont and empty then ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters) else inTpl);
+    then (if cont then inExp else e_1, cont, if not cont and empty then ((zeroCrossings, relations, samples, numMathFunctions), tp1, loops) else inTpl);
 
     // function with discrete expressions generate no zerocrossing
     case (DAE.RELATION(exp1=e1, exp2=e2), ((_, relations, _, _), (_, vars, globalKnownVars), _), _)
       guard not (BackendDAEUtil.hasExpContinuousParts(e1, vars, globalKnownVars) or BackendDAEUtil.hasExpContinuousParts(e2, vars, globalKnownVars))
       algorithm
       if Flags.isSet(Flags.RELIDX) then
-        print("discrete RELATION: " + intString(ZeroCrossings.count(relations)) + "\n");
+        print("discrete RELATION: " + intString(ZeroCrossings.length(relations)) + "\n");
       end if;
     then (inExp, true, inTpl);
 
     // All other functions generate zerocrossing.
-    case (DAE.RELATION(exp1=e1, operator=op, exp2=e2), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), iters), _)
+    case (DAE.RELATION(exp1=e1, operator=op, exp2=e2), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, globalKnownVars), loops), _)
       guard Flags.isSet(Flags.EVENTS)
       algorithm
       if Flags.isSet(Flags.RELIDX) then
-        print("start collectZC (2): " + ExpressionBasics.printExpStr(inExp) + " numRelations: " +intString(ZeroCrossings.count(relations)) + "\n");
+        print("start collectZC (2): " + ExpressionBasics.printExpStr(inExp) + " numRelations: " +intString(ZeroCrossings.length(relations)) + "\n");
       end if;
-      e_1 := DAE.RELATION(e1, op, e2, ZeroCrossings.count(relations), NONE());
-      zc := createZeroCrossing(e_1, {eq_count}, iters);
-      (eres, relations, _) := zcIndex(e_1, relations, ZeroCrossings.count(relations), zc);
-      zc := createZeroCrossing(eres, {eq_count}, iters);
-      (DAE.RELATION(index=itmp), zeroCrossings, _) := zcIndex(eres, zeroCrossings, ZeroCrossings.count(relations), zc);
+      usedLoops := loopsInExps(loops, {e1, e2});
+      itmp := ZeroCrossings.length(relations);
+      eres := DAE.RELATION(e1, op, e2, itmp, loopOffset(usedLoops, globalKnownVars));
+      zc_lst := createLoopCrossings(eres, usedLoops, itmp, {eq_count}, globalKnownVars);
+      zc_lst := match zc_lst
+        case {zc} guard ZeroCrossings.contains(relations, zc) algorithm
+          BackendDAE.ZERO_CROSSING(relation_ = eres) := ZeroCrossings.get(relations, zc);
+          zc.relation_ := eres;
+        then {zc};
+        else algorithm
+          ZeroCrossings.push_list(relations, zc_lst);
+        then zc_lst;
+      end match;
+      ZeroCrossings.add_list(zeroCrossings, zc_lst);
       if Flags.isSet(Flags.RELIDX) then
         print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + " index: " + intString(itmp) + "\n");
       end if;
-    then (eres, true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters));
+    then (eres, true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, loops));
 
-    // math function that triggering events
-    case (DAE.CALL(path=Absyn.IDENT("integer"), expLst={e1}, attr=attr), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), iters), _)
-      guard Flags.isSet(Flags.EVENTS)
+    // math functions that trigger events
+    case (DAE.CALL(path=Absyn.IDENT(name), expLst=expl, attr=attr as DAE.CALL_ATTR(ty=ty)), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, globalKnownVars), loops), _)
+      guard Flags.isSet(Flags.EVENTS) and isMathEvent(name, expl)
       algorithm
       if Flags.isSet(Flags.RELIDX) then
         print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
       end if;
 
-      e_1 := DAE.CALL(Absyn.IDENT("integer"), {e1, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {eq_count}, iters);
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
-
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
-      end if;
-    then (eres, true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters));
-
-    case (DAE.CALL(path=Absyn.IDENT("floor"), expLst={e1}, attr=attr), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), iters), _)
-      guard Flags.isSet(Flags.EVENTS)
-      algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
-      end if;
-
-      e_1 := DAE.CALL(Absyn.IDENT("floor"), {e1, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {eq_count}, iters);
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
+      e_1 := DAE.CALL(Absyn.IDENT(if name == "rem" then "div" else name), expl, attr);
+      (index, numMathFunctions) := addMathEvent(e_1, loops, eq_count, zeroCrossings, globalKnownVars, numMathFunctions);
+      (expl, tpl) := Expression.traverseExpListTopDown(expl, collectZC, ((zeroCrossings, relations, samples, numMathFunctions), tp1, loops));
+      eres := match name
+        case "rem" algorithm
+          // rem(x, y) is rewritten to x - div(x, y)*y
+          {e1, e2} := expl;
+          eres := DAE.CALL(Absyn.IDENT("div"), {e1, e2, index}, attr);
+        then DAE.BINARY(e1, DAE.SUB(ty), DAE.BINARY(eres, DAE.MUL(ty), e2));
+        else DAE.CALL(inExp.path, listAppend(expl, {index}), attr);
+      end match;
 
       if Flags.isSet(Flags.RELIDX) then
         print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
       end if;
-    then (eres, true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters));
-
-    case (DAE.CALL(path=Absyn.IDENT("ceil"), expLst={e1}, attr=attr), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), iters), _)
-      guard Flags.isSet(Flags.EVENTS)
-      algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
-      end if;
-
-      e_1 := DAE.CALL(Absyn.IDENT("ceil"), {e1, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {eq_count}, iters);
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
-
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
-      end if;
-    then (eres, true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters));
-
-    case (DAE.CALL(path=Absyn.IDENT("div"), expLst={e1, e2}, attr=attr), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), iters), _)
-      guard Flags.isSet(Flags.EVENTS)
-      algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
-      end if;
-
-      e_1 := DAE.CALL(Absyn.IDENT("div"), {e1, e2, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {eq_count}, iters);
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
-
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
-      end if;
-    then (eres, true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters));
-
-    case (DAE.CALL(path=Absyn.IDENT("mod"), expLst={e1, e2}, attr=attr as DAE.CALL_ATTR()), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), iters), _)
-      guard Flags.isSet(Flags.EVENTS)
-      algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
-      end if;
-
-      e_1 := DAE.CALL(Absyn.IDENT("mod"), {e1, e2, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {eq_count}, iters);
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
-
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
-      end if;
-    then (eres, true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters));
-
-    // rem is rewritten to div(x/y)*y - x
-    case (DAE.CALL(path=Absyn.IDENT("rem"), expLst={e1, e2}, attr=attr as DAE.CALL_ATTR(ty=ty)), ((zeroCrossings, relations, samples, numMathFunctions), tp1 as (eq_count, _, _), iters), _)
-      guard Flags.isSet(Flags.EVENTS)
-      algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
-      end if;
-
-      e_1 := DAE.CALL(Absyn.IDENT("div"), {e1, e2, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {eq_count}, iters);
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
-      e_2 := DAE.BINARY(e1, DAE.SUB(ty), DAE.BINARY(eres, DAE.MUL(ty), e2));
-
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
-      end if;
-    then (e_2, true, ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters));
+    then (eres, false, tpl);
 
     else (inExp, true, inTpl);
   end match;
@@ -1275,13 +1205,14 @@ protected function collectZCAlgsFor
 algorithm
   (outExp,cont,outTpl) := match (inExp, inTpl)
     local
-      DAE.Exp e1, e2, e_1, e_2, eres;
-      list<DAE.Exp> explst;
+      DAE.Exp e1, e2, e_1, e_2, eres, index;
+      list<DAE.Exp> expl;
+      String name;
       list<ForLoop> loops, usedLoops;
       BackendDAE.Variables vars, globalKnownVars;
       BackendDAE.ZeroCrossingSet zeroCrossings, samples;
       BackendDAE.ZeroCrossingSet relations;
-      list<BackendDAE.ZeroCrossing> zcLstNew, zc_lst;
+      list<BackendDAE.ZeroCrossing> zc_lst;
       DAE.Operator op;
       Integer alg_indx, itmp, numMathFunctions, oldNumRelations;
       list<Integer> eqs;
@@ -1298,6 +1229,11 @@ algorithm
     case (DAE.CALL(path=Absyn.IDENT(name="smooth")), _)
     then (inExp, false, inTpl);
 
+    case (outExp as DAE.REDUCTION(), (loops, tp2, tp1)) algorithm
+      (e_1, (_, tp2, tp1)) := Expression.traverseExpTopDown(outExp.expr, collectZCAlgsFor, (reductionLoops(inExp, loops), tp2, tp1));
+      outExp.expr := e_1;
+    then (outExp, false, (loops, tp2, tp1));
+
     case (DAE.CALL(path=Absyn.IDENT(name="sample")), (_, (_, _, samples, _), (alg_indx, _, _))) algorithm
       eqs := {alg_indx};
       zc := createZeroCrossing(inExp, eqs, NONE());
@@ -1312,32 +1248,13 @@ algorithm
       then (inExp, true, inTpl);
 
     // conditions that are zerocrossings.
-    case (DAE.LUNARY(exp=e1, operator=op), (loops, (zeroCrossings, relations, _, _), _))
-      guard not listEmpty(loopsInExps(loops, {inExp}))
-      algorithm
+    case (DAE.LUNARY(exp=e1, operator=op), (loops, (zeroCrossings, relations, _, _), (_, _, globalKnownVars))) algorithm
       if Flags.isSet(Flags.RELIDX) then
-        print("continues LUNARY with Iterator: " + intString(ZeroCrossings.count(relations)) + "\n");
-      end if;
-      (e1, tpl as (_, (_, relations, _, _), (alg_indx, _, _))) := Expression.traverseExpTopDown(e1, collectZCAlgsFor, inTpl);
-      e_1 := DAE.LUNARY(op, e1);
-      explst := replaceIteratorWithStaticValues(e_1, loopsInExps(loops, {inExp}), ZeroCrossings.count(relations));
-      zc_lst := createZeroCrossings(explst, {alg_indx});
-      ZeroCrossings.add_list(zeroCrossings, zc_lst);
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZCAlgsFor LUNARY with Iterator result zc: ");
-        BackendDump.debugExpStr(e_1, "\n");
-      end if;
-    then (e_1, false, tpl);
-
-    // coditions that are zerocrossings.
-    case (DAE.LUNARY(exp=e1, operator=op), (_, (zeroCrossings, relations, _, _), _)) algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print("continues LUNARY: " + intString(ZeroCrossings.count(relations)) + "\n");
+        print("continues LUNARY: " + intString(ZeroCrossings.length(relations)) + "\n");
       end if;
       (e1, tpl as (_, _, (alg_indx, _, _))) := Expression.traverseExpTopDown(e1, collectZCAlgsFor, inTpl);
       e_1 := DAE.LUNARY(op, e1);
-      zc := createZeroCrossing(e_1, {alg_indx}, NONE());
-      ZeroCrossings.add(zeroCrossings, zc);
+      ZeroCrossings.add_list(zeroCrossings, createLoopCrossings(e_1, loopsInExps(loops, {e_1}), 0, {alg_indx}, globalKnownVars));
       if Flags.isSet(Flags.RELIDX) then
         print("collectZCAlgsFor LUNARY result zc: ");
         BackendDump.debugExpStr(e_1, "\n");
@@ -1348,33 +1265,20 @@ algorithm
       guard not (BackendDAEUtil.hasExpContinuousParts(e1, vars, globalKnownVars) or BackendDAEUtil.hasExpContinuousParts(e2, vars, globalKnownVars))
       then (inExp, true, inTpl);
 
-    case (DAE.LBINARY(exp1=e1, operator=op, exp2=e2), (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1))
+    case (DAE.LBINARY(exp1=e1, operator=op, exp2=e2), (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1 as (_, _, globalKnownVars)))
       algorithm
       if Flags.isSet(Flags.RELIDX) then
-        print("continues LBINARY: " + intString(ZeroCrossings.count(relations)) + "\n");
+        print("continues LBINARY: " + intString(ZeroCrossings.length(relations)) + "\n");
         BackendDump.debugExpStr(inExp, "\n");
       end if;
-      oldNumRelations := ZeroCrossings.count(relations);
+      oldNumRelations := ZeroCrossings.length(relations);
       (e_1, (_, tp2, tp1)) := Expression.traverseExpTopDown(e1, collectZCAlgsFor, (loops, (ZeroCrossings.new(), relations, samples, numMathFunctions), tp1));
       (e_2, (_, (_, relations, samples, numMathFunctions), tp1 as (alg_indx, _, _))) := Expression.traverseExpTopDown(e2, collectZCAlgsFor, (loops, tp2, tp1));
-      if intGt(ZeroCrossings.count(relations), oldNumRelations) then
+      if intGt(ZeroCrossings.length(relations), oldNumRelations) then
         e_1 := DAE.LBINARY(e_1, op, e_2);
-        usedLoops := loopsInExps(loops, {e1, e2});
-        if not listEmpty(usedLoops) then
-          explst := replaceIteratorWithStaticValues(e_1, usedLoops, ZeroCrossings.count(relations));
-          zc_lst := createZeroCrossings(explst, {alg_indx});
-          ZeroCrossings.add_list(zeroCrossings, zc_lst);
-          if Flags.isSet(Flags.RELIDX) then
-            BackendDump.dumpZeroCrossingList(ZeroCrossings.toList(zeroCrossings), "collectZCAlgsFor LBINARY1 result zc");
-          end if;
-        else
-          zc := createZeroCrossing(e_1, {alg_indx}, NONE());
-          if not ZeroCrossings.contains(zeroCrossings, zc) then
-            ZeroCrossings.add(zeroCrossings, zc);
-          end if;
-          if Flags.isSet(Flags.RELIDX) then
-            BackendDump.dumpZeroCrossingList(ZeroCrossings.toList(zeroCrossings), "collectZCAlgsFor LBINARY2 result zc");
-          end if;
+        ZeroCrossings.add_list(zeroCrossings, createLoopCrossings(e_1, loopsInExps(loops, {e_1}), 0, {alg_indx}, globalKnownVars));
+        if Flags.isSet(Flags.RELIDX) then
+          BackendDump.dumpZeroCrossingList(ZeroCrossings.toList(zeroCrossings), "collectZCAlgsFor LBINARY result zc");
         end if;
         cont := false;
         tpl := (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1);
@@ -1392,169 +1296,199 @@ algorithm
 
     // All other functions generate zerocrossing.
     case (DAE.RELATION(exp1=e1, operator=op, exp2=e2), (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1 as (alg_indx, _, globalKnownVars)))
-      guard if Flags.isSet(Flags.EVENTS) then not listEmpty(loopsInExps(loops, {e1, e2})) else false
+      guard Flags.isSet(Flags.EVENTS)
       algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print(" number of relations: " + intString(ZeroCrossings.count(relations)) + "\n");
-      end if;
       usedLoops := loopsInExps(loops, {e1, e2});
-      eres := DAE.RELATION(e1, op, e2, ZeroCrossings.count(relations), SOME(iterationOffset(usedLoops, globalKnownVars)));
-      explst := replaceIteratorWithStaticValues(inExp, usedLoops, ZeroCrossings.count(relations));
+      itmp := ZeroCrossings.length(relations);
+      eres := DAE.RELATION(e1, op, e2, itmp, loopOffset(usedLoops, globalKnownVars));
+      zc_lst := createLoopCrossings(eres, usedLoops, itmp, {alg_indx}, globalKnownVars);
+      ZeroCrossings.push_list(relations, zc_lst);
+      ZeroCrossings.add_list(zeroCrossings, zc_lst);
       if Flags.isSet(Flags.RELIDX) then
-        print(" number of new zc (1): " + intString(listLength(explst)) + "\n");
-      end if;
-      zcLstNew := createZeroCrossings(explst, {alg_indx});
-      ZeroCrossings.push_list(relations, zcLstNew);
-      if Flags.isSet(Flags.RELIDX) then
-        print(" number of new zc (2): " + intString(ZeroCrossings.count(relations)) + "\n");
-      end if;
-      itmp := listLength(zcLstNew);
-      if Flags.isSet(Flags.RELIDX) then
-        print(" itmp: " + intString(itmp) + "\n");
-      end if;
-      ZeroCrossings.add_list(zeroCrossings, zcLstNew);
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZCAlgsFor result zc: " + ExpressionBasics.printExpStr(eres)+ " index:" + intString(ZeroCrossings.count(relations)) + "\n");
+        print("collectZCAlgsFor result zc: " + ExpressionBasics.printExpStr(eres)+ " index:" + intString(ZeroCrossings.length(relations)) + "\n");
       end if;
     then (eres, true, (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1));
 
-    // All other functions generate zerocrossing.
-    case (DAE.RELATION(exp1=e1, operator=op, exp2=e2), (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1 as (alg_indx, _, _)))
-      guard Flags.isSet(Flags.EVENTS)
-      algorithm
-      eres := DAE.RELATION(e1, op, e2, ZeroCrossings.count(relations), NONE());
-      zc := createZeroCrossing(eres, {alg_indx}, NONE());
-      ZeroCrossings.push(relations, zc);
-      ZeroCrossings.add(zeroCrossings, zc);
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZCAlgsFor result zc: " + ExpressionBasics.printExpStr(eres)+ " index:" + intString(ZeroCrossings.count(relations)) + "\n");
-      end if;
-    then (eres, true, (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1));
-
-    // math function that triggering events
-    case (DAE.CALL(path=Absyn.IDENT("integer"), expLst={e1}, attr=attr), (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1 as (alg_indx, _, _)))
-      guard Flags.isSet(Flags.EVENTS)
+    // math functions that trigger events
+    case (DAE.CALL(path=Absyn.IDENT(name), expLst=expl, attr=attr as DAE.CALL_ATTR(ty=ty)), (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1 as (alg_indx, _, globalKnownVars)))
+      guard Flags.isSet(Flags.EVENTS) and isMathEvent(name, expl)
       algorithm
       if Flags.isSet(Flags.RELIDX) then
         print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
       end if;
 
-      e_1 := DAE.CALL(Absyn.IDENT("integer"), {e1, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {alg_indx}, NONE());
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
-
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
-      end if;
-    then (eres, true, (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1));
-
-    case (DAE.CALL(path=Absyn.IDENT("floor"), expLst={e1}, attr=attr), (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1 as (alg_indx, _, _)))
-      guard Flags.isSet(Flags.EVENTS)
-      algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
-      end if;
-
-      e_1 := DAE.CALL(Absyn.IDENT("floor"), {e1, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {alg_indx}, NONE());
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
+      e_1 := DAE.CALL(Absyn.IDENT(if name == "rem" then "div" else name), expl, attr);
+      (index, numMathFunctions) := addMathEvent(e_1, loops, alg_indx, zeroCrossings, globalKnownVars, numMathFunctions);
+      (expl, tpl) := Expression.traverseExpListTopDown(expl, collectZCAlgsFor, (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1));
+      eres := match name
+        case "rem" algorithm
+          // rem(x, y) is rewritten to x - div(x, y)*y
+          {e1, e2} := expl;
+          eres := DAE.CALL(Absyn.IDENT("div"), {e1, e2, index}, attr);
+        then DAE.BINARY(e1, DAE.SUB(ty), DAE.BINARY(eres, DAE.MUL(ty), e2));
+        else DAE.CALL(inExp.path, listAppend(expl, {index}), attr);
+      end match;
 
       if Flags.isSet(Flags.RELIDX) then
         print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
       end if;
-    then (eres, true, (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1));
-
-    case (DAE.CALL(path=Absyn.IDENT("ceil"), expLst={e1}, attr=attr), (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1 as (alg_indx, _, _)))
-      guard Flags.isSet(Flags.EVENTS)
-      algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
-      end if;
-
-      e_1 := DAE.CALL(Absyn.IDENT("ceil"), {e1, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {alg_indx}, NONE());
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
-
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
-      end if;
-    then (eres, true, (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1));
-
-    case (DAE.CALL(path=Absyn.IDENT("div"), expLst={e1, e2}, attr=attr), (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1 as (alg_indx, _, _)))
-      guard Flags.isSet(Flags.EVENTS)
-      algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
-      end if;
-
-      e_1 := DAE.CALL(Absyn.IDENT("div"), {e1, e2, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {alg_indx}, NONE());
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
-
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
-      end if;
-    then (eres, true, (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1));
-
-    case (DAE.CALL(path=Absyn.IDENT("mod"), expLst={e1, e2}, attr=attr as DAE.CALL_ATTR()), (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1 as (alg_indx, _, _)))
-      guard Flags.isSet(Flags.EVENTS)
-      algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
-      end if;
-
-      e_1 := DAE.CALL(Absyn.IDENT("mod"), {e1, e2, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {alg_indx}, NONE());
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
-
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
-      end if;
-    then (eres, true, (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1));
-
-    // rem is rewritten to div(x/y)*y - x
-    case (DAE.CALL(path=Absyn.IDENT("rem"), expLst={e1, e2}, attr=attr as DAE.CALL_ATTR(ty = ty)), (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1 as (alg_indx, _, _)))
-      guard Flags.isSet(Flags.EVENTS)
-      algorithm
-      if Flags.isSet(Flags.RELIDX) then
-        print("start collectZC: " + ExpressionBasics.printExpStr(inExp) + " numMathFunctions: " +intString(numMathFunctions) + "\n");
-      end if;
-
-      e_1 := DAE.CALL(Absyn.IDENT("div"), {e1, e2, DAE.ICONST(numMathFunctions)}, attr);
-
-      zc := createZeroCrossing(e_1, {alg_indx}, NONE());
-      (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
-      e_2 := DAE.BINARY(e1, DAE.SUB(ty), DAE.BINARY(eres, DAE.MUL(ty), e2));
-
-      if Flags.isSet(Flags.RELIDX) then
-        print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
-      end if;
-    then (e_2, true, (loops, (zeroCrossings, relations, samples, numMathFunctions), tp1));
+    then (eres, false, tpl);
 
     else (inExp, true, inTpl);
   end match;
 end collectZCAlgsFor;
+
+protected function reductionLoops
+  "Adds the iterators of a reduction to the enclosing loops."
+  input DAE.Exp reduction;
+  input list<ForLoop> outerLoops "innermost first";
+  output list<ForLoop> loops = outerLoops;
+protected
+  list<DAE.ReductionIterator> iterators;
+  DAE.Exp iter;
+algorithm
+  DAE.REDUCTION(iterators = iterators) := reduction;
+  for it in iterators loop
+    iter := Expression.crefExp(ComponentReferenceBasics.makeCrefIdent(it.id, DAE.T_INTEGER_DEFAULT, {}));
+    loops := (iter, {}, it.exp) :: list(l for l guard not ExpressionBasics.expEqual(Util.tuple31(l), iter) in loops);
+  end for;
+end reductionLoops;
+
+protected function isMathEvent
+  input String name;
+  input list<DAE.Exp> args;
+  output Boolean b;
+algorithm
+  b := match args
+    case {_} then listMember(name, {"integer", "floor", "ceil"});
+    case {_, _} then listMember(name, {"div", "mod", "rem"});
+    else false;
+  end match;
+end isMathEvent;
+
+protected function numMathEventSlots
+  "The number of values that a math function holds between events."
+  input String name;
+  output Integer n;
+algorithm
+  n := match name
+    case "div" then 2;
+    // _event_mod_real also uses index+2 for its _event_floor
+    case "mod" then 3;
+    else 1;
+  end match;
+end numMathEventSlots;
+
+protected function addMathEvent
+  "Adds the zero crossing of a math function and returns the index of its first held value.
+   An equal call has the same index. In loops, the index depends on the iterators."
+  input DAE.Exp call;
+  input list<ForLoop> loops "innermost first";
+  input Integer eqIndex;
+  input BackendDAE.ZeroCrossingSet zeroCrossings;
+  input BackendDAE.Variables globalKnownVars;
+  output DAE.Exp index;
+  input output Integer numMathFunctions;
+protected
+  Absyn.Path path;
+  String name;
+  list<DAE.Exp> args;
+  DAE.CallAttributes attr;
+  list<ForLoop> usedLoops = loopsInExps(loops, {call});
+  list<BackendDAE.ZeroCrossing> zcs;
+  Integer slots;
+algorithm
+  DAE.CALL(path = path as Absyn.IDENT(name), expLst = args, attr = attr) := call;
+  slots := numMathEventSlots(name);
+  index := BackendDAEUtil.slotIndex(numMathFunctions, slots, loopOffset(usedLoops, globalKnownVars));
+  zcs := createLoopCrossings(DAE.CALL(path, listAppend(args, {index}), attr), usedLoops, numMathFunctions, {eqIndex}, globalKnownVars);
+  _ := match zcs
+    local
+      BackendDAE.ZeroCrossing zc;
+    case {zc} guard ZeroCrossings.contains(zeroCrossings, zc) algorithm
+      BackendDAE.ZERO_CROSSING(relation_ = DAE.CALL(expLst = args)) := ZeroCrossings.get(zeroCrossings, zc);
+      index := List.last(args);
+    then ();
+    else algorithm
+      ZeroCrossings.add_list(zeroCrossings, zcs);
+      numMathFunctions := numMathFunctions + slots * sum(ZeroCrossings.zeroCrossingSize(zc) for zc in zcs);
+    then ();
+  end match;
+end addMathEvent;
+
+protected function createLoopCrossings
+  "The zero crossings of an expression in loops: one with iterators if a reduction over a
+   range is involved, otherwise one for each iteration."
+  input DAE.Exp exp;
+  input list<ForLoop> loops "the loops that exp depends on, outermost first";
+  input Integer index "of the first iteration";
+  input list<Integer> occurEquLst;
+  input BackendDAE.Variables globalKnownVars;
+  output list<BackendDAE.ZeroCrossing> zeroCrossings;
+algorithm
+  zeroCrossings := if listEmpty(loops) then {createZeroCrossing(exp, occurEquLst, NONE())}
+    elseif isIterated(loops) then {createZeroCrossing(exp, occurEquLst, SOME(list(loopIterator(l, globalKnownVars) for l in listReverse(loops))))}
+    else createZeroCrossings(replaceIteratorWithStaticValues(exp, loops, index, globalKnownVars), occurEquLst);
+end createLoopCrossings;
+
+protected function isIterated
+  input list<ForLoop> loops;
+  output Boolean b;
+protected
+  list<DAE.Exp> values;
+  DAE.Exp range;
+  Boolean ranges = true, reduction = false;
+algorithm
+  for l in loops loop
+    (_, values, range) := l;
+    ranges := match range
+      case DAE.RANGE() then ranges;
+      else false;
+    end match;
+    reduction := reduction or listEmpty(values);
+  end for;
+  b := ranges and reduction;
+end isIterated;
+
+protected function loopIterator
+  input ForLoop forLoop;
+  input BackendDAE.Variables globalKnownVars;
+  output BackendDAE.SimIterator iterator;
+protected
+  DAE.ComponentRef name;
+  DAE.Exp start_exp, stop_exp;
+  Option<DAE.Exp> step_exp;
+  Integer start, step, stop, size;
+algorithm
+  (DAE.CREF(componentRef = name), _, DAE.RANGE(start = start_exp, step = step_exp, stop = stop_exp)) := forLoop;
+  start := Expression.expInt(BackendDAEUtil.evalExp(start_exp, globalKnownVars));
+  step := Expression.expInt(BackendDAEUtil.evalExp(Util.getOptionOrDefault(step_exp, DAE.ICONST(1)), globalKnownVars));
+  stop := Expression.expInt(BackendDAEUtil.evalExp(stop_exp, globalKnownVars));
+  size := if (if step > 0 then start > stop else start < stop) then 0 else intDiv(stop - start, step) + 1;
+  iterator := BackendDAE.SIM_ITERATOR_RANGE(name, DAE.ICONST(start), DAE.ICONST(step), DAE.ICONST(stop), DAE.ICONST(size), size, {});
+end loopIterator;
 
 protected function replaceIteratorWithStaticValues
   "The innermost loop varies fastest, as in iterationOffset."
   input DAE.Exp inExp;
   input list<ForLoop> inLoops "outermost first";
   input Integer inIndex;
+  input BackendDAE.Variables globalKnownVars;
   output list<DAE.Exp> outZeroCrossings = {};
 protected
   DAE.Exp e, iter, value;
-  Integer index = inIndex;
+  String name;
+  Integer index = inIndex, slots = 1;
 algorithm
-  for subst in iteratorValues(inLoops) loop
+  for subst in iteratorValues(inLoops, globalKnownVars) loop
     e := match inExp
       case DAE.RELATION() then DAE.RELATION(inExp.exp1, inExp.operator, inExp.exp2, index, NONE());
       case DAE.LUNARY() then inExp;
       case DAE.LBINARY() then inExp;
+      case DAE.CALL(path = Absyn.IDENT(name)) guard listMember(name, {"integer", "floor", "ceil", "div", "mod"}) algorithm
+        slots := numMathEventSlots(name);
+      then DAE.CALL(inExp.path, listAppend(List.stripLast(inExp.expLst), {DAE.ICONST(index)}), inExp.attr);
+      case DAE.CALL() then inExp;
       else algorithm
         Error.addInternalError(getInstanceName() + " failed.", sourceInfo());
       then fail();
@@ -1565,7 +1499,7 @@ algorithm
     end for;
     (e, _) := Expression.traverseExpBottomUp(e, resolveIterationIndex, subst);
     outZeroCrossings := e :: outZeroCrossings;
-    index := index + 1;
+    index := index + slots;
   end for;
   outZeroCrossings := listReverseInPlace(outZeroCrossings);
 end replaceIteratorWithStaticValues;
@@ -1577,7 +1511,7 @@ protected function resolveIterationIndex
   output list<tuple<DAE.Exp, DAE.Exp>> outSubst = inSubst;
 protected
   DAE.Exp exp, iter, value;
-  Integer i, j;
+  Integer i, j, n;
 algorithm
   outExp := match inExp
     case DAE.RELATION(optionExpisASUB = SOME((exp, i, j))) algorithm
@@ -1585,32 +1519,29 @@ algorithm
         (iter, value) := s;
         (exp, _) := Expression.replaceExp(exp, iter, value);
       end for;
-    then DAE.RELATION(inExp.exp1, inExp.operator, inExp.exp2, inExp.index + intDiv(evalIterationOffset(exp) - i, j), NONE());
+      (DAE.ICONST(n), _) := ExpressionSimplify.simplify(exp);
+    then DAE.RELATION(inExp.exp1, inExp.operator, inExp.exp2, inExp.index + intDiv(n - i, j), NONE());
     else inExp;
   end match;
 end resolveIterationIndex;
 
-protected function evalIterationOffset
-  input DAE.Exp inExp;
-  output Integer outValue;
-algorithm
-  outValue := match inExp
-    case DAE.BINARY(operator = DAE.ADD()) then evalIterationOffset(inExp.exp1) + evalIterationOffset(inExp.exp2);
-    case DAE.BINARY(operator = DAE.MUL()) then evalIterationOffset(inExp.exp1) * evalIterationOffset(inExp.exp2);
-    else Expression.expInt(inExp);
-  end match;
-end evalIterationOffset;
-
 protected function iteratorValues
   input list<ForLoop> inLoops "outermost first";
+  input BackendDAE.Variables globalKnownVars;
   output list<list<tuple<DAE.Exp, DAE.Exp>>> outIterations = {{}};
 protected
-  DAE.Exp iter;
+  DAE.Exp iter, range;
   list<DAE.Exp> values;
   list<list<tuple<DAE.Exp, DAE.Exp>>> inner_iterations, acc;
 algorithm
   for l in listReverse(inLoops) loop
-    (iter, values, _) := l;
+    (iter, values, range) := l;
+    if listEmpty(values) then
+      values := match range
+        case DAE.ARRAY() then range.array;
+        else BackendDAEUtil.extendRange(range, globalKnownVars);
+      end match;
+    end if;
     inner_iterations := listReverse(outIterations);
     acc := {};
     for v in listReverse(values) loop
@@ -1630,18 +1561,21 @@ protected function iterationOffset
   input BackendDAE.Variables globalKnownVars;
   output tuple<DAE.Exp, Integer, Integer> outOffset;
 protected
-  DAE.Exp iter, start_exp, exp;
-  Option<DAE.Exp> step_exp;
-  list<DAE.Exp> values, terms = {};
+  DAE.Exp iter, range, exp;
+  list<DAE.Exp> terms = {};
   list<tuple<DAE.Exp, Integer, Integer, Integer>> loops = {};
-  Integer stride = 1, step_prod = 1, start, step, coeff, offset = 0;
+  Integer stride = 1, step_prod = 1, start, step, size, coeff, offset = 0;
 algorithm
   for l in listReverse(inLoops) loop
-    (iter, values, DAE.RANGE(start = start_exp, step = step_exp)) := l;
-    start := BackendDAEUtil.expInt(start_exp, globalKnownVars);
-    step := BackendDAEUtil.expInt(Util.getOptionOrDefault(step_exp, DAE.ICONST(1)), globalKnownVars);
+    (iter, _, range) := l;
+    (iter, start, step, size) := match range
+      case DAE.ARRAY() then (positionInList(iter, range.array), 0, 1, listLength(range.array));
+      else algorithm
+        BackendDAE.SIM_ITERATOR_RANGE(start = DAE.ICONST(start), step = DAE.ICONST(step), non_resizable_size = size) := loopIterator(l, globalKnownVars);
+      then (iter, start, step, size);
+    end match;
     loops := (iter, start, step, stride) :: loops;
-    stride := stride * listLength(values);
+    stride := stride * size;
     step_prod := step_prod * step;
   end for;
 
@@ -1659,6 +1593,29 @@ algorithm
 
   outOffset := (exp, offset, step_prod);
 end iterationOffset;
+
+protected function positionInList
+  "if iter == e1 then 0 elseif iter == e2 then 1 ..."
+  input DAE.Exp iter;
+  input list<DAE.Exp> exps;
+  output DAE.Exp position;
+protected
+  Integer i = listLength(exps) - 1;
+algorithm
+  position := DAE.ICONST(i);
+  for e in listRest(listReverse(exps)) loop
+    i := i - 1;
+    position := DAE.IFEXP(DAE.RELATION(iter, DAE.EQUAL(Expression.typeof(e)), e, -1, NONE()), DAE.ICONST(i), position);
+  end for;
+end positionInList;
+
+protected function loopOffset
+  input list<ForLoop> loops "outermost first";
+  input BackendDAE.Variables globalKnownVars;
+  output Option<tuple<DAE.Exp, Integer, Integer>> offset;
+algorithm
+  offset := if listEmpty(loops) then NONE() else SOME(iterationOffset(loops, globalKnownVars));
+end loopOffset;
 
 protected function loopsInExps
   input list<ForLoop> inLoops "innermost first";
@@ -1680,48 +1637,6 @@ algorithm
     end if;
   end for;
 end loopsInExps;
-
-protected function zcIndex
-  input output DAE.Exp relation;
-  input output BackendDAE.ZeroCrossingSet zeroCrossings;
-  input output Integer index;
-  input BackendDAE.ZeroCrossing zc;
-algorithm
-  if ZeroCrossings.contains(zeroCrossings, zc) then
-    BackendDAE.ZERO_CROSSING(relation_=relation) := ZeroCrossings.get(zeroCrossings, zc);
-    return;
-  end if;
-  (relation, index) := match relation
-    local
-
-    case DAE.RELATION()
-      algorithm
-        ZeroCrossings.add(zeroCrossings, zc);
-      then (relation, index+1);
-
-    // math function with one argument and index
-    case DAE.CALL(expLst={_, _})
-      algorithm
-        ZeroCrossings.add(zeroCrossings, zc);
-      then (relation, index+1);
-
-    // _event_mod_real also uses index+2 for its _event_floor
-    case DAE.CALL(path=Absyn.IDENT("mod"), expLst={_, _, _})
-      algorithm
-        ZeroCrossings.add(zeroCrossings, zc);
-      then (relation, index+3);
-
-    // math function with two arguments and index
-    case DAE.CALL(expLst={_, _, _})
-      algorithm
-        ZeroCrossings.add(zeroCrossings, zc);
-      then (relation, index+2);
-
-    else algorithm
-      Error.addInternalError(getInstanceName() + " failed for: " + ExpressionBasics.printExpStr(relation), sourceInfo());
-    then fail();
-  end match;
-end zcIndex;
 
 protected function mergeZeroCrossings "
   Takes a list of zero crossings and if more than one have identical
@@ -1870,10 +1785,8 @@ algorithm
         (stmts2, extraArg) := traverseStmtsForExps(iteratorExp, iteratorexps, e, stmts, inKnvars, extraArg);
       then (DAE.STMT_PARFOR(tp, b1, id1, e, stmts2, loopPrlVars, source), extraArg);
 
-      case DAE.STMT_WHILE(exp=e, statementLst=stmts, source=source) algorithm
-        (stmts2, extraArg) := traverseStmtsExps(stmts, extraArg, inKnvars);
-        (e_1, extraArg) := Expression.traverseExpTopDown(e, collectZCAlgsFor, extraArg);
-      then (DAE.STMT_WHILE(e_1, stmts2, source), extraArg);
+      // A while-statement is implicitly inside noEvent, MLS 3.7 section 11.2.3.
+      case DAE.STMT_WHILE() then (stmt, extraArg);
 
       case DAE.STMT_WHEN(exp=e, conditions=conditions, initialCall=initialCall, statementLst=stmts, elseWhen=NONE(), source=source) algorithm
         // wbraun: statemenents inside when equations can't contain zero-crossings

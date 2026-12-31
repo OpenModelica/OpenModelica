@@ -1,0 +1,108 @@
+// name:     SubClockExpressions
+// keywords: synchronous features, subSample, superSample
+// status:   correct
+// teardown_command: rm -rf SubClockExpressions.Arrays.* SubClockExpressions.Arrays_* SubClockExpressions.Cycle.* SubClockExpressions.Cycle_* SubClockExpressions.Expressions.* SubClockExpressions.Expressions_* SubClockExpressions.Order.* SubClockExpressions.Order_* output.log
+//
+// The sub-clock conversion operators in expressions, with arrays and records,
+// and a sub-partition that needs the results of several other ones.
+//
+
+loadString("
+package SubClockExpressions
+  record R
+    Real a;
+    Real b;
+  end R;
+
+  model Expressions
+    Clock clk = Clock(1, 10);
+    Real a = sample(time, clk);
+    Real d = sample(10*time, clk);
+    Real x(start = 0);
+    Real s1 = subSample(a, 2) + 1;
+    Real s2 = subSample(a, 2) + subSample(d, 2);
+    Real s3 = 2*subSample(a + x, 2);
+    Real s4;
+  equation
+    x = previous(x) + 1;
+    subSample(x, 2) = 2*s4;
+  end Expressions;
+
+  model Arrays
+    Clock clk = Clock(1, 10);
+    Real u[2] = {time, 2*time};
+    Real a[2] = sample(u, clk);
+    Real s1[2] = subSample(a, 2);
+    Real s2[2] = subSample(a, 2) + {1, 2};
+    R ur(a = time, b = 3*time);
+    R r = sample(ur, clk);
+    R s3 = subSample(r, 2);
+  end Arrays;
+
+  model Order
+    Clock clk = Clock(1, 10);
+    Real a = sample(time, clk);
+    Real s1, s2, y;
+  equation
+    s1 = subSample(a, 2);
+    s2 = subSample(a, 3);
+    y = superSample(s1, 2) + 100*superSample(s2, 3);
+  end Order;
+
+  model Cycle
+    Clock clk = Clock(1, 10);
+    Real a = sample(time, clk);
+    Real s = subSample(a, 2);
+    Real b = superSample(s, 2);
+    Real c = a + b;
+  end Cycle;
+end SubClockExpressions;
+"); getErrorString();
+
+echo(false);
+r := simulate(SubClockExpressions.Expressions, stopTime = 0.5);
+echo(true);
+getErrorString();
+// all have the values of the ticks at 0.0, 0.2, 0.4
+{val(s1, 0.05), val(s1, 0.15), val(s1, 0.25), val(s1, 0.35), val(s1, 0.45)};
+{val(s2, 0.05), val(s2, 0.15), val(s2, 0.25), val(s2, 0.35), val(s2, 0.45)};
+{val(s3, 0.05), val(s3, 0.15), val(s3, 0.25), val(s3, 0.35), val(s3, 0.45)};
+{val(s4, 0.05), val(s4, 0.15), val(s4, 0.25), val(s4, 0.35), val(s4, 0.45)};
+
+echo(false);
+r := simulate(SubClockExpressions.Arrays, stopTime = 0.5);
+echo(true);
+getErrorString();
+{val(s1[1], 0.15), val(s1[2], 0.15), val(s1[1], 0.35), val(s1[2], 0.35)};
+{val(s2[1], 0.15), val(s2[2], 0.15), val(s2[1], 0.35), val(s2[2], 0.35)};
+{val(s3.a, 0.15), val(s3.b, 0.15), val(s3.a, 0.35), val(s3.b, 0.35)};
+
+echo(false);
+r := simulate(SubClockExpressions.Order, stopTime = 0.7);
+echo(true);
+getErrorString();
+{val(y, 0.05), val(y, 0.25), val(y, 0.35), val(y, 0.45), val(y, 0.65)};
+
+translateModel(SubClockExpressions.Cycle); getErrorString();
+// Result:
+// true
+// ""
+// true
+// ""
+// {1.0, 1.0, 1.2, 1.2, 1.4}
+// {0.0, 0.0, 2.2, 2.2, 4.4}
+// {2.0, 2.0, 6.4, 6.4, 10.8}
+// {0.5, 0.5, 1.5, 1.5, 2.5}
+// true
+// ""
+// {0.0, 0.0, 0.2, 0.4}
+// {1.0, 2.0, 1.2, 2.4}
+// {0.0, 0.0, 0.2, 0.6000000000000001}
+// true
+// ""
+// {0.0, 0.2, 30.200000000000003, 30.400000000000002, 60.6}
+// false
+// "Error: The variables s have the same clock, but only a part of them can be calculated before variables with another sub-clock that depend on them. Only the new backend (--newBackend) can split such a sub-partition.
+// Error: pre-optimization module clockPartitioning (simulation) failed.
+// "
+// endResult

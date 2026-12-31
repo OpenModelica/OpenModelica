@@ -22,10 +22,9 @@ pub(crate) struct FnCtx {
     /// Whether a call that can raise an error may have run since the error state
     /// was last checked, at the code emitted so far; see [`ErrorChecks`].
     pub(super) checks: ErrorChecks,
-    /// Stack of enclosing loops, innermost last: `(break_level, continue_level)`,
-    /// the `ctrl_depth` values of the loop's break-target and continue-target
-    /// blocks. Drives `break`/`continue` (`STMT_BREAK`/`STMT_CONTINUE`).
-    pub(super) loops: Vec<(u32, u32)>,
+    /// The `ctrl_depth` of the break-target block of each enclosing loop,
+    /// innermost last.
+    pub(super) loops: Vec<u32>,
     /// Where the equation or statement being lowered came from: C reports a model
     /// error at the generated C position, which `-d=gendebugsymbols` rewrites to
     /// this one, and there is no generated C here to name. Rendered only at the
@@ -540,6 +539,11 @@ impl FnCtx {
         self.ctrl_depth
     }
 
+    /// The code before may have raised an error, as at the start of a function.
+    pub(crate) fn assume_unchecked(&mut self) {
+        self.checks.unchecked = true;
+    }
+
     /// Emit an unconditional branch to the structured-control frame that was open
     /// at `target_level` (a recorded `ctrl_depth`). `br 0` is the innermost frame.
     pub(super) fn branch_to(&mut self, target_level: u32) {
@@ -636,31 +640,41 @@ impl FnCtx {
 
     /// Emit `functionStoreDelayed`: `storeDelayedExpression` per `delay(...)`
     /// expression (C's `function_storeDelayed`).
-    pub(crate) fn emit_store_delayed(
-        &mut self,
-        delayed: &[(
-            i32,
-            metamodelica::Ref<DAE::Exp>,
-            metamodelica::Ref<DAE::Exp>,
-            metamodelica::Ref<DAE::Exp>,
-        )],
-    ) -> Result<()> {
-        for (idx, e, d, dmax) in delayed {
+    pub(crate) fn emit_store_delayed(&mut self, delayed: &SimCode::DelayedExpression) -> Result<()> {
+        for (idx, args) in delayed.delayedExps.iter() {
             self.eq = *idx;
-            self.emit(we::Instruction::LocalGet(0));
-            self.emit_thread_data();
-            self.emit(we::Instruction::I32Const(*idx));
-            for exp in [e, d, dmax] {
-                let w = compile_exp(self, exp)?;
-                coerce(self, w, WTy::F64);
-            }
-            const P: VTy = VTy::Ptr;
-            self.emit(Op::CCall(Arc::new(CFn::runtime(
-                "storeDelayedExpression",
-                &[P, P, VTy::I32, VTy::F64, VTy::F64, VTy::F64],
-                None,
-            ))));
+            self.emit_store_delay(&DAE::Exp::ICONST { integer: *idx }, args)?;
         }
+        for (idx, args, iters) in delayed.delayedLoops.iter() {
+            let iters: Vec<_> = iters.iter().collect();
+            generic_calls::emit_loops(self, &iters, &mut |ctx, _| ctx.emit_store_delay(idx, args))?;
+        }
+        Ok(())
+    }
+
+    fn emit_store_delay(
+        &mut self,
+        index: &DAE::Exp,
+        (e, d, dmax): &(
+            metamodelica::Ref<DAE::Exp>,
+            metamodelica::Ref<DAE::Exp>,
+            metamodelica::Ref<DAE::Exp>,
+        ),
+    ) -> Result<()> {
+        self.emit(we::Instruction::LocalGet(0));
+        self.emit_thread_data();
+        let w = compile_exp(self, index)?;
+        coerce(self, w, WTy::I32);
+        for exp in [e, d, dmax] {
+            let w = compile_exp(self, exp)?;
+            coerce(self, w, WTy::F64);
+        }
+        const P: VTy = VTy::Ptr;
+        self.emit(Op::CCall(Arc::new(CFn::runtime(
+            "storeDelayedExpression",
+            &[P, P, VTy::I32, VTy::F64, VTy::F64, VTy::F64],
+            None,
+        ))));
         Ok(())
     }
 

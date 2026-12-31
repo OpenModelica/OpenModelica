@@ -79,19 +79,19 @@ def deserialize_and_set():
 
 def long_delay_buffer(data):
     """Set the length of the delay() buffer past the end of the state."""
-    # C+Rust and wasm: mode, SimData, the String variables (none here), the
+    # C+Rust: mode, SimData, the String variables (none here), the
     # delay() words (has, start, count, length, ...), the schedule, then the
     # lengths of the last two parts and of SimData.
     n_opaque, n_schedule, flat = struct.unpack("<3Q", data[-24:])
     if 4 + flat + n_opaque + n_schedule + 24 == len(data):
         k = 4 + flat + 24
         return data[:k] + struct.pack("<d", 1e9) + data[k + 8:]
-    # C: the history words come last, after their number.
-    w = sizeof(c_size_t)
-    for n in range(1, len(data) // 8):
-        k = len(data) - 8 * n - w
-        if int.from_bytes(data[k:k + w], sys.byteorder) == n:
-            return data[:k + w] + struct.pack("=d", 1e9) + data[k + w + 8:]
+    # C: the history words come last, after their number, which has 4 bytes in wasm.
+    for w in (sizeof(c_size_t), 4):
+        for n in range(1, len(data) // 8):
+            k = len(data) - 8 * n - w
+            if int.from_bytes(data[k:k + w], sys.byteorder) == n:
+                return data[:k + w] + struct.pack("=d", 1e9) + data[k + w + 8:]
     raise ValueError("no history words in the state")
 
 

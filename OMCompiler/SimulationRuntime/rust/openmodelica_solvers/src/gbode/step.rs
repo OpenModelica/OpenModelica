@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use super::conf::CtrlMethod;
 use super::tableau::{GmType, SvpType};
-use super::{GB_MINIMAL_STEP_SIZE, GbStep, Gbode, Ode, ctrl, interp};
+use super::{ActiveStates, GB_MINIMAL_STEP_SIZE, GbStep, Gbode, Ode, ctrl, interp};
 use crate::Result;
 use crate::gbode::math::{abs, pow, sqrt};
 use crate::omclog;
@@ -599,6 +599,7 @@ impl Gbode {
                     self.tv[0] = self.time_right;
                     self.yv[..n].copy_from_slice(&self.y_right);
                     self.kv[..n].copy_from_slice(&self.k_right);
+                    self.log_states(self.time, 0, ActiveStates::All);
                 }
             }
         }
@@ -630,6 +631,7 @@ impl Gbode {
                         return Err(const_step_failed(self.time, self.step_size));
                     }
                     self.step_size *= if self.event_happened { 0.1 } else { 0.5 };
+                    self.log_failed_step();
                     if self.step_size < GB_MINIMAL_STEP_SIZE {
                         return Err(min_step_failed("error still to large"));
                     }
@@ -644,6 +646,7 @@ impl Gbode {
                         return Err(const_step_failed(self.time, self.step_size));
                     }
                     self.step_size *= if self.event_happened { 0.1 } else { 0.5 };
+                    self.log_failed_step();
                     if self.step_size < GB_MINIMAL_STEP_SIZE {
                         return Err(min_step_failed("error still to large"));
                     }
@@ -694,6 +697,10 @@ impl Gbode {
                             omclog::g(self.step_size * 0.5, 0, 16),
                         );
                     }
+                    if self.states_log.is_some() {
+                        self.err_slow = err;
+                        self.log_states(self.time + self.step_size, 1, ActiveStates::All);
+                    }
                     self.stats.err_test_failures += 1;
                     self.step_size *= if self.event_happened { 0.1 } else { 0.5 };
                     continue;
@@ -741,6 +748,7 @@ impl Gbode {
                 }
                 self.opt_step_size = self.step_size;
                 if self.multi_rate && self.n_fast > 0 {
+                    self.log_states(self.time + self.last_step_size, -1, ActiveStates::All);
                     match self.gbodef_main(ode, target)? {
                         super::multirate::InnerStep::Event(te) => {
                             *t = te;
@@ -797,6 +805,7 @@ impl Gbode {
                     omclog::g(self.step_size, 0, 16),
                 );
             }
+            self.log_states(self.time, 0, ActiveStates::All);
             self.time = self.time_right;
             self.y_old.copy_from_slice(&self.y_right);
             for i in (1..self.ring_buffer_size).rev() {

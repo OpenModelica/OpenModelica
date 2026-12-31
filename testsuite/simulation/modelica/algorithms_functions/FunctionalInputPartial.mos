@@ -1,0 +1,209 @@
+// name:     FunctionalInputPartial
+// keywords: function, functional input argument, partial application
+// status:   correct
+// teardown_command: rm -rf FunctionalInputPartial_* FunctionalInputPartial FunctionalInputPartial.exe FunctionalInputPartial.c FunctionalInputPartial.o FunctionalInputPartial.libs FunctionalInputPartial.log FunctionalInputPartial.makefile output.log
+//
+// A partial application of a functional input, and arguments that are functions
+// with functional inputs.
+//
+
+loadString("
+package FunctionalInputPartial
+  partial function F1
+    input Real x;
+    output Real y;
+  end F1;
+  partial function F2
+    input Real x;
+    input Real p;
+    output Real y;
+  end F2;
+  partial function F2Short = F2;
+  partial function FArray
+    input Real x;
+    input Real a[:];
+    output Real y;
+  end FArray;
+  partial function FVector
+    input Real x[:];
+    output Real y[size(x, 1)];
+  end FVector;
+  partial function FVector2
+    input Real x[:];
+    input Real p;
+    output Real y[size(x, 1)];
+  end FVector2;
+  partial function Transform
+    input Real x;
+    input F1 f;
+    output Real y;
+  end Transform;
+
+  function square
+    extends F1;
+  algorithm
+    y := x*x;
+  end square;
+  function power
+    extends F2;
+  algorithm
+    y := x^p;
+  end power;
+  function linear
+    input Real x;
+    input Real p;
+    input Real q;
+    output Real y;
+  algorithm
+    y := x*p + q;
+  end linear;
+  function polynomial
+    extends FArray;
+  algorithm
+    y := a[1] + x*a[2];
+  end polynomial;
+  function scale
+    extends FVector2;
+  algorithm
+    y := p*x;
+  end scale;
+  function twice
+    extends Transform;
+  algorithm
+    y := f(f(x));
+    annotation(Inline = false);
+  end twice;
+
+  function apply
+    input Real x;
+    input F1 f;
+    output Real y;
+  algorithm
+    y := f(x);
+    annotation(Inline = false);
+  end apply;
+  function applyVector
+    input Real x[:];
+    input FVector f;
+    output Real y[size(x, 1)];
+  algorithm
+    y := f(x);
+    annotation(Inline = false);
+  end applyVector;
+  function applyTransform
+    input Real x;
+    input Transform t;
+    input F1 f;
+    output Real y;
+  algorithm
+    y := t(x, f);
+    annotation(Inline = false);
+  end applyTransform;
+
+  function bind
+    input Real x;
+    input F2 g;
+    output Real y;
+  algorithm
+    y := apply(x, function g(p = 3));
+    annotation(Inline = false);
+  end bind;
+  function bindInline
+    input Real x;
+    input F2Short g;
+    output Real y;
+  algorithm
+    y := apply(x, function g(p = 3));
+    annotation(Inline = true);
+  end bindInline;
+  function bindEarlyInline
+    input Real x;
+    input F2 g;
+    output Real y;
+  algorithm
+    y := apply(x, function g(p = 3));
+    annotation(__OpenModelica_EarlyInline = true);
+  end bindEarlyInline;
+  function bindBoth
+    input Real x;
+    input F2 g;
+    input F2 h;
+    output Real y;
+  algorithm
+    y := apply(x, function g(p = 3)) + 100*apply(x, function h(p = 4)) + 10000*h(x, 1);
+    annotation(Inline = false);
+  end bindBoth;
+  function bindArray
+    input Real x;
+    input FArray g;
+    output Real y;
+  algorithm
+    y := apply(x, function g(a = {x, 10}));
+    annotation(Inline = false);
+  end bindArray;
+  function bindVector
+    input Real x[:];
+    input FVector2 g;
+    output Real y[size(x, 1)];
+  algorithm
+    y := applyVector(x, function g(p = 3));
+    annotation(Inline = false);
+  end bindVector;
+  function bindFunction
+    input Real x;
+    input Transform t;
+    input F2 g;
+    output Real y = 0;
+  algorithm
+    for i in 1:2 loop
+      y := y + apply(x, function t(f = function g(p = i)));
+    end for;
+    annotation(Inline = false);
+  end bindFunction;
+
+  function test
+    input Real x;
+    output Real y[11];
+  algorithm
+    y[1] := bind(x, power);
+    y[2] := bind(x, function linear(q = 7));
+    y[3] := bindBoth(x, power, function linear(q = 1));
+    y[4] := bindArray(x, polynomial);
+    y[5:6] := bindVector({x, 5}, scale);
+    y[7] := bindFunction(x, twice, power);
+    y[8] := apply(x, function twice(f = square));
+    y[9] := apply(x, function twice(f = function linear(p = 3, q = 1)));
+    y[10] := applyTransform(x, twice, square);
+    y[11] := apply(x, function applyTransform(t = twice, f = square));
+    annotation(Inline = false);
+  end test;
+
+  model M
+    Real x[11] = test(1 + time);
+    constant Real c[11] = test(2);
+    Real y[11] = c;
+    Real i1 = bindInline(1 + time, function linear(q = 7));
+    Real i2 = bindEarlyInline(1 + time, function linear(q = 7));
+    Real i3 = bindEarlyInline(1 + time, power);
+  end M;
+end FunctionalInputPartial;
+"); getErrorString();
+simulate(FunctionalInputPartial.M, fileNamePrefix = "FunctionalInputPartial"); getErrorString();
+{val(x[1], 1), val(x[2], 1), val(x[3], 1), val(x[4], 1), val(x[5], 1), val(x[6], 1), val(x[7], 1), val(x[8], 1), val(x[9], 1), val(x[10], 1), val(x[11], 1)};
+{val(y[1], 1), val(y[2], 1), val(y[3], 1), val(y[4], 1), val(y[5], 1), val(y[6], 1), val(y[7], 1), val(y[8], 1), val(y[9], 1), val(y[10], 1), val(y[11], 1)};
+{val(i1, 1), val(i2, 1), val(i3, 1)};
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FunctionalInputPartial_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FunctionalInputPartial', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {8.0, 13.0, 30908.0, 22.0, 6.0, 15.0, 18.0, 16.0, 22.0, 16.0, 16.0}
+// {8.0, 13.0, 30908.0, 22.0, 6.0, 15.0, 18.0, 16.0, 22.0, 16.0, 16.0}
+// {13.0, 13.0, 8.0}
+// endResult

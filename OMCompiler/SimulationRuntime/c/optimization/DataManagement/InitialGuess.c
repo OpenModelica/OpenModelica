@@ -43,7 +43,7 @@
 
 
 static int initial_guess_ipopt_cflag(OptData *optData, char* cflags);
-static inline void smallIntSolverStep(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo, const double tstop);
+static inline int smallIntSolverStep(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo, const double tstop);
 static short initial_guess_ipopt_sim(OptData *optData, SOLVER_INFO* solverInfo, const short o);
 static inline void init_ipopt_data(OptData *optData, const short o);
 
@@ -51,7 +51,7 @@ static inline void init_ipopt_data(OptData *optData, const short o);
  *  create initial guess
  *  author: Vitalij Ruge
  **/
-void initial_guess_optimizer(OptData *optData, SOLVER_INFO* solverInfo){
+int initial_guess_optimizer(OptData *optData, SOLVER_INFO* solverInfo){
 
   char *cflags;
   int opt = 1;
@@ -79,8 +79,11 @@ void initial_guess_optimizer(OptData *optData, SOLVER_INFO* solverInfo){
 
   if(opt > 0)
     opt = initial_guess_ipopt_sim(optData, solverInfo, opt);
+  if(opt < 0)
+    return -1;
 
   init_ipopt_data(optData, opt);
+  return 0;
 }
 
 
@@ -151,7 +154,10 @@ static short initial_guess_ipopt_sim(OptData *optData, SOLVER_INFO* solverInfo, 
      }
      while(t < optData->time.t0){
        externalInputUpdate(data);
-       smallIntSolverStep(data, threadData, solverInfo, fmin(t += optData->time.dt[0], optData->time.t0));
+       if(smallIntSolverStep(data, threadData, solverInfo, fmin(t += optData->time.dt[0], optData->time.t0))){
+         op = -1;
+         goto cleanup;
+       }
        printf("\ndone: time[%i] = %g",0,(double)data->localData[0]->timeValue);
        sim_result.emit(&sim_result,data,threadData);
        fprintf(pFile, "%lf ",(double)data->localData[0]->timeValue);
@@ -181,9 +187,12 @@ static short initial_guess_ipopt_sim(OptData *optData, SOLVER_INFO* solverInfo, 
    for(i = 0, k=1; i < nsi; ++i){
      for(j = 0; j < np; ++j, ++k){
        externalInputUpdate(data);
-       if(op==1)
-         smallIntSolverStep(data, threadData, solverInfo, (double)optData->time.t[i][j]);
-       else{
+       if(op==1){
+         if(smallIntSolverStep(data, threadData, solverInfo, (double)optData->time.t[i][j])){
+           op = -1;
+           goto cleanup;
+         }
+       }else{
          rotateRingBuffer(data->simulationData, 1);
          lookupRingBuffer(data->simulationData, (void**) data->localData);
          importStartValues(data, threadData, cflags, (double)optData->time.t[i][j], 0);
@@ -219,6 +228,7 @@ static short initial_guess_ipopt_sim(OptData *optData, SOLVER_INFO* solverInfo, 
     printf("\n========================================================\n");
   }
 
+cleanup:
   dassl_deinitial(data, solverInfo->solverData);
   solverInfo->solverData = (void*)optData;
   sInfo->solverMethod = solverMethod;
@@ -342,7 +352,7 @@ static inline void init_ipopt_data(OptData *optData, const short op){
   free(uLoop);
 }
 
-static inline void smallIntSolverStep(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo, const double tstop){
+static inline int smallIntSolverStep(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo, const double tstop){
   long double a;
   int iter;
   int err;
@@ -365,12 +375,15 @@ static inline void smallIntSolverStep(DATA* data, threadData_t *threadData, SOLV
       a *= 0.5;
       if(++iter >  10){
         printf("\n");
-        warningStreamPrint(OMC_LOG_STDOUT, 0, "Initial guess failure at time %.12g", solverInfo->currentTime);
-        assert(0);
+        errorStreamPrint(OMC_LOG_STDOUT, 0, "The simulation for the initial guess of the optimization failed at time %.12g. "
+                         "Give the inputs start values with which the model can be simulated, or use -ipopt_init=const.",
+                         solverInfo->currentTime);
+        return -1;
       }
     }while(err < 0);
 
     data->callback->updateContinuousSystem(data, threadData);
 
   }
+  return 0;
 }

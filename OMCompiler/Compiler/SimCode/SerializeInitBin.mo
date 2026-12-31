@@ -175,7 +175,7 @@ function write
   input String guid;
   input Boolean fmu = false "only what an FMU reads, for its resources/<prefix>_init.bin";
   input String fileName = "" "<prefix>_init.bin if empty";
-  input Option<SimCode.SimCode> equationsOf = NONE() "the code whose equations the Rust runtime's table describes";
+  input Option<SimCode.SimCode> equationsOf = NONE() "the code whose equations the file describes";
 protected
   Columns c;
   list<Integer> modelFields, experiment;
@@ -465,7 +465,7 @@ algorithm
     (EQ_SECTION_JACOBIAN, code.jacobianEquations)
   } loop
     (section, eqs) := tpl;
-    for eq in eqs loop
+    for eq in SimCodeCodegenUtil.sortEqSystems(eqs) loop
       equationEntries(eq, section, EQ_TAG_ASSIGN, c);
     end for;
   end for;

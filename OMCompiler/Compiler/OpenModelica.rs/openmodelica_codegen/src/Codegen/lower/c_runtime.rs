@@ -78,6 +78,20 @@ fn emit_held(ctx: &mut FnCtx) -> Result<()> {
     Ok(())
 }
 
+/// The address of the entry of a relation in `region`. The relation of a loop
+/// has the index in the local `dyn_index`.
+fn emit_relation_addr(ctx: &mut FnCtx, region: CRegion, index: i32, dyn_index: Option<u32>) -> Result<we::MemArg> {
+    ctx.emit_c_base(region)?;
+    Ok(match dyn_index {
+        Some(local) => {
+            ctx.emit(we::Instruction::LocalGet(local));
+            ctx.emit(Op::PtrIndex(4));
+            mem_arg(0, 2)
+        }
+        None => mem_arg(index as u32 * 4, 2),
+    })
+}
+
 /// `relation` and `relationhysteresis` (simulation/solver/model_help.h) for the
 /// relation `index` of an equation.
 pub(super) fn emit_relation(
@@ -100,18 +114,7 @@ pub(super) fn emit_relation(
     };
     let zc = Arc::new(CFn::runtime(zc, ZC_PARAMS, Some(VTy::I32)));
     let real = relation_is_real(op)? && !time_event;
-    // The relation of a loop has the index in the local `dyn_index`.
-    let addr = |ctx: &mut FnCtx, region: CRegion| -> Result<we::MemArg> {
-        ctx.emit_c_base(region)?;
-        Ok(match dyn_index {
-            Some(local) => {
-                ctx.emit(I::LocalGet(local));
-                ctx.emit(Op::PtrIndex(4));
-                mem_arg(0, 2)
-            }
-            None => mem_arg(index as u32 * 4, 2),
-        })
-    };
+    let addr = |ctx: &mut FnCtx, region: CRegion| emit_relation_addr(ctx, region, index, dyn_index);
     let (a, b, res) = (
         ctx.alloc_temp(WTy::F64),
         ctx.alloc_temp(WTy::F64),
@@ -321,11 +324,9 @@ pub(crate) fn emit_profile_block(ctx: &mut FnCtx, eq: i32) -> Result<()> {
         c_offset!(E, profileBlockIndex),
         c_offset!(E, parent),
         c_offset!(E, numVar),
-        c_offset!(E, numVarUsed),
     ];
     let mut fields: Vec<(u32, VTy)> = ints.iter().map(|o| (*o as u32, VTy::I32)).collect();
     fields.push((c_offset!(E, vars) as u32, VTy::Ptr));
-    fields.push((c_offset!(E, varsUsed) as u32, VTy::Ptr));
     fields.sort_by_key(|(o, _)| *o);
     ctx.emit(Op::CCall(Arc::new(CFn {
         name: "modelInfoGetEquation".into(),
@@ -389,10 +390,7 @@ pub(crate) fn c_struct(fields: &FlatFields) -> CAgg {
 }
 
 fn c_struct_of(t: &SigTy) -> Option<Arc<CAgg>> {
-    if c_arrays::value_array(t).is_some()
-        || c_arrays::record_array(t).is_some()
-        || c_arrays::struct_record_array(t).is_some()
-    {
+    if c_arrays::base_array_type(t) {
         return Some(c_arrays::base_array());
     }
     if let Some(f) = flat_fields(t) {
@@ -465,20 +463,13 @@ pub(crate) fn c_function(f: &SimCodeFunction::Function::Function) -> Option<(Str
     ))
 }
 
-/// Whether native code passes a value of this type: a scalar or a record of
-/// scalars.
-/// [`c_value`], or an array that an input of a function only passes.
-pub(crate) fn c_param(t: &SigTy) -> bool {
-    c_value(t) || c_arrays::struct_record_array(t).is_some()
-}
-
+/// Whether native code passes a value of this type.
 pub(crate) fn c_value(t: &SigTy) -> bool {
     matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str)
         || flat_fields(t).is_some()
-        || c_arrays::value_array(t).is_some()
+        || c_arrays::base_array_type(t)
         || c_records::struct_record(t).is_some()
         || c_closures::lowered(t)
-        || c_arrays::record_array(t).is_some()
 }
 
 /// `f`'s key for [`compile_call`], its C name, and the types of its inputs and
@@ -505,7 +496,7 @@ pub(crate) fn c_function_sig(
         Some(o) => var_sigtys(o).ok()?,
         None => Vec::new(),
     };
-    if !params.iter().all(c_param) || !results.iter().all(c_value) {
+    if !params.iter().chain(&results).all(c_value) {
         return None;
     }
     let mut c_name = String::from("omc_");
@@ -527,10 +518,7 @@ pub(super) fn push_arg(ctx: &mut FnCtx, a: &DAE::Exp, p: &SigTy, strings: &mut V
         ctx.emit(we::Instruction::LocalGet(clo));
         return Ok(());
     }
-    if c_arrays::value_array(p).is_some()
-        || c_arrays::record_array(p).is_some()
-        || c_arrays::struct_record_array(p).is_some()
-    {
+    if c_arrays::base_array_type(p) {
         let arr = c_arrays::compile_array(ctx, a)?;
         ctx.emit(we::Instruction::LocalGet(arr));
         return Ok(());
@@ -670,13 +658,8 @@ pub(super) fn emit_call_values(
             let slot = c_records::record_slot(ctx, r)?;
             c_records::release_before(ctx, r, slot)?;
             slots.push((k, slot));
-        } else if c_arrays::value_array(r).is_some() {
+        } else if c_arrays::base_array_type(r) {
             let slot = c_arrays::temp_of(ctx, r)?;
-            slots.push((k, slot));
-        } else if c_arrays::record_array(r).is_some() {
-            let slot = c_arrays::array_slot(ctx)?;
-            ctx.emit(we::Instruction::LocalGet(slot));
-            ctx.emit(c_arrays::call("omc_array_release", &[c_arrays::A::P], None));
             slots.push((k, slot));
         } else if k > 0 || flat_fields(r).is_some() {
             let slot = ctx.alloc_temp(VTy::Ptr);
@@ -749,10 +732,7 @@ pub(super) fn emit_call_values(
                     .find(|(j, _)| *j == k)
                     .map(|(_, s)| *s)
                     .ok_or("Codegen: output slot missing (internal error)")?;
-                match c_arrays::value_array(r).is_some()
-                    || c_arrays::record_array(r).is_some()
-                    || c_records::struct_record(r).is_some()
-                {
+                match c_arrays::base_array_type(r) || c_records::struct_record(r).is_some() {
                     true => outs.push(vec![slot]),
                     false => outs.push(load_value(ctx, slot, r)),
                 }
@@ -805,16 +785,13 @@ pub(super) fn emit_noretcall(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<bool> {
         release_string(ctx, s);
         return Ok(true);
     }
-    if attr.builtin || attr.isFunctionPointerCall {
+    if attr.builtin {
         return Ok(false);
     }
-    let mangled = mangle(path)?;
-    let Some(functions) = ctx.c_function(&mangled) else {
+    let Some((outs, results)) = emit_tuple_call(ctx, path, expLst, attr, &|_| false)? else {
         return Ok(false);
     };
-    let f = &functions[&mangled];
-    let outs = emit_function_call_values(ctx, f, expLst, &attr.ty, &|_| false)?;
-    if f.results.first() == Some(&SigTy::Str) {
+    if results.first() == Some(&SigTy::Str) {
         release_string(ctx, outs[0][0]);
     }
     Ok(true)
@@ -837,6 +814,30 @@ pub(super) fn compile_tsub(
     Ok(Some(r.wty()))
 }
 
+/// The outputs of a call of a generated function or of a function value, as
+/// [`emit_function_call_values`] gives them, and their types; `None` for others.
+pub(super) fn emit_tuple_call(
+    ctx: &mut FnCtx,
+    path: &Absyn::Path,
+    args: &List<metamodelica::Ref<DAE::Exp>>,
+    attr: &DAE::CallAttributes,
+    used: &dyn Fn(usize) -> bool,
+) -> Result<Option<(Vec<Vec<u32>>, Vec<SigTy>)>> {
+    if attr.isFunctionPointerCall {
+        let Absyn::Path::IDENT { name } = path else {
+            return Err("Codegen: call of a function value not lowered");
+        };
+        return c_closures::emit_call_values(ctx, name, args, &attr.ty, used).map(Some);
+    }
+    let mangled = mangle(path)?;
+    let Some(functions) = ctx.c_function(&mangled) else {
+        return Ok(None);
+    };
+    let f = &functions[&mangled];
+    let outs = emit_function_call_values(ctx, f, args, &attr.ty, used)?;
+    Ok(Some((outs, f.results.clone())))
+}
+
 /// Output `ix` of a call whose type `accept` takes, in locals (one per field
 /// of a flat record); a String first output that is dropped is released.
 /// `None` if the function is not lowered.
@@ -848,25 +849,18 @@ pub(super) fn tsub_output(
     ix: i32,
     accept: impl Fn(&SigTy) -> bool,
 ) -> Result<Option<(Vec<u32>, SigTy)>> {
-    if attr.builtin || attr.isFunctionPointerCall {
+    if attr.builtin {
         return Ok(None);
     }
-    let mangled = mangle(path)?;
-    let Some(functions) = ctx.c_function(&mangled) else {
+    let k = usize::try_from(ix - 1).map_err(|_| "Codegen: tuple subscript out of range")?;
+    let Some((outs, results)) = emit_tuple_call(ctx, path, args, attr, &|j| j == k)? else {
         return Ok(None);
     };
-    let f = &functions[&mangled];
-    let k = usize::try_from(ix - 1).map_err(|_| "Codegen: tuple subscript out of range")?;
-    let r = f
-        .results
-        .get(k)
-        .cloned()
-        .ok_or("Codegen: tuple subscript out of range")?;
+    let r = results.get(k).cloned().ok_or("Codegen: tuple subscript out of range")?;
     if !accept(&r) {
         return Err("Codegen: tuple subscript of this type not lowered");
     }
-    let outs = emit_function_call_values(ctx, f, args, &attr.ty, &|j| j == k)?;
-    if k > 0 && f.results[0] == SigTy::Str {
+    if k > 0 && results[0] == SigTy::Str {
         release_string(ctx, outs[0][0]);
     }
     Ok(Some((outs[k].clone(), r)))
@@ -874,7 +868,7 @@ pub(super) fn tsub_output(
 
 /// An `if` whose condition almost never holds: the `nop` in front marks it, as
 /// `errors::emit_unlikely_if` does for a wasm module.
-fn emit_unlikely_if(ctx: &mut FnCtx, bt: we::BlockType) {
+pub(super) fn emit_unlikely_if(ctx: &mut FnCtx, bt: we::BlockType) {
     ctx.emit(we::Instruction::Nop);
     ctx.emit(we::Instruction::If(bt));
 }
@@ -999,6 +993,13 @@ fn emit_string_variable(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<bool> {
             if exp_sigty(exp).is_ok_and(|t| c_arrays::value_array(&t).is_some_and(|(e, _)| *e == SigTy::Str)) =>
         {
             c_arrays::string_asub(ctx, exp, sub)?;
+        }
+        DAE::Exp::CALL { path, expLst, .. } if matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "scalar") =>
+        {
+            let argv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
+            if c_arrays::compile_builtin(ctx, "scalar", &argv)? != Some(SigTy::Str) {
+                return Err(STRING_NOT_LOWERED);
+            }
         }
         // A String member of a record variable of a function.
         DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_some() && c_records::is_member(ctx, componentRef) => {
@@ -1460,7 +1461,7 @@ pub(super) fn emit_function_assert(
     let c = compile_exp(ctx, cond)?;
     coerce(ctx, c, WTy::I32);
     ctx.emit(I::I32Eqz);
-    ctx.emit(I::If(we::BlockType::Empty));
+    emit_unlikely_if(ctx, we::BlockType::Empty);
     let message = emit_string(ctx, msg)?;
     let (name, inputs) = ctx.assert_fn.clone().unwrap_or_default();
     let message_only = inputs.is_empty() && matches!(&**cond, DAE::Exp::BCONST { bool: false });
@@ -2040,9 +2041,16 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
                     super::sim_access::emit_sim_flat_index(ctx, &group.dims, &subs)?;
                     ctx.emit(we::Instruction::LocalSet(l));
                     // Without resizable arrays the start values of all elements are in
-                    // the static data of the first one, as in C.
+                    // the static data of the first one, as in C. Scalarized, every
+                    // element has its own static data.
                     if c.keys.is_empty() {
                         let (region, rel) = c.resolve(plain_off(group.base_off)?)?;
+                        if c.entries.is_empty() {
+                            let sd = static_data_at(ctx, group.wty, region, None, rel, None)?;
+                            ctx.emit(we::Instruction::LocalGet(l));
+                            ctx.emit(Op::PtrIndex(sd.size));
+                            return Ok(sd);
+                        }
                         return static_data_at(ctx, group.wty, region, None, rel, Some(l));
                     }
                     elem_at = Some(l);
@@ -2624,6 +2632,7 @@ pub(super) fn emit_relation_zc(
     op: &DAE::Operator,
     e2: &metamodelica::Ref<DAE::Exp>,
     index: i32,
+    dyn_index: Option<u32>,
     time_event: bool,
 ) -> Result<WTy> {
     use super::c_data::mark_relations_outside;
@@ -2636,9 +2645,9 @@ pub(super) fn emit_relation_zc(
         O::GREATEREQ { .. } => (I::F64Ge, "GreaterEqZC"),
         _ => return compile_relation_fresh(ctx, e1, op, e2),
     };
-    let at = mem_arg(index as u32 * 4, 2);
+    let addr = |ctx: &mut FnCtx, region: CRegion| emit_relation_addr(ctx, region, index, dyn_index);
     if time_event {
-        ctx.emit_c_base(CRegion::StoredRelations)?;
+        let at = addr(ctx, CRegion::StoredRelations)?;
         ctx.emit(I::I32Load(at));
         return Ok(WTy::I32);
     }
@@ -2667,7 +2676,7 @@ pub(super) fn emit_relation_zc(
         coerce(ctx, w, WTy::F64);
         ctx.emit(I::LocalSet(t));
     }
-    ctx.emit_c_base(CRegion::StoredRelations)?;
+    let at = addr(ctx, CRegion::StoredRelations)?;
     ctx.emit(I::I32Load(at));
     ctx.emit(I::LocalSet(direction));
     info_field(ctx, mark_relations_outside())?;
@@ -2681,7 +2690,7 @@ pub(super) fn emit_relation_zc(
     };
     // mark && relationsSettled[index] == direction && a == b
     ctx.emit(I::LocalGet(mark));
-    ctx.emit_c_base(CRegion::RelationsSettled)?;
+    let at = addr(ctx, CRegion::RelationsSettled)?;
     ctx.emit(I::I32Load(at));
     ctx.emit(I::LocalGet(direction));
     ctx.emit(I::I32Eq);
@@ -2711,7 +2720,7 @@ pub(super) fn emit_relation_zc(
     ctx.emit(I::LocalGet(direction));
     ctx.emit(I::I32Eq);
     ctx.emit(I::If(we::BlockType::Empty));
-    ctx.emit_c_base(CRegion::RelationsOutside)?;
+    let at = addr(ctx, CRegion::RelationsOutside)?;
     ctx.emit(I::LocalGet(direction));
     ctx.emit(I::I32Store(at));
     ctx.emit(I::End);
@@ -2995,12 +3004,15 @@ pub(super) fn store_string(ctx: &mut FnCtx, target: &DAE::Exp, value: u32) -> Re
 
 /// `functionUpdateBoundVariableAttributesFunctionsSimpleAssign`: the value of
 /// the `min`, `max` or `nominal` attribute of the variable `cref`, which an
-/// array expression sets per element and a scalar one for all.
+/// array expression sets per element and a scalar one for all. In scalarized
+/// code an array expression is for the elements of an array, which have
+/// consecutive entries from the one of `cref`, the first element.
 pub(crate) fn emit_attribute_assign(
     ctx: &mut FnCtx,
     cref: &DAE::ComponentRef,
     exp: &DAE::Exp,
     attribute: &str,
+    scalarized: bool,
 ) -> Result<()> {
     use super::c_arrays::{A, call};
     use super::c_data::abi::{DATA, MODEL_DATA, STATIC_INTEGER_DATA, STATIC_REAL_DATA};
@@ -3075,8 +3087,92 @@ pub(crate) fn emit_attribute_assign(
     ctx.emit(I::I32Add);
     ctx.emit(I::LocalSet(attr));
     let elem = if integer { SigTy::Int } else { SigTy::Real };
+    let kind = if integer { A::I } else { A::F };
     let is_array = exp_sigty(exp).is_ok_and(|t| super::c_arrays::scalar_array(&t).is_some());
     let len = ctx.alloc_temp(WTy::I32);
+    // The attribute of `data` gets `len` elements.
+    let resize = |ctx: &mut FnCtx| {
+        ctx.emit(I::LocalGet(attr));
+        ctx.emit(call("omc_array_nr_of_elements_p", &[A::P], Some(A::I)));
+        ctx.emit(I::LocalGet(len));
+        ctx.emit(I::I32Ne);
+        ctx.emit(I::If(we::BlockType::Empty));
+        ctx.emit(I::LocalGet(attr));
+        ctx.emit(call("omc_array_release", &[A::P], None));
+        ctx.emit(I::LocalGet(attr));
+        ctx.emit(I::LocalGet(len));
+        ctx.emit(call(format!("simple_alloc_1d_{ty}_array"), &[A::P, A::I], None));
+        ctx.emit(I::End);
+    };
+    let finish = |ctx: &mut FnCtx| {
+        if attribute == "nominal" {
+            ctx.emit(I::LocalGet(data));
+            ctx.emit(I::I32Const(attrs_off as i32));
+            ctx.emit(I::I32Add);
+            ctx.emit(I::LocalGet(data));
+            ctx.emit(Op::PtrLoad(name_off as u32));
+            ctx.emit(call("normalizeNominal", &[A::P, A::P], None));
+        }
+        ctx.emit(Op::CStr(attribute.into()));
+        ctx.emit(I::LocalGet(attr));
+        ctx.emit(I::I32Const(integer as i32));
+        // `numberOfDimensions == 0`, a size_t.
+        ctx.emit(I::LocalGet(data));
+        ctx.emit(Op::PtrLoad(dims_off as u32));
+        ctx.emit(I::I32Eqz);
+        ctx.emit(I::LocalGet(data));
+        ctx.emit(Op::PtrLoad(name_off as u32));
+        ctx.emit(call("omc_attribute_message", &[A::P, A::P, A::I, A::I, A::P], None));
+    };
+    if scalarized && is_array {
+        let arr = super::c_arrays::compile_array(ctx, exp)?;
+        let (n, k, first) = (
+            ctx.alloc_temp(WTy::I32),
+            ctx.alloc_temp(WTy::I32),
+            ctx.alloc_temp(VTy::Ptr),
+        );
+        ctx.emit(I::LocalGet(arr));
+        ctx.emit(call("omc_array_nr_of_elements_p", &[A::P], Some(A::I)));
+        ctx.emit(I::LocalSet(n));
+        ctx.emit(I::LocalGet(data));
+        ctx.emit(I::LocalSet(first));
+        ctx.emit(I::I32Const(1));
+        ctx.emit(I::LocalSet(len));
+        ctx.emit(I::I32Const(0));
+        ctx.emit(I::LocalSet(k));
+        ctx.emit(I::Block(we::BlockType::Empty));
+        ctx.emit(I::Loop(we::BlockType::Empty));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(I::LocalGet(n));
+        ctx.emit(I::I32GeS);
+        ctx.emit(I::BrIf(1));
+        ctx.emit(I::LocalGet(first));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(Op::PtrIndex(size as u32));
+        ctx.emit(I::LocalSet(data));
+        ctx.emit(I::LocalGet(data));
+        ctx.emit(I::I32Const(field as i32));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(attr));
+        resize(ctx);
+        ctx.emit(I::LocalGet(arr));
+        ctx.emit(Op::PtrLoad(c_arrays::data_off()));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(Op::PtrIndex(c_arrays::elem_size(&elem)));
+        ctx.emit(scalar_load(elem.vty(), 0));
+        ctx.emit(I::I32Const(0));
+        ctx.emit(I::LocalGet(attr));
+        ctx.emit(call(format!("put_{ty}_element"), &[kind, A::I, A::P], None));
+        finish(ctx);
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(I::I32Const(1));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(k));
+        ctx.emit(I::Br(0));
+        ctx.emit(I::End);
+        ctx.emit(I::End);
+        return Ok(());
+    }
     let (value, scalar) = match is_array {
         true => {
             let arr = super::c_arrays::compile_array(ctx, exp)?;
@@ -3095,23 +3191,12 @@ pub(crate) fn emit_attribute_assign(
             (v, Some(v))
         }
     };
-    ctx.emit(I::LocalGet(attr));
-    ctx.emit(call("omc_array_nr_of_elements_p", &[A::P], Some(A::I)));
-    ctx.emit(I::LocalGet(len));
-    ctx.emit(I::I32Ne);
-    ctx.emit(I::If(we::BlockType::Empty));
-    ctx.emit(I::LocalGet(attr));
-    ctx.emit(call("omc_array_release", &[A::P], None));
-    ctx.emit(I::LocalGet(attr));
-    ctx.emit(I::LocalGet(len));
-    ctx.emit(call(format!("simple_alloc_1d_{ty}_array"), &[A::P, A::I], None));
-    ctx.emit(I::End);
+    resize(ctx);
     match scalar {
         Some(v) => {
             ctx.emit(I::LocalGet(v));
             ctx.emit(I::I32Const(0));
             ctx.emit(I::LocalGet(attr));
-            let kind = if integer { A::I } else { A::F };
             ctx.emit(call(format!("put_{ty}_element"), &[kind, A::I, A::P], None));
         }
         None => {
@@ -3121,23 +3206,6 @@ pub(crate) fn emit_attribute_assign(
             ctx.emit(call(format!("copy_{ty}_array_data_mem"), &[A::Arr, A::P], None));
         }
     }
-    if attribute == "nominal" {
-        ctx.emit(I::LocalGet(data));
-        ctx.emit(I::I32Const(attrs_off as i32));
-        ctx.emit(I::I32Add);
-        ctx.emit(I::LocalGet(data));
-        ctx.emit(Op::PtrLoad(name_off as u32));
-        ctx.emit(call("normalizeNominal", &[A::P, A::P], None));
-    }
-    ctx.emit(Op::CStr(attribute.into()));
-    ctx.emit(I::LocalGet(attr));
-    ctx.emit(I::I32Const(integer as i32));
-    // `numberOfDimensions == 0`, a size_t.
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(Op::PtrLoad(dims_off as u32));
-    ctx.emit(I::I32Eqz);
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(Op::PtrLoad(name_off as u32));
-    ctx.emit(call("omc_attribute_message", &[A::P, A::P, A::I, A::I, A::P], None));
+    finish(ctx);
     Ok(())
 }

@@ -64,7 +64,8 @@ ScaleDraw::ScaleDraw(bool prefixLabel, Plot *pParent)
 /*!
  * \brief ScaleDraw::label
  * Override QwtAbstractScaleDraw::label since the default implementation uses 6 as precision value.
- * Fixes Ticket #2696.
+ * Fixes Ticket #2696. Uses more digits if two ticks would get the same label. If the labels would be too long,
+ * only the tick with the roundest value shows it, and the others the difference to it.
  * \param value -  the actual value.
  * \return the display representation of the value.
  */
@@ -86,12 +87,63 @@ QwtText ScaleDraw::label(double value) const
     }
   }
 
-  if (mpParentPlot->getParentPlotWindow()->getPrefixUnits() && mPrefixLabel && !mpParentPlot->getPlotCurvesList().isEmpty()
-      && !mpParentPlot->getParentPlotWindow()->isPlotParametric() && !mpParentPlot->getParentPlotWindow()->isPlotArrayParametric()) {
+  PlotWindow *pPlotWindow = mpParentPlot->getParentPlotWindow();
+  const bool timeAxis = pPlotWindow->isPlot() || pPlotWindow->isPlotAll() || pPlotWindow->isPlotInteractive();
+  const QString timeUnit = pPlotWindow->getTimeUnit();
+  if (pPlotWindow->getPrefixUnits() && mPrefixLabel && !mpParentPlot->getPlotCurvesList().isEmpty()
+      && timeAxis && (timeUnit.isEmpty() || Plot::prefixableUnit(timeUnit))) {
     Plot::getUnitPrefixAndExponent(scaleDiv().lowerBound(), scaleDiv().upperBound(), mUnitPrefix, mExponent);
     value = value / qPow(10, mExponent);
   }
-  return QLocale().toString(value, 'g', 4);
+  const int digits = labelDigits();
+  if (digits > 6) {
+    const double base = roundestTick(digits) / qPow(10, mExponent);
+    const QString difference = QLocale().toString(value - base, 'g', 4);
+    if (difference != "0") {
+      return value > base ? "+" + difference : difference;
+    }
+    return QwtText(QString("<b><u>%1</u></b>").arg(QLocale().toString(value, 'g', digits)), QwtText::RichText);
+  }
+  return QLocale().toString(value, 'g', digits);
+}
+
+/*!
+ * \brief ScaleDraw::labelDigits
+ * \return the number of significant digits that the labels of the major ticks need.
+ */
+int ScaleDraw::labelDigits() const
+{
+  const int defaultDigits = 4;
+  const QList<double> ticks = scaleDiv().ticks(QwtScaleDiv::MajorTick);
+  if (ticks.size() < 2) {
+    return defaultDigits;
+  }
+  const double step = qAbs(ticks.last() - ticks.first()) / (ticks.size() - 1);
+  const double largest = qMax(qAbs(ticks.first()), qAbs(ticks.last()));
+  if (!(step > 0)) {
+    return defaultDigits;
+  }
+  // no exponent for values below one million
+  const int integerDigits = largest >= 1 && largest < 1e6 ? qFloor(std::log10(largest)) + 1 : 0;
+  return qBound(qMax(defaultDigits, integerDigits), qFloor(std::log10(largest)) - qFloor(std::log10(step)) + 2, 15);
+}
+
+/*!
+ * \brief ScaleDraw::roundestTick
+ * \param digits - the number of significant digits that the labels need.
+ * \return the major tick with the fewest significant digits.
+ */
+double ScaleDraw::roundestTick(int digits) const
+{
+  const QList<double> ticks = scaleDiv().ticks(QwtScaleDiv::MajorTick);
+  for (int n = 1; n < digits; ++n) {
+    for (double tick : ticks) {
+      if (QString::number(tick, 'g', n).toDouble() == QString::number(tick, 'g', digits).toDouble()) {
+        return tick;
+      }
+    }
+  }
+  return ticks.first();
 }
 
 /*!

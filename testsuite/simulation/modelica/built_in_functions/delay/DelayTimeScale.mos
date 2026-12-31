@@ -1,0 +1,43 @@
+// name:     DelayTimeScale
+// keywords: builtin delay, event, start time
+// status: correct
+// teardown_command: rm -rf DelayTimeScale DelayTimeScale.exe DelayTimeScale.[chlwx]* DelayTimeScale.makefile DelayTimeScale.o DelayTimeScale_* DelayStartTime* *.log
+//
+// delay() and the location of events in simulations of nanoseconds, and delay()
+// with a start time that is set at run time.
+
+loadString("
+model DelayTimeScale
+  parameter Real s = 1e-9;
+  Real u = sin(20*time/s);
+  Real y = delay(u, 0.1*s);
+  Real error = if time < 0.1*s then y else y - sin(20*(time/s - 0.1));
+  Real maxError(start = 0, fixed = true);
+  Real step = delay(if time > 0.35*s then 1 else 0, 0.2*s);
+  discrete Real tStep(start = 0, fixed = true);
+equation
+  when sample(0.15*s, 0.01*s) then
+    maxError = max(pre(maxError), abs(error));
+  end when;
+  when step > 0.5 then
+    tStep = time/s;
+  end when;
+end DelayTimeScale;
+
+model DelayStartTime
+  Real y = delay(time, 0.5);
+end DelayStartTime;
+"); getErrorString();
+echo(false);
+simulate(DelayTimeScale, stopTime = 1e-9, numberOfIntervals = 1000); getErrorString();
+print("maximum error < 1e-6: " + String(val(maxError, 1e-9) < 1e-6) + "\n");
+print("delayed step: " + String(val(tStep, 1e-9), significantDigits = 5) + "\n");
+simulate(DelayStartTime, stopTime = 2, simflags = "-startTime=1"); getErrorString();
+print("y(1.2) = " + String(val(y, 1.2)) + ", y(1.75) = " + String(val(y, 1.75), significantDigits = 6) + "\n");
+// Result:
+// true
+// ""
+// maximum error < 1e-6: true
+// delayed step: 0.55
+// y(1.2) = 1, y(1.75) = 1.25
+// endResult

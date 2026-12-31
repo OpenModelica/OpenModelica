@@ -70,6 +70,7 @@ simulate(IdentityRealCast.Mixed); getErrorString();
 val(k[1,1], 0.5); val(y[2,2], 0.5); val(y[1,2], 0.5); val(w[1,1], 0.5); getErrorString();
 
 setCommandLineOptions("--generateDynamicJacobian=symbolic"); getErrorString();
+setCommandLineOptions("-d=symjacdump"); getErrorString();
 simulate(IdentityRealCast.State); getErrorString();
 val(z[1], 1.0); getErrorString();
 
@@ -248,6 +249,68 @@ val(z[1], 1.0); getErrorString();
 // ""
 // true
 // ""
+// true
+// ""
+// #################################################
+//
+//     [symjacdump] Creating symbolic Jacobians:
+//
+// #################################################
+//
+// ================================
+//   (1) Continuous ODE Partition
+// ================================
+//
+// BLOCK 1: Single Strong Component (status = Solve.EXPLICIT, size = 4)
+// ----------------------------------------------------------------------
+// ### Variable:
+// 	Real[2, 2] $FUN_1
+// ### Equation:
+// 	[ARRY] (4) $FUN_1 = identity(2); ($RES_AUX_1)
+//
+// --- Alias of INI[1 | 2] ---
+// BLOCK 2: Single Strong Component (status = Solve.EXPLICIT, size = 2)
+// ----------------------------------------------------------------------
+// ### Variable:
+// 	Real[2] $DER.z
+// ### Equation:
+// 	[ARRY] (2) $DER.z = -$FUN_1*z; ($RES_SIM_0)
+//
+// ###################################
+//
+//     [ODE] Jacobian ODE_JAC: ODE
+//
+// ###################################
+//
+// Partial Derivative Variables (2/6)
+// ************************************
+// (1)       [JVAR] (2) Real[2] $pDER_ODE_JAC.$DER.z
+// (2)       [JTMP] (4) Real[2, 2] $pDER_ODE_JAC.$FUN_1
+//
+// Seed Variables (1/2)
+// **********************
+// (1)       [SEED] (2) Real[2] $SEED_ODE_JAC.z
+//
+// BLOCK 1: Single Strong Component (status = Solve.EXPLICIT, size = 4)
+// ----------------------------------------------------------------------
+// ### Variable:
+// 	Real[2, 2] $pDER_ODE_JAC.$FUN_1
+// ### Equation:
+// 	[ARRY] (4) $pDER_ODE_JAC.$FUN_1 = fill(0.0, 2, 2); ($RES_ODE_JAC_0)
+//
+// BLOCK 2: Single Strong Component (status = Solve.EXPLICIT, size = 2)
+// ----------------------------------------------------------------------
+// ### Variable:
+// 	Real[2] $pDER_ODE_JAC.$DER.z
+// ### Equation:
+// 	[ARRY] (2) $pDER_ODE_JAC.$DER.z = -($pDER_ODE_JAC.$FUN_1*z .+ $FUN_1*$SEED_ODE_JAC.z); ($RES_ODE_JAC_1)
+//
+// =============================
+//   SPARSITY Adjacency Matrix
+// =============================
+//
+// 0  | {2} .$RES_SIM_0 ...{$pDER_ODE_JAC.$DER.z} ... {$SEED_ODE_JAC.z[{-}+]}
+//
 // record SimulationResult
 //     resultFile = "IdentityRealCast.State_res.mat",
 //     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'IdentityRealCast.State', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",

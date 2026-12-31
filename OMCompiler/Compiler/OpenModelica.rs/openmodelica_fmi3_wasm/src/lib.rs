@@ -71,14 +71,13 @@ struct Logger {
     cats: u32,
 }
 
-static mut LOGGER: Logger = Logger {
-    name: String::new(),
-    cats: 0,
-};
-
-/// The sink is a bare `fn(&str)`, so its context is a static (wasm, single-threaded).
-fn logger() -> &'static mut Logger {
-    unsafe { &mut *core::ptr::addr_of_mut!(LOGGER) }
+/// The sink is a bare `fn(&str)`, so its context is a static. Instances can run in
+/// parallel threads.
+fn with_logger<R>(f: impl FnOnce(&mut Logger) -> R) -> R {
+    std::thread_local! {
+        static LOGGER: RefCell<Logger> = const { RefCell::new(Logger { name: String::new(), cats: 0 }) };
+    }
+    LOGGER.with_borrow_mut(f)
 }
 
 /// A native host has no WIT callback and no stdout of its own: the FMI C layer
@@ -108,7 +107,7 @@ const UNKNOWN_MODEL_FN: &str = "fmi3-me: unknown model function";
 /// A call that ends on a trap: the `assert()` behind it goes to the logger (C's
 /// `omc_assert_fmi`), anything else to [`err_status`].
 /// [`event_update`], where `dae` (the DAE metadata of a `--daeMode` model in ODE
-/// mode) solves for `x'` and `z` after every pass of the event iteration.
+/// mode) solves for `x'` and `z` after the evaluation of every pass.
 fn event_update_ode(
     e: &mut dyn SimEngine,
     sim_data: u32,
@@ -119,8 +118,11 @@ fn event_update_ode(
 ) -> driver::Result<EventUpdate> {
     match dae {
         Some(dae) => {
-            let mut solve = |e: &mut dyn SimEngine| dae_solve_explicit(e, sim_data, layout, dae);
-            driver::event_update_dae(e, sim_data, layout, samples, time, Some(&mut solve))
+            let mut update = |e: &mut dyn SimEngine| {
+                e.call2(driver::MODEL_FN_DAE, sim_data, eval_stage::DISCRETE)?;
+                dae_solve_explicit(e, sim_data, layout, dae).map(|_| false)
+            };
+            driver::event_update_dae(e, sim_data, layout, samples, time, Some(&mut update))
         }
         None => event_update(e, sim_data, layout, samples, time),
     }
@@ -173,7 +175,7 @@ pub fn log_solver_assert(nonlinear: bool, msg: &str) {
 /// C's `FILTERED_LOG` / `isCategoryLogged`. FMI 3.0 forbids a call of
 /// `logMessage` for a category that is not enabled, also for an error.
 fn fmi_log(status: Status, cat: u32, msg: &str) {
-    if logger().cats & (1 << cat) != 0 {
+    if with_logger(|l| l.cats) & (1 << cat) != 0 {
         log_raw(status, cat, msg);
     }
 }
@@ -184,7 +186,7 @@ pub fn category_enabled(name: &str) -> bool {
     CATEGORIES
         .iter()
         .position(|n| *n == name)
-        .is_some_and(|i| logger().cats & (1 << i) != 0)
+        .is_some_and(|i| with_logger(|l| l.cats) & (1 << i) != 0)
 }
 
 /// The runtime's and driver's log lines. C's `messageText` prints every type with
@@ -205,20 +207,20 @@ pub struct LogState {
 }
 
 pub fn save_logging() -> LogState {
-    let l = logger();
-    LogState {
+    with_logger(|l| LogState {
         name: l.name.clone(),
         cats: l.cats,
         mask: omclog::mask(),
-    }
+    })
 }
 
 pub fn restore_logging(s: &LogState) {
-    let l = logger();
-    if l.name != s.name {
-        l.name.clone_from(&s.name);
-    }
-    l.cats = s.cats;
+    with_logger(|l| {
+        if l.name != s.name {
+            l.name.clone_from(&s.name);
+        }
+        l.cats = s.cats;
+    });
     if omclog::mask() != s.mask {
         omclog::set_mask(s.mask);
     }
@@ -227,9 +229,10 @@ pub fn restore_logging(s: &LogState) {
 /// C's `omcInstantiate`: every category follows `loggingOn` until
 /// `set-debug-logging` picks specific ones.
 pub fn init_logging(name: String, logging_on: bool) {
-    let l = logger();
-    l.name = name;
-    l.cats = if logging_on { !0 } else { 0 };
+    with_logger(|l| {
+        l.name = name;
+        l.cats = if logging_on { !0 } else { 0 };
+    });
     driver::set_log_sink(log_sink);
     driver::set_ext_error_reporter(report_ext_error);
     driver::set_held_assert_reporter(log_status_error);
@@ -255,9 +258,8 @@ static mut SUPPRESSED: Vec<[i32; 11]> = Vec::new();
 /// reports it.
 static mut PENDING: Option<[i32; 10]> = None;
 
-/// What this component needs of its host beyond [`SimEngine`]: the two things
-/// that are the *runtime's* rather than the model's. A wasm component answers
-/// with the in-wasm runtime's, a native FMU with its own.
+/// What an FMU needs of its host beyond [`SimEngine`]: the two things that are
+/// the *runtime's* rather than the model's.
 pub trait FmiHost: SimEngine {
     /// Which of the `-s`/`-nls`/... settings this build can actually honour, so a
     /// flag the export baked in but the link left out is rejected rather than
@@ -769,13 +771,17 @@ impl<E: FmiHost + 'static> MeState<E> {
         }
         let absorbed = region.is_some_and(|save| driver::close_fmi_call_region(&mut self.engine, save));
         let unsolved = driver::take_nls_failure(&mut self.engine, self.sim_data, &self.layout);
-        run.map_err(|err| failed(&mut self.engine, self.sim_data, err))?;
+        let error = if self.continuous_time {
+            Status::Discard
+        } else {
+            Status::Error
+        };
+        if let Err(err) = run {
+            failed(&mut self.engine, self.sim_data, err);
+            return Err(error);
+        }
         if absorbed || unsolved {
-            return Err(if self.continuous_time {
-                Status::Discard
-            } else {
-                Status::Error
-            });
+            return Err(error);
         }
         Ok(())
     }
@@ -1235,7 +1241,11 @@ macro_rules! me_instance_methods {
         }
         let n = st.layout.n_states;
         let base = REAL_OFF + n * 8;
-        Ok((0..n).map(|i| st.read_f64(base + i * 8)).collect())
+        let ders: Vec<f64> = (0..n).map(|i| st.read_f64(base + i * 8)).collect();
+        if st.continuous_time && !ders.iter().all(|d| d.is_finite()) {
+            return Err(Status::Discard);
+        }
+        Ok(ders)
     }
     $($vis)? fn get_event_indicators(&self) -> Result<Vec<f64>, Status> {
         let mut st = self.st.borrow_mut();
@@ -1441,8 +1451,7 @@ macro_rules! shared_instance_methods {
                 None => unknown.push(c),
             }
         }
-        let l = logger();
-        l.cats = if logging_on { l.cats | cats } else { l.cats & !cats };
+        with_logger(|l| l.cats = if logging_on { l.cats | cats } else { l.cats & !cats });
         if let Ok(m) = omclog::mask_from_streams(&streams) {
             let m = m & !omclog::ALWAYS_ON;
             let cur = omclog::mask();
@@ -2236,12 +2245,8 @@ macro_rules! shared_instance_methods {
 // The component's exports, which is what pulls in the resource intrinsics: the
 // C-API build is linked as a core module and needs none of them.
 
-/// The FMI surface as inherent methods, so a host that is not the wasm component
-/// can use it: a native FMU links this crate and brings its own [`SimEngine`].
-///
-/// The wasm world keeps its `Guest*` trait impls, which expand the same macros.
-/// A generic inherent method is only codegen'd for the engines that call it, so
-/// the component pays nothing for this.
+/// The FMI surface: a native FMU links this crate and brings its own
+/// [`SimEngine`].
 impl<E: FmiHost + 'static> Instance<E> {
     /// A host that owns its model: the metadata comes from the exporter rather
     /// than a blob in the module, and `sim_data` is wherever the engine maps the

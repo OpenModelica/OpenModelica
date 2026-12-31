@@ -278,11 +278,23 @@ public
   algorithm
     if not b then
       b := match exp
-        case Expression.CREF() then BVariable.checkCref(exp.cref, function BVariable.isContinuous(staticAsContinuous = false), sourceInfo());
+        case Expression.CREF() then hasContinuousVar(BVariable.getVarPointer(exp.cref, sourceInfo()));
         else false;
       end match;
     end if;
   end containsContinuousVarFold;
+
+  function hasContinuousVar
+    "true if the variable is continuous, for a record if one of its fields (also of nested records) is continuous"
+    input Pointer<Variable> var;
+    output Boolean b;
+  algorithm
+    if BVariable.isRecord(var) then
+      b := List.any(BVariable.getRecordChildren(var), hasContinuousVar);
+    else
+      b := BVariable.isContinuous(var, false);
+    end if;
+  end hasContinuousVar;
 
   public function makeFDerString
     input output String str;

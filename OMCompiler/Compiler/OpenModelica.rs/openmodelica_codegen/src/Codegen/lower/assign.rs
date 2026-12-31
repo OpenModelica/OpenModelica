@@ -23,11 +23,22 @@ pub(super) fn compile_assign(ctx: &mut FnCtx, lhs: &DAE::Exp, rhs: &DAE::Exp) ->
     if let DAE::Exp::TUPLE { PR } = lhs {
         return compile_tuple_assign(ctx, PR, rhs);
     }
-    let DAE::Exp::CREF { componentRef, .. } = lhs else {
+    let DAE::Exp::CREF { componentRef, ty } = lhs else {
         let lhs = dumped_exp(lhs)?;
         note_decline(|| format!("assignment to {lhs}"));
         crate::Codegen::record_error(format!("Codegen: assignment to non-cref lhs `{lhs}`"));
         return Err("Codegen: assignment to non-cref lhs not supported");
+    };
+    let copied;
+    let rhs = match array_elem_type(ty) {
+        DAE::Type::T_COMPLEX { .. } => {
+            copied = openmodelica_codegen_util::SimCodeCodegenUtil::copySharedArrays(
+                componentRef,
+                metamodelica::Ref::new(rhs.clone()),
+            )?;
+            &*copied
+        }
+        _ => rhs,
     };
     // Simulation mode: assigning to a model variable writes into the shared
     // `SimData` block. Returns false for an ordinary wasm local handled below.
@@ -172,7 +183,10 @@ pub(super) fn compile_tuple_assign(
     lhs: &List<metamodelica::Ref<DAE::Exp>>,
     call: &DAE::Exp,
 ) -> Result<()> {
-    let mut call = call;
+    let call = openmodelica_codegen_util::SimCodeCodegenUtil::unboxFunctionReferenceCall(metamodelica::Ref::new(
+        call.clone(),
+    ))?;
+    let mut call = &*call;
     let mut let_elems = None;
     if let DAE::Exp::LET { name, binding, body } = call
         && let DAE::Exp::TUPLE { PR } = &**body
@@ -184,16 +198,12 @@ pub(super) fn compile_tuple_assign(
         return Err("Codegen: tuple assignment rhs is not a function call");
     };
     let lhs_v: Vec<&metamodelica::Ref<DAE::Exp>> = (&**lhs).into_iter().collect();
-    if !attr.isFunctionPointerCall
-        && let Some(functions) = ctx.c_function(&mangle(path)?)
-    {
-        let f = &functions[&mangle(path)?];
-        let used = |k: usize| lhs_v.get(k).is_some_and(|e| !is_wild(e));
-        let outs = c_runtime::emit_function_call_values(ctx, f, expLst, &attr.ty, &used)?;
+    let used = |k: usize| lhs_v.get(k).is_some_and(|e| !is_wild(e));
+    if let Some((outs, results)) = c_runtime::emit_tuple_call(ctx, path, expLst, attr, &used)? {
         if outs.len() < lhs_v.len() {
             return Err("Codegen: tuple assignment names more targets than the call returns");
         }
-        for (i, ((lhs_exp, vals), r)) in lhs_v.iter().zip(&outs).zip(&f.results).enumerate() {
+        for (i, ((lhs_exp, vals), r)) in lhs_v.iter().zip(&outs).zip(&results).enumerate() {
             if vals.is_empty() {
                 continue;
             }
@@ -214,7 +224,7 @@ pub(super) fn compile_tuple_assign(
                         ctx.emit(we::Instruction::LocalSet(*dst));
                     }
                 }
-                None if c_arrays::value_array(r).is_some() => c_arrays::assign_from(ctx, lhs_exp, vals[0])?,
+                None if c_arrays::base_array_type(r) => c_arrays::assign_from(ctx, lhs_exp, vals[0])?,
                 None if *r == SigTy::Str => c_runtime::store_string(ctx, lhs_exp, vals[0])?,
                 None if flat_fields(r).is_some() => match &***lhs_exp {
                     e if is_wild(e) => {}

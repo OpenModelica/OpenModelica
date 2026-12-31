@@ -1,0 +1,53 @@
+// name: AlgorithmVariables
+// keywords: info.json, debugger, algorithm
+// status: correct
+// suite: cSources
+// cflags: -d=infoXmlOperations
+// teardown_command: rm -rf AlgorithmVariables_* AlgorithmVariables.[chlo]* AlgorithmVariables.makefile *.log
+//
+// The variables that algorithms with a tuple, a loop or several statements
+// define and use, for the declarative debugger.
+
+loadString("
+model AlgorithmVariables
+  function f
+    input Real u;
+    output Real a = u + 1;
+    output Real b = 2*u;
+  end f;
+  Real x(start = 1, fixed = true), a, b, y, v[3], w;
+equation
+  der(x) = -x;
+  (a, b) = f(x);
+algorithm
+  y := a;
+  if time > 0.5 then
+    y := y + b;
+  end if;
+algorithm
+  w := 0;
+  for i in 1:3 loop
+    v[i] := i*x;
+    w := w + v[i];
+  end for;
+end AlgorithmVariables;
+"); getErrorString();
+translateModel(AlgorithmVariables); getErrorString();
+echo(false);
+info := readFile("AlgorithmVariables_info.json");
+lines := strtok(info, "\n");
+for line in lines loop
+  if regexBool(line, "\"section\":\"regular\",\"tag\":\"algorithm\"") then
+    (n, m) := regex(line, "\"defines\":\\[(.*)\\],\"uses\":\\[(.*)\\],\"equation", 3, true, false);
+    print("defines " + m[2] + " uses " + m[3] + "\n");
+  end if;
+end for;
+// Result:
+// true
+// ""
+// true
+// ""
+// defines "b","a" uses "x"
+// defines "v[2]","v[1]","w","v[3]" uses "x","w","$START.w","v[3]","v[2]","$START.v[3]","v[1]","$START.v[2]","$START.v[1]"
+// defines "y" uses "a","y","time","b","$START.y"
+// endResult

@@ -22,6 +22,8 @@ instantiateModel(WarnNonStandardModelica.StringOfIntegerLiteral); getErrorString
 instantiateModel(WarnNonStandardModelica.IntegerAsEnumerationOutOfRange); getErrorString();
 instantiateModel(WarnNonStandardModelica.EnumerationAsIntegerDimensions); getErrorString();
 instantiateModel(WarnNonStandardModelica.IntegerAsEnumerationMatrix); getErrorString();
+instantiateModel(WarnNonStandardModelica.NegativeBase); getErrorString();
+instantiateModel(WarnNonStandardModelica.NegativeBaseNotInteger); getErrorString();
 // --allowNonStandardModelica takes precedence.
 setCommandLineOptions("--allowNonStandardModelica=realEquality,protectedAccess"); getErrorString();
 instantiateModel(WarnNonStandardModelica.RealEquality) <> ""; getErrorString();
@@ -90,6 +92,17 @@ instantiateModel(WarnNonStandardModelica.ProtectedAccess) <> ""; getErrorString(
 // end WarnNonStandardModelica.IntegerAsEnumerationMatrix;
 // "
 // "Warning: Allowing usage of Integer expression: {{1}} as enumeration: {{WarnNonStandardModelica.E.a}}. This is non-standard Modelica, use the actual enumeration instead! [Non-standard Modelica: --allowNonStandardModelica=nonStdIntegersAsEnumeration]
+// "
+// "class WarnNonStandardModelica.NegativeBase
+//   constant Real x[1] = -0.125;
+//   constant Real x[2] = 1.0;
+// end WarnNonStandardModelica.NegativeBase;
+// "
+// "[flattening/modelica/others/WarnNonStandardModelica.mo:100:5-100:53:writable] Warning: Invalid operation -0.5 ^ 3.0, exponent must be an Integer when the base is negative. [Non-standard Modelica: --allowNonStandardModelica=negativeBaseRealExponent]
+// [flattening/modelica/others/WarnNonStandardModelica.mo:100:5-100:53:writable] Warning: Invalid operation -1.0 ^ -2.0, exponent must be an Integer when the base is negative. [Non-standard Modelica: --allowNonStandardModelica=negativeBaseRealExponent]
+// "
+// ""
+// "[flattening/modelica/others/WarnNonStandardModelica.mo:104:5-104:33:writable] Error: Invalid operation -0.5 ^ 1.5, exponent must be an Integer when the base is negative.
 // "
 // true
 // ""

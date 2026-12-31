@@ -69,23 +69,23 @@ simulate(P.experimental_initialSimplified); getErrorString();
 //
 // Initial Partition (Lambda = 0)
 // --------------------------------
-//   (18) u := u_fix0
-//   (17) $FUN_1 := sin(u)
-//   (16) y1 := u^3.0 + $FUN_1
-//   (15) $FUN_3 := sin(1e-6*u)
-//   (14) $FUN_2 := sqrt(y1)
-//   (13) y2 := $FUN_2 + $FUN_3
+//   (13) u := u_fix0
+//   (14) $FUN_1 := sin(u)
+//   (15) y1 := u^3.0 + $FUN_1
+//   (16) $FUN_3 := sin(1e-6*u)
+//   (17) $FUN_2 := sqrt(y1)
+//   (18) y2 := $FUN_2 + $FUN_3
 //
 // Initial Partition
 // -------------------
-//   (12) y2 := homotopy(y_fix, y_fix0)
-//   (11) Nonlinear System (size = 1, homotopy = true, mixed = false, torn = true)
+//   (1) y2 := homotopy(y_fix, y_fix0)
+//   (12) Nonlinear System (size = 1, homotopy = true, mixed = false, torn = true)
 //   --Iteration Vars:{u}
-//   --(1) $FUN_1 := sin(u)
-//   --(2) $FUN_3 := sin(1e-6*u)
-//   --(3) $FUN_2 := y2 - $FUN_3
-//   --(4) y1 := u^3.0 + $FUN_1
-//   --(5) 0 = sqrt(y1) - $FUN_2
+//   --(2) $FUN_1 := sin(u)
+//   --(3) $FUN_3 := sin(1e-6*u)
+//   --(4) $FUN_2 := y2 - $FUN_3
+//   --(5) y1 := u^3.0 + $FUN_1
+//   --(6) 0 = sqrt(y1) - $FUN_2
 //
 // Algebraic Partition 1
 // -----------------------
@@ -121,11 +121,11 @@ simulate(P.experimental_initialSimplified); getErrorString();
 //
 // Column Equations (size = 5)
 // -----------------------------
-//   (10) $pDER_INI_NLS_JAC_1.$FUN_1 := cos(u)*$SEED_INI_NLS_JAC_1.u
-//   (9) $pDER_INI_NLS_JAC_1.$FUN_3 := cos(1e-6*u)*(1e-6*$SEED_INI_NLS_JAC_1.u)
-//   (8) $pDER_INI_NLS_JAC_1.$FUN_2 := -$pDER_INI_NLS_JAC_1.$FUN_3
-//   (7) $pDER_INI_NLS_JAC_1.y1 := 3.0*u^2.0*$SEED_INI_NLS_JAC_1.u + $pDER_INI_NLS_JAC_1.$FUN_1
-//   (6) $pDER_INI_NLS_JAC_1.$RES_AUX_6 := (0.5/y1^0.5)*$pDER_INI_NLS_JAC_1.y1 - $pDER_INI_NLS_JAC_1.$FUN_2
+//   (11) $pDER_INI_NLS_JAC_1.$FUN_1 := cos(u)*$SEED_INI_NLS_JAC_1.u
+//   (10) $pDER_INI_NLS_JAC_1.$FUN_3 := cos(1e-6*u)*(1e-6*$SEED_INI_NLS_JAC_1.u)
+//   (9) $pDER_INI_NLS_JAC_1.$FUN_2 := -$pDER_INI_NLS_JAC_1.$FUN_3
+//   (8) $pDER_INI_NLS_JAC_1.y1 := 3.0*u^2.0*$SEED_INI_NLS_JAC_1.u + $pDER_INI_NLS_JAC_1.$FUN_1
+//   (7) $pDER_INI_NLS_JAC_1.$RES_AUX_6 := (0.5/y1^0.5)*$pDER_INI_NLS_JAC_1.y1 - $pDER_INI_NLS_JAC_1.$FUN_2
 //
 // Resizable Sparsity Pattern
 // ----------------------------
@@ -275,20 +275,20 @@ simulate(P.experimental_initialSimplified); getErrorString();
 //
 // initialEquations: (2)
 // ========================================
-// 12: y2=homotopy(y_fix, y_fix0) [Real]
-// 11:  (NONLINEAR) index:0 jacobian: true
+// 1: y2=homotopy(y_fix, y_fix0) [Real]
+// 12:  (NONLINEAR) index:0 jacobian: true
 // crefs: u
-// 	1: $FUN_1=sin(u) [Real]
-// 	2: $FUN_3=sin(1e-6 * u) [Real]
-// 	3: $FUN_2=y2 - $FUN_3 [Real]
-// 	4: y1=u ^ 3.0 + $FUN_1 [Real]
-// 	5: sqrt(y1) - $FUN_2 (RESIDUAL)
+// 	2: $FUN_1=sin(u) [Real]
+// 	3: $FUN_3=sin(1e-6 * u) [Real]
+// 	4: $FUN_2=y2 - $FUN_3 [Real]
+// 	5: y1=u ^ 3.0 + $FUN_1 [Real]
+// 	6: sqrt(y1) - $FUN_2 (RESIDUAL)
 // 	Jacobian idx: 0
-// 	10: $pDER_INI_NLS_JAC_1.$FUN_1=cos(u) * $SEED_INI_NLS_JAC_1.u [Real]
-// 	9: $pDER_INI_NLS_JAC_1.$FUN_3=cos(1e-6 * u) * 1e-6 * $SEED_INI_NLS_JAC_1.u [Real]
-// 	8: $pDER_INI_NLS_JAC_1.$FUN_2=-$pDER_INI_NLS_JAC_1.$FUN_3 [Real]
-// 	7: $pDER_INI_NLS_JAC_1.y1=3.0 * u ^ 2.0 * $SEED_INI_NLS_JAC_1.u + $pDER_INI_NLS_JAC_1.$FUN_1 [Real]
-// 	6: $pDER_INI_NLS_JAC_1.$RES_AUX_6=0.5 / y1 ^ 0.5 * $pDER_INI_NLS_JAC_1.y1 - $pDER_INI_NLS_JAC_1.$FUN_2 [Real]
+// 	11: $pDER_INI_NLS_JAC_1.$FUN_1=cos(u) * $SEED_INI_NLS_JAC_1.u [Real]
+// 	10: $pDER_INI_NLS_JAC_1.$FUN_3=cos(1e-6 * u) * 1e-6 * $SEED_INI_NLS_JAC_1.u [Real]
+// 	9: $pDER_INI_NLS_JAC_1.$FUN_2=-$pDER_INI_NLS_JAC_1.$FUN_3 [Real]
+// 	8: $pDER_INI_NLS_JAC_1.y1=3.0 * u ^ 2.0 * $SEED_INI_NLS_JAC_1.u + $pDER_INI_NLS_JAC_1.$FUN_1 [Real]
+// 	7: $pDER_INI_NLS_JAC_1.$RES_AUX_6=0.5 / y1 ^ 0.5 * $pDER_INI_NLS_JAC_1.y1 - $pDER_INI_NLS_JAC_1.$FUN_2 [Real]
 //
 // columnVars(4)
 // ----------------------
@@ -303,12 +303,12 @@ simulate(P.experimental_initialSimplified); getErrorString();
 //
 // initialEquations_lambda0: (6)
 // ========================================
-// 18: u=u_fix0 [Real]
-// 17: $FUN_1=sin(u) [Real]
-// 16: y1=u ^ 3.0 + $FUN_1 [Real]
-// 15: $FUN_3=sin(1e-6 * u) [Real]
-// 14: $FUN_2=sqrt(y1) [Real]
-// 13: y2=$FUN_2 + $FUN_3 [Real]
+// 13: u=u_fix0 [Real]
+// 14: $FUN_1=sin(u) [Real]
+// 15: y1=u ^ 3.0 + $FUN_1 [Real]
+// 16: $FUN_3=sin(1e-6 * u) [Real]
+// 17: $FUN_2=sqrt(y1) [Real]
+// 18: y2=$FUN_2 + $FUN_3 [Real]
 //
 // removedInitialEquations:
 // ========================================
@@ -346,11 +346,11 @@ simulate(P.experimental_initialSimplified); getErrorString();
 // jacobianMatrices:
 // ========================================
 // 	Jacobian idx: 0
-// 	10: $pDER_INI_NLS_JAC_1.$FUN_1=cos(u) * $SEED_INI_NLS_JAC_1.u [Real]
-// 	9: $pDER_INI_NLS_JAC_1.$FUN_3=cos(1e-6 * u) * 1e-6 * $SEED_INI_NLS_JAC_1.u [Real]
-// 	8: $pDER_INI_NLS_JAC_1.$FUN_2=-$pDER_INI_NLS_JAC_1.$FUN_3 [Real]
-// 	7: $pDER_INI_NLS_JAC_1.y1=3.0 * u ^ 2.0 * $SEED_INI_NLS_JAC_1.u + $pDER_INI_NLS_JAC_1.$FUN_1 [Real]
-// 	6: $pDER_INI_NLS_JAC_1.$RES_AUX_6=0.5 / y1 ^ 0.5 * $pDER_INI_NLS_JAC_1.y1 - $pDER_INI_NLS_JAC_1.$FUN_2 [Real]
+// 	11: $pDER_INI_NLS_JAC_1.$FUN_1=cos(u) * $SEED_INI_NLS_JAC_1.u [Real]
+// 	10: $pDER_INI_NLS_JAC_1.$FUN_3=cos(1e-6 * u) * 1e-6 * $SEED_INI_NLS_JAC_1.u [Real]
+// 	9: $pDER_INI_NLS_JAC_1.$FUN_2=-$pDER_INI_NLS_JAC_1.$FUN_3 [Real]
+// 	8: $pDER_INI_NLS_JAC_1.y1=3.0 * u ^ 2.0 * $SEED_INI_NLS_JAC_1.u + $pDER_INI_NLS_JAC_1.$FUN_1 [Real]
+// 	7: $pDER_INI_NLS_JAC_1.$RES_AUX_6=0.5 / y1 ^ 0.5 * $pDER_INI_NLS_JAC_1.y1 - $pDER_INI_NLS_JAC_1.$FUN_2 [Real]
 //
 // columnVars(4)
 // ----------------------

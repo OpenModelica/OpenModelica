@@ -1,0 +1,195 @@
+// name: recordMemberForms
+// keywords: NewBackend, record
+// status: correct
+//
+// Record members: defaults that use later members, arrays of records, external
+// objects, Strings assigned in a loop and noEvent of a record.
+
+setCommandLineOptions("--newBackend"); getErrorString();
+loadModel(Modelica); getErrorString();
+loadString("
+package recordMemberForms
+  record Material
+    parameter Real x = 1.5;
+    parameter Integer nSta = max(1, integer(ceil(nStaReal)));
+    parameter Real piMat = 2*x;
+    parameter Real nStaReal = 3*piMat/2;
+  end Material;
+
+  function states
+    input Real u;
+    output Real y;
+  protected
+    Material m;
+  algorithm
+    y := m.nSta*u + m.nStaReal/100;
+    annotation(Inline = false);
+  end states;
+
+  model LaterMember
+    Real y;
+  equation
+    y = states(1 + time);
+  end LaterMember;
+
+  record Stage
+    parameter Real cap[3] = {1, 2, 3};
+    parameter Real m_flow = 2;
+  end Stage;
+
+  record Coil
+    parameter Integer n = 2;
+    parameter Stage sta[n];
+    parameter Real small = 0.1*sta[n].m_flow;
+  end Coil;
+
+  function capacity
+    input Coil c;
+    input Real u;
+    output Real y;
+  algorithm
+    y := c.small*u + c.sta[2].cap[3] + c.sta[1].m_flow;
+  end capacity;
+
+  model RecordArrayMember
+    parameter Coil c(n = 2, sta = {Stage(m_flow = 4), Stage(cap = {4, 5, 6}, m_flow = 8)});
+    Real y;
+  equation
+    y = capacity(c, time);
+  end RecordArrayMember;
+
+  record Named
+    String name;
+    Real value;
+  end Named;
+
+  function named
+    input Integer i;
+    input Real u;
+    output Named r;
+  algorithm
+    r.name := \"n\" + String(i);
+    r.value := i*u;
+  end named;
+
+  model LoopString
+    Named r[3];
+    Integer n;
+  algorithm
+    for i in 1:3 loop
+      r[i] := named(i, time);
+    end for;
+    n := if r[2].name == \"n2\" then 1 else 0;
+  end LoopString;
+
+  record Table
+    parameter Real k = 2;
+    Modelica.Blocks.Types.ExternalCombiTable1D tab;
+  end Table;
+
+  function lookup
+    input Table t;
+    input Real u;
+    output Real y;
+  algorithm
+    y := t.k*Modelica.Blocks.Tables.Internal.getTable1DValue(t.tab, 1, u);
+  end lookup;
+
+  model ObjectMember
+    parameter Modelica.Blocks.Types.ExternalCombiTable1D tab = Modelica.Blocks.Types.ExternalCombiTable1D(
+      \"NoName\", \"NoName\", [0, 0; 1, 3], {2}, Modelica.Blocks.Types.Smoothness.LinearSegments);
+    Real y;
+  equation
+    y = lookup(Table(k = 2, tab = tab), time);
+  end ObjectMember;
+
+  record Pair
+    Boolean b;
+    Real r;
+  end Pair;
+
+  function two
+    input Real u;
+    output Pair p;
+  algorithm
+    p := Pair(u > 0.5, 2*u);
+  end two;
+
+  model NoEventRecord
+    Real b;
+    Real r;
+  equation
+    b = if noEvent(two(time)).b then 1 else 0;
+    r = time;
+  end NoEventRecord;
+end recordMemberForms;
+"); getErrorString();
+
+simulate(recordMemberForms.LaterMember); getErrorString();
+val(y, 0.5);
+
+simulate(recordMemberForms.RecordArrayMember); getErrorString();
+val(y, 0.5);
+
+simulate(recordMemberForms.LoopString); getErrorString();
+{val(n, 0.5), val(r[3].value, 0.5)};
+
+simulate(recordMemberForms.ObjectMember); getErrorString();
+val(y, 0.5);
+
+simulate(recordMemberForms.NoEventRecord); getErrorString();
+{val(b, 0.25), val(b, 0.75)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "recordMemberForms.LaterMember_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'recordMemberForms.LaterMember', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 7.545
+// record SimulationResult
+//     resultFile = "recordMemberForms.RecordArrayMember_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'recordMemberForms.RecordArrayMember', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 10.4
+// record SimulationResult
+//     resultFile = "recordMemberForms.LoopString_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'recordMemberForms.LoopString', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 1.5}
+// record SimulationResult
+//     resultFile = "recordMemberForms.ObjectMember_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'recordMemberForms.ObjectMember', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 3.0
+// record SimulationResult
+//     resultFile = "recordMemberForms.NoEventRecord_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'recordMemberForms.NoEventRecord', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.0, 1.0}
+// endResult

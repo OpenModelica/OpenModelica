@@ -1,0 +1,51 @@
+// name:     CheapMatching
+// keywords: index reduction, matching
+// status:   correct
+// teardown_command: rm -rf CheapMatching.Pendulum* output.log
+//
+// Index reduction starts the matching from the previous assignment. The cheap
+// matching must keep it. Uses all algorithms with each cheap matching.
+//
+
+loadString("
+package CheapMatching
+  model Pendulum
+    parameter Real L = 1;
+    Real x(start = 0.6, fixed = true), y(start = -0.8), vx(fixed = true), vy, F;
+  equation
+    x^2 + y^2 = L^2;
+    der(x) = vx;
+    der(y) = vy;
+    der(vx) = -F*x;
+    der(vy) = -F*y - 9.81;
+  end Pendulum;
+end CheapMatching;
+"); getErrorString();
+
+for algorithmName in {"BFSB", "DFSB", "MC21A", "PF", "PFPlus", "HK", "HKDW", "ABMP", "PR", "DFSBExt", "BFSBExt", "MC21AExt", "PFExt", "PFPlusExt", "HKExt", "HKDWExt", "ABMPExt", "PRExt"} loop
+  for cheap in {0, 1, 3} loop
+    setCommandLineOptions("--matchingAlgorithm=" + algorithmName + " --cheapmatchingAlgorithm=" + String(cheap));
+    ok := translateModel(CheapMatching.Pendulum);
+    msg := getErrorString();
+    if not ok then
+      print(algorithmName + " " + String(cheap) + " failed:\n" + msg);
+    end if;
+  end for;
+end for;
+
+setCommandLineOptions("--matchingAlgorithm=PFPlusExt --cheapmatchingAlgorithm=1"); getErrorString();
+echo(false);
+r := simulate(CheapMatching.Pendulum, stopTime = 1);
+echo(true);
+getErrorString();
+abs(val(x, 1.0)^2 + val(y, 1.0)^2 - 1) < 1e-5;
+// Result:
+// true
+// ""
+//
+// true
+// ""
+// true
+// ""
+// true
+// endResult

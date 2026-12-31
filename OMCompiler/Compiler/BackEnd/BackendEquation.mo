@@ -1040,16 +1040,20 @@ protected function traverseExpsOfWhenOps<T>
 algorithm
   (outWhenOps, outTypeA) := match inWhenOps
     local
-      DAE.Exp e1, e2, level;
+      DAE.Exp e1, e2, lhs, level;
       DAE.ComponentRef cr, cr1;
       list<BackendDAE.WhenOperator> rest;
       T extArg;
       DAE.ElementSource source;
 
     case {} then (listReverse(inAccum),inTypeA);
-    case BackendDAE.ASSIGN(left = e1, right = e2, source = source)::rest
+    case BackendDAE.ASSIGN(left = lhs, right = e2, source = source)::rest
       algorithm
-        (e1, extArg) := inFunc(e1, inTypeA);
+        (e1, extArg) := inFunc(lhs, inTypeA);
+        // x[{1, 2}] must not become {x[1], x[2]}.
+        if Expression.isCref(lhs) and not Expression.isCref(e1) then
+          e1 := lhs;
+        end if;
         (e2, extArg) := inFunc(e2, extArg);
         (outWhenOps, extArg) := traverseExpsOfWhenOps(rest, inFunc, extArg,  BackendDAE.ASSIGN(e1, e2, source)::inAccum);
       then (outWhenOps, extArg);
@@ -1976,9 +1980,9 @@ algorithm
   end for;
 end equationLstSizeKeepAlgorithmAsOne;
 
-public function removeDiscreteTupleElements
-  "Removes the discrete elements of a tuple equation together with the matching
-  right-hand side elements."
+public function removeDiscreteElements
+  "Removes the discrete elements of a tuple or record equation together with the
+  matching right-hand side elements."
   input BackendDAE.Equation eqn;
   output BackendDAE.Equation outEqn = eqn;
 protected
@@ -1989,9 +1993,11 @@ algorithm
   (lhsLst, rhsLst) := match eqn
     case BackendDAE.COMPLEX_EQUATION(left = DAE.TUPLE(PR = lhsLst))
       then (lhsLst, tupleElements(eqn.right, lhsLst));
+    case BackendDAE.COMPLEX_EQUATION() guard Types.isRecord(Expression.typeof(eqn.left))
+      then (recordElements(eqn.left, Expression.typeof(eqn.left)), recordElements(eqn.right, Expression.typeof(eqn.left)));
     else ({}, {});
   end match;
-  isDiscrete := list(isDiscreteTupleElement(e) for e in lhsLst);
+  isDiscrete := list(isDiscreteElement(e) for e in lhsLst);
   if not (listMember(true, isDiscrete) and listMember(false, isDiscrete)) then
     return;
   end if;
@@ -2012,12 +2018,12 @@ algorithm
       then BackendDAE.COMPLEX_EQUATION(sum(Expression.sizeOf(Expression.typeof(l)) for l in keptLhs),
         DAE.TUPLE(listReverse(keptLhs)), DAE.TUPLE(listReverse(keptRhs)), eqn.source, eqn.attr);
   end match;
-end removeDiscreteTupleElements;
+end removeDiscreteElements;
 
-public function isDiscreteTupleElement
+public function isDiscreteElement
   input DAE.Exp exp;
   output Boolean b = Types.isDiscreteType(Types.arrayElementType(Expression.typeof(exp)));
-end isDiscreteTupleElement;
+end isDiscreteElement;
 
 public function tupleElements
   "The elements of the right-hand side of a tuple equation."
@@ -2030,6 +2036,32 @@ algorithm
     else list(DAE.TSUB(rhs, i, Expression.typeof(l)) threaded for l in lhs, i in 1:listLength(lhs));
   end match;
 end tupleElements;
+
+public function recordElements
+  "The elements of a record expression, including those of nested records."
+  input DAE.Exp exp;
+  input DAE.Type ty;
+  output list<DAE.Exp> elements;
+algorithm
+  elements := match ty
+    case DAE.T_COMPLEX() guard Types.isRecord(ty)
+      then List.flatten(list(recordElements(e, v.ty) threaded for e in recordFields(exp, ty.varLst), v in ty.varLst));
+    else {exp};
+  end match;
+end recordElements;
+
+protected function recordFields
+  input DAE.Exp exp;
+  input list<DAE.Var> vars;
+  output list<DAE.Exp> fields;
+algorithm
+  try
+    fields := Expression.splitRecord(exp, Expression.typeof(exp));
+    true := listLength(fields) == listLength(vars);
+  else
+    fields := list(DAE.RSUB(exp, -1, v.name, v.ty) for v in vars);
+  end try;
+end recordFields;
 
 public function generateEquation "author Frenkel TUD 2012-12
   helper to generate an equation from lhs and rhs.
@@ -2272,7 +2304,7 @@ algorithm
 
     case DAE.RELATION(e1, DAE.LESS(_), e2, _, _) algorithm
       lhs := ComponentReferenceBasics.makeCrefIdent(conCrefName, DAE.T_REAL_DEFAULT, {});
-      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
       rhs := Expression.expSub(e1,e2);
       (rhs, _) := ExpressionSimplify.simplify1(rhs);
       expNull := DAE.RCONST(0.0);
@@ -2282,7 +2314,7 @@ algorithm
 
     case DAE.RELATION(e1, DAE.LESSEQ(_), e2, _, _) algorithm
       lhs := ComponentReferenceBasics.makeCrefIdent(conCrefName, DAE.T_REAL_DEFAULT, {});
-      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
       rhs := Expression.expSub(e1,e2);
       (rhs, _) := ExpressionSimplify.simplify1(rhs);
       expNull := DAE.RCONST(0.0);
@@ -2292,7 +2324,7 @@ algorithm
 
     case DAE.RELATION(e1, DAE.GREATER(_), e2, _, _) algorithm
       lhs := ComponentReferenceBasics.makeCrefIdent(conCrefName, DAE.T_REAL_DEFAULT, {});
-      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
       rhs :=  Expression.expSub(e2,e1);
       (rhs, _) := ExpressionSimplify.simplify1(rhs);
       expNull := DAE.RCONST(0.0);
@@ -2302,7 +2334,7 @@ algorithm
 
     case DAE.RELATION(e1, DAE.GREATEREQ(_), e2, _, _) algorithm
       lhs := ComponentReferenceBasics.makeCrefIdent(conCrefName, DAE.T_REAL_DEFAULT, {});
-      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
       rhs :=  Expression.expSub(e2,e1);
       (rhs, _) := ExpressionSimplify.simplify(rhs);
       expNull := DAE.RCONST(0.0);
@@ -2312,7 +2344,7 @@ algorithm
 
     case DAE.RELATION(e1, DAE.EQUAL(_), e2, _, _) algorithm
       lhs := ComponentReferenceBasics.makeCrefIdent(conCrefName, DAE.T_REAL_DEFAULT, {});
-      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
       rhs :=  Expression.expSub(e2,e1);
       (rhs, _) := ExpressionSimplify.simplify(rhs);
       expNull := DAE.RCONST(0.0);
@@ -2327,7 +2359,7 @@ algorithm
       end try;
 
       lhs := ComponentReferenceBasics.makeCrefIdent(conCrefName, DAE.T_REAL_DEFAULT, {});
-      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+      dummyVar := BackendDAE.VAR(lhs, conKind, DAE.OUTPUT(), DAE.NON_PARALLEL(), DAE.T_REAL_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
       dummyVar := BackendVariable.mergeAliasVars(dummyVar, v, false, knvars);
       eqn := BackendDAE.SOLVED_EQUATION(lhs, e1, Source, BackendDAE.EQ_ATTR_DEFAULT_UNKNOWN);
 
@@ -2839,6 +2871,46 @@ public function replaceDerOpInEquationList
 algorithm
   (outEqns, ) := traverseExpsOfEquationList(inEqns, Expression.replaceDerOpInExpCond, NONE());
 end replaceDerOpInEquationList;
+
+public function isImplicit
+  "Returns true if an array or complex equation does not give the variables that
+   it has to be solved for explicitly, e.g. y = f(y)."
+  input BackendDAE.Equation eqn;
+  input list<BackendDAE.Var> solvedVars;
+  input Boolean isInitial;
+  output Boolean implicit;
+protected
+  // States are solved for der(x) not x.
+  BackendDAE.Variables vars = BackendVariable.listVar1(List.map(solvedVars, BackendVariable.transformXToXd));
+algorithm
+  implicit := match replaceDerOpInEquationList({eqn})
+    local
+      DAE.Exp lhs, rhs;
+    case {BackendDAE.ARRAY_EQUATION(left = lhs, right = rhs)}
+      then if not dependsOnVars(rhs, vars, isInitial) then isImplicitArray(lhs, listHead(solvedVars))
+           elseif not dependsOnVars(lhs, vars, isInitial) then isImplicitArray(rhs, listHead(solvedVars))
+           else true;
+    case {BackendDAE.COMPLEX_EQUATION(left = lhs, right = rhs)}
+      then dependsOnVars(lhs, vars, isInitial) and dependsOnVars(rhs, vars, isInitial);
+    else false;
+  end match;
+end isImplicit;
+
+protected function isImplicitArray
+  "Returns true if exp is not an array of variables. An equation with array
+   variables can be solved later, thus it is not implicit."
+  input DAE.Exp exp;
+  input BackendDAE.Var var;
+  output Boolean b = not (Expression.isCref(exp) or Expression.isArray(exp) or Expression.isMatrix(exp) or
+    Types.isArray(var.varType));
+end isImplicitArray;
+
+protected function dependsOnVars
+  input DAE.Exp exp;
+  input BackendDAE.Variables vars;
+  input Boolean isInitial;
+  output Boolean b = not listEmpty(BackendDAEUtil.adjacencyRowExp(exp, vars, {}, NONE(), BackendDAE.ABSOLUTE(), isInitial));
+end dependsOnVars;
 
 public function getEquationRHS"gets the right hand side expression of an equation.
 author:Waurich TUD 2014-10"

@@ -33,10 +33,10 @@ pub type Result<T> = core::result::Result<T, &'static str>;
 
 // Moved to `openmodelica_solvers`, which the solvers themselves use; re-exported
 // so `driver::format_g` and the rest keep naming them.
-pub(crate) use openmodelica_solvers::bisection_iterations;
 pub use openmodelica_solvers::{
     LogSink, MINIMAL_STEP_SIZE, format_e, format_g, log_line, log_sink_is_stdout, set_log_sink, set_log_sink_is_stdout,
 };
+pub(crate) use openmodelica_solvers::{bisection_iterations, time_scale};
 
 /// The driver reads a model purely through its shared metadata blob, so the host
 /// (native/wasmer) and in-wasm drivers share one model view.
@@ -432,6 +432,11 @@ pub mod eval_stage {
     pub const ZEROCROSS: u32 = 4;
     /// The only stage that runs `when`-bodies.
     pub const DISCRETE: u32 = 8;
+    /// `EVAL_COLOR`: the part of `DYNAMIC` that a color, from 0, of the numerical
+    /// Jacobian needs.
+    pub const fn color(color: usize) -> u32 {
+        1 << (4 + color % 27)
+    }
 }
 
 pub use crate::spatial::History as SpatialHistory;
@@ -442,6 +447,14 @@ pub use crate::spatial::History as SpatialHistory;
 pub trait SimEngine {
     fn spatial_history(&mut self, _action: SpatialHistory) -> bool {
         false
+    }
+    /// The time of the first delayed event after `time` and the rounding error of
+    /// that time.
+    fn next_delay_event(&mut self, _time: f64) -> Option<(f64, f64)> {
+        None
+    }
+    fn delay_phase(&mut self) -> Option<&mut crate::delay::Phase> {
+        None
     }
     /// Read `buf.len()` bytes of linear memory starting at byte address `addr`.
     fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<()>;
@@ -706,9 +719,9 @@ pub trait SimEngine {
     fn error_stage_addr(&mut self) -> u32 {
         0
     }
-    /// C's `getDAG_ODE` + `allocEvalSelection`, with `jac` also `getDAG_JacA`:
-    /// whether the forward Jacobian has its DAG. `None`: the model always
-    /// evaluates all of its equations.
+    /// C's `getDAG_ODE` + `allocEvalSelection`. With `jac`: whether the forward
+    /// Jacobian has equations. `None`: the model always evaluates all of its
+    /// equations.
     fn build_eval_dags(&mut self, _jac: bool) -> Option<bool> {
         None
     }
@@ -716,6 +729,14 @@ pub trait SimEngine {
     fn select_fast_states(&mut self, _fast: &[usize]) {}
     /// Point `simulationInfo->evalSelection` at the selection, or clear it.
     fn use_eval_selection(&mut self, _on: bool) {}
+    /// C's `startOdeColors`: whether `functionODE` can evaluate only the equations
+    /// that depend on the states of a color.
+    fn start_ode_colors(&mut self, _colors: &[Vec<u32>], _t: f64, _states: &[f64]) -> bool {
+        false
+    }
+    /// C's `selectOdeColor`, valid until [`SimEngine::end_ode_colors`].
+    fn select_ode_color(&mut self, _color: usize) {}
+    fn end_ode_colors(&mut self) {}
     /// Address of the runtime's `noThrowDivZero` word, or 0 when the backend has no
     /// such export.
     fn no_throw_div_zero_addr(&mut self) -> u32 {
@@ -906,9 +927,20 @@ struct StepRetry {
     in_step: bool,
     threw: bool,
     save: StageSave,
+    /// C's `minRetryStepSize`.
+    min_step: f64,
 }
 
 impl StepRetry {
+    fn new(model: &SimModel) -> Self {
+        let min_step = crate::simflags::with_flags(|f| f.min_retry_step_size)
+            .unwrap_or(MINIMAL_STEP_SIZE * (model.stop_time - model.start_time));
+        StepRetry {
+            min_step,
+            ..Default::default()
+        }
+    }
+
     /// Open a step. The rows so far are final: they go to the row sink, if one is
     /// installed, before the mark is taken.
     fn open(&mut self, e: &mut dyn SimEngine, rows: &mut Vec<f64>) {
@@ -918,7 +950,7 @@ impl StepRetry {
         self.rows_mark = rows.len();
         self.in_step = true;
         self.threw = false;
-        THROW_PAST_STEP.store(false, Ordering::Relaxed);
+        run_flags().throw_past_step.store(false, Ordering::Relaxed);
         self.save = set_error_stage(e, addr, ERROR_SIMULATION_STEP);
     }
 
@@ -991,6 +1023,14 @@ impl StepRetry {
         Ok(())
     }
 
+    /// The step ended at an event: its output point is still the next one.
+    fn store_event(&mut self, e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Result<()> {
+        let skip = self.skip;
+        self.store(e, sim_data, layout)?;
+        self.skip = skip;
+        Ok(())
+    }
+
     /// C's step size calculation after a failed step: the step from the accepted
     /// point towards the output point `target` ends at the returned time, short of
     /// `target` while the limit holds. `interval` is the distance of the output points.
@@ -1018,22 +1058,20 @@ impl StepRetry {
         // Only a model error the region absorbed is retried; a rethrown `assert()`
         // ends the run.
         let history = e.spatial_history(SpatialHistory::Needed);
-        let caught = self.end(e) || self.threw || RUNTIME_ERROR.load(Ordering::Relaxed);
-        if !caught || THROW_PAST_STEP.load(Ordering::Relaxed) || !self.stored {
+        let caught = self.end(e) || self.threw || run_flags().runtime_error.load(Ordering::Relaxed);
+        if !caught || run_flags().throw_past_step.load(Ordering::Relaxed) || !self.stored {
             return Ok(None);
         }
         // Halve the step size until the step succeeds.
         let halved = self.tried.map(|tried| tried / 2.0);
         let spent = match halved {
             Some(h) => {
-                let (max_retries, min_step) =
-                    crate::simflags::with_flags(|f| (f.max_step_retries, f.min_retry_step_size));
-                let max_retries = max_retries.unwrap_or(if layout.n_states < 1 { MAX_STEP_RETRIES } else { 1 });
+                let max_retries = crate::simflags::with_flags(|f| f.max_step_retries)
+                    .unwrap_or(if layout.n_states < 1 { MAX_STEP_RETRIES } else { 1 });
                 if history {
-                    h < min_step.unwrap_or(MINIMAL_STEP_SIZE) || self.time + h <= self.time
+                    h < self.min_step || self.time + h <= self.time
                 } else {
-                    self.ordinary_attempts >= max_retries
-                        || (self.ordinary_attempts > 0 && h < min_step.unwrap_or(MINIMAL_STEP_SIZE))
+                    self.ordinary_attempts >= max_retries || (self.ordinary_attempts > 0 && h < self.min_step)
                 }
             }
             None => self.attempts >= 1,
@@ -1076,9 +1114,7 @@ impl StepRetry {
         }
         e.spatial_history(SpatialHistory::Restore);
         note_discrete_change();
-        if history {
-            seed_pre_from_live(e, sim_data, layout)?;
-        }
+        seed_pre_from_live(e, sim_data, layout)?;
         save_old_real(e, sim_data, layout)?; // C's `overwriteOldSimulationData`
         // The marks may come from the rejected point.
         discard_relations_outside(e, sim_data, layout)?;
@@ -1214,15 +1250,97 @@ pub fn enrich_trap_init(e: &mut dyn SimEngine, err: &'static str, start_time: f6
     enrich_trap_impl(e, err, Some(start_time), None)
 }
 
-/// Set by [`note_runtime_error`]; consumed by the trap it precedes.
-static RUNTIME_ERROR: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// The flags of one run, in an FMU of one instance: [`ThreadState`] exchanges them.
+pub struct RunFlags {
+    /// Set by [`note_runtime_error`]; consumed by the trap it precedes.
+    runtime_error: AtomicBool,
+    /// C's `OMC_ERROR_RAISE_FATAL`: a model error raised under `ERROR_EVENTHANDLING`
+    /// ends the run, so the step is not retaken.
+    throw_past_step: AtomicBool,
+    /// Cleared per run by [`init_model`].
+    init_notice_logged: AtomicBool,
+    assert_hold: core::sync::atomic::AtomicU8,
+    assert_quiet: AtomicBool,
+    /// Counts the changes of the discrete state.
+    discrete_epoch: AtomicU32,
+    /// See `init_report`.
+    homotopy_steps: AtomicU32,
+    local_homotopy: AtomicBool,
+    failed_step: AtomicU32,
+    failed_system: AtomicU32,
+    /// The DASSL residual callback is a bare fn that cannot capture.
+    res_ctx: core::sync::atomic::AtomicPtr<ResCtx>,
+}
 
-/// C's `OMC_ERROR_RAISE_FATAL`: a model error raised under `ERROR_EVENTHANDLING`
-/// ends the run, so the step is not retaken.
-static THROW_PAST_STEP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+impl RunFlags {
+    const fn new() -> RunFlags {
+        RunFlags {
+            runtime_error: AtomicBool::new(false),
+            throw_past_step: AtomicBool::new(false),
+            init_notice_logged: AtomicBool::new(false),
+            assert_hold: core::sync::atomic::AtomicU8::new(0),
+            assert_quiet: AtomicBool::new(false),
+            discrete_epoch: AtomicU32::new(0),
+            homotopy_steps: AtomicU32::new(0),
+            local_homotopy: AtomicBool::new(false),
+            failed_step: AtomicU32::new(0),
+            failed_system: AtomicU32::new(0),
+            res_ctx: core::sync::atomic::AtomicPtr::new(core::ptr::null_mut()),
+        }
+    }
+
+    #[cfg(feature = "std")]
+    fn exchange(&self, o: &RunFlags) {
+        macro_rules! exchange {
+            ($($field:ident),*) => {
+                $(o.$field.store(self.$field.swap(o.$field.load(Ordering::Relaxed), Ordering::Relaxed), Ordering::Relaxed);)*
+            };
+        }
+        exchange!(
+            runtime_error,
+            throw_past_step,
+            init_notice_logged,
+            assert_hold,
+            assert_quiet,
+            discrete_epoch,
+            homotopy_steps,
+            local_homotopy,
+            failed_step,
+            failed_system,
+            res_ctx
+        );
+    }
+}
+
+#[cfg(feature = "std")]
+std::thread_local! {
+    static RUN_FLAGS: core::cell::Cell<Option<&'static RunFlags>> = const { core::cell::Cell::new(None) };
+}
+
+/// The calling thread's flags, leaked as those of `openmodelica_nls` are.
+#[cfg(feature = "std")]
+pub fn run_flags() -> &'static RunFlags {
+    RUN_FLAGS.get().unwrap_or_else(|| {
+        let f: &'static RunFlags = Box::leak(Box::new(RunFlags::new()));
+        RUN_FLAGS.set(Some(f));
+        f
+    })
+}
+
+/// A `--parmodauto` worker works for the run of the main thread.
+#[cfg(feature = "std")]
+pub fn share_run_flags(main: &'static RunFlags) {
+    RUN_FLAGS.set(Some(main));
+}
+
+#[cfg(not(feature = "std"))]
+fn run_flags() -> &'static RunFlags {
+    static F: RunFlags = RunFlags::new();
+    &F
+}
 
 fn note_throw_past_step() {
-    THROW_PAST_STEP.store(true, Ordering::Relaxed);
+    run_flags().throw_past_step.store(true, Ordering::Relaxed);
 }
 
 /// C's `omc_assert` for a `ModelicaError`: `LOG_ASSERT` in the simulation runtime
@@ -1270,23 +1388,20 @@ pub fn note_runtime_error(msg: &str) {
 /// Raise the flag alone: an in-wasm runtime has already logged the message and
 /// relays only this over `env.rt_host_runtime_error`.
 pub fn note_runtime_error_flag() {
-    RUNTIME_ERROR.store(true, Ordering::Relaxed);
+    run_flags().runtime_error.store(true, Ordering::Relaxed);
 }
 
 /// Drop one a previous run left behind (only a trap consumes it).
 pub fn clear_runtime_error() {
-    RUNTIME_ERROR.store(false, Ordering::Relaxed);
-    THROW_PAST_STEP.store(false, Ordering::Relaxed);
+    run_flags().runtime_error.store(false, Ordering::Relaxed);
+    run_flags().throw_past_step.store(false, Ordering::Relaxed);
 }
-
-/// Cleared per run by [`init_model`].
-static INIT_NOTICE_LOGGED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// C's notice after an `assert()` violation at initialization. Both the throw site
 /// (`sync::init_assert`) and the trap carrying its error out report the failure,
 /// and C prints the line once, so the first caller wins.
 pub fn log_init_assert_notice() {
-    if !INIT_NOTICE_LOGGED.swap(true, Ordering::Relaxed) {
+    if !run_flags().init_notice_logged.swap(true, Ordering::Relaxed) {
         omclog::info(
             omclog::ASSERT,
             false,
@@ -1346,8 +1461,8 @@ fn enrich_trap_impl(
     init_time: Option<f64>,
     sim_time: Option<f64>,
 ) -> &'static str {
-    THROW_PAST_STEP.store(false, Ordering::Relaxed);
-    if RUNTIME_ERROR.swap(false, Ordering::Relaxed) {
+    run_flags().throw_past_step.store(false, Ordering::Relaxed);
+    if run_flags().runtime_error.swap(false, Ordering::Relaxed) {
         if init_time.is_some() {
             log_init_assert_notice();
         }
@@ -1431,7 +1546,7 @@ pub trait Driver {
 // because `sysstat` -- measured inside the solvers -- needs it too.
 pub use openmodelica_solvers::clock::{now_ms as now_ms_host, set_clock};
 
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 
 fn now_ms() -> f64 {
     now_ms_host()
@@ -1740,15 +1855,14 @@ impl AssertHold {
 // The mode lives with the `rt_assert` import — on the host — so the in-wasm
 // driver relays it over `env.rt_host_set_assert_hold`.
 static ASSERT_HOLD_HOOK: AtomicUsize = AtomicUsize::new(0);
-static ASSERT_HOLD: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 pub fn set_assert_hold_hook(f: fn(AssertHold)) {
     ASSERT_HOLD_HOOK.store(f as usize, Ordering::Relaxed);
 }
 pub fn assert_hold() -> AssertHold {
-    AssertHold::from_i32(ASSERT_HOLD.load(Ordering::Relaxed) as i32)
+    AssertHold::from_i32(run_flags().assert_hold.load(Ordering::Relaxed) as i32)
 }
 fn set_assert_hold(m: AssertHold) {
-    ASSERT_HOLD.store(m as u8, Ordering::Relaxed);
+    run_flags().assert_hold.store(m as u8, Ordering::Relaxed);
     let p = ASSERT_HOLD_HOOK.load(Ordering::Relaxed);
     if p != 0 {
         let f: fn(AssertHold) = unsafe { core::mem::transmute(p) };
@@ -1778,11 +1892,11 @@ impl Drop for AssertWindowSuspended {
 
 /// C's error report for a `-reconcile*` run whose simulation failed.
 #[cfg(feature = "std")]
-fn report_run_failure(model: &SimMeta) {
-    crate::datarecon::report_run_failure(model);
+fn report_run_failure(e: &mut dyn SimEngine, model: &SimMeta) {
+    crate::datarecon::report_run_failure(e, model);
 }
 #[cfg(not(feature = "std"))]
-fn report_run_failure(_model: &SimMeta) {}
+fn report_run_failure(_e: &mut dyn SimEngine, _model: &SimMeta) {}
 
 /// The `-reconcile*` procedures; a runtime without a filesystem has none.
 #[cfg(feature = "std")]
@@ -1988,6 +2102,43 @@ pub fn write_f64s(e: &mut dyn SimEngine, addr: u32, v: &[f64]) -> Result<()> {
         }
         mem_write(e, addr, &bytes)
     }
+}
+
+/// The run from the first to the last of `offs`, slots of 8 bytes behind `base`,
+/// as its host address, its first offset and the largest distance from there.
+#[inline(always)]
+fn direct_span(e: &dyn SimEngine, base: u32, offs: &[u32]) -> Option<(*mut u8, u32, u32)> {
+    let (first, last) = (*offs.first()?, *offs.last()?);
+    let span = last.checked_sub(first)?;
+    Some((direct(e, base + first, span as usize + 8)?, first, span))
+}
+
+/// `out[k]` from `base + offs[k]`.
+fn gather_f64s(e: &dyn SimEngine, base: u32, offs: &[u32], out: &mut [f64]) -> Result<()> {
+    let run = direct_span(e, base, offs);
+    for (&off, x) in offs.iter().zip(out) {
+        *x = match run {
+            Some((p, first, span)) if off.wrapping_sub(first) <= span => {
+                f64::from_le_bytes(unsafe { p.add((off - first) as usize).cast::<[u8; 8]>().read() })
+            }
+            _ => read_f64(e, base + off)?,
+        };
+    }
+    Ok(())
+}
+
+/// `v[k]` to `base + offs[k]`.
+fn scatter_f64s(e: &mut dyn SimEngine, base: u32, offs: &[u32], v: &[f64]) -> Result<()> {
+    let run = direct_span(e, base, offs);
+    for (&off, x) in offs.iter().zip(v) {
+        match run {
+            Some((p, first, span)) if off.wrapping_sub(first) <= span => unsafe {
+                p.add((off - first) as usize).cast::<[u8; 8]>().write(x.to_le_bytes())
+            },
+            _ => write_f64(e, base + off, *x)?,
+        }
+    }
+    Ok(())
 }
 
 /// `n` zeroed bytes for `f`, on the stack when few: for the regions a step
@@ -2445,7 +2596,7 @@ pub const RECON_ABORTED_ERR: &str = "dataReconciliation: aborted";
 pub fn is_model_throw(err: &str) -> bool {
     // An external function's `ModelicaError` unwinds as a bare engine trap; only the
     // flag it left says the solver may retake the step.
-    err == ASSERT_ERR || RUNTIME_ERROR.load(Ordering::Relaxed)
+    err == ASSERT_ERR || run_flags().runtime_error.load(Ordering::Relaxed)
 }
 /// C's `initialization()` returning nonzero: the reason is already logged.
 pub const INIT_FAILED_ERR: &str = "initialization failed";
@@ -2584,44 +2735,44 @@ mod chatter_store {
 /// "finished successfully with N homotopy steps" / "without homotopy method"
 /// (the driver only returns a `&'static str`). 0 = no homotopy was used.
 mod init_report {
-    use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    static HOMOTOPY_STEPS: AtomicU32 = AtomicU32::new(0);
-    static LOCAL: AtomicBool = AtomicBool::new(false);
-    /// The homotopy step a failed initialization gave up at, and the system that
-    /// did not converge there, both biased by one.
-    static FAILED_STEP: AtomicU32 = AtomicU32::new(0);
-    static FAILED_SYSTEM: AtomicU32 = AtomicU32::new(0);
+    // `failed_step`: the homotopy step a failed initialization gave up at,
+    // `failed_system`: the system that did not converge there, both biased by one.
+    use super::run_flags;
+    use core::sync::atomic::Ordering;
     pub fn reset() {
-        HOMOTOPY_STEPS.store(0, Ordering::Relaxed);
-        LOCAL.store(false, Ordering::Relaxed);
-        FAILED_STEP.store(0, Ordering::Relaxed);
-        FAILED_SYSTEM.store(0, Ordering::Relaxed);
+        run_flags().homotopy_steps.store(0, Ordering::Relaxed);
+        run_flags().local_homotopy.store(false, Ordering::Relaxed);
+        run_flags().failed_step.store(0, Ordering::Relaxed);
+        run_flags().failed_system.store(0, Ordering::Relaxed);
     }
     pub fn set_failed_system(k: i32) {
-        FAILED_SYSTEM.store(k as u32 + 1, Ordering::Relaxed);
+        run_flags().failed_system.store(k as u32 + 1, Ordering::Relaxed);
     }
     pub fn failed_system() -> Option<u32> {
-        FAILED_SYSTEM.load(Ordering::Relaxed).checked_sub(1)
+        run_flags().failed_system.load(Ordering::Relaxed).checked_sub(1)
     }
     /// C's `homotopySteps +=`, fed by the driver and every local sweep alike.
     pub fn add_homotopy_steps(n: u32) {
-        HOMOTOPY_STEPS.fetch_add(n, Ordering::Relaxed);
+        run_flags().homotopy_steps.fetch_add(n, Ordering::Relaxed);
     }
     pub fn homotopy_steps() -> u32 {
-        HOMOTOPY_STEPS.load(Ordering::Relaxed)
+        run_flags().homotopy_steps.load(Ordering::Relaxed)
     }
     /// C's `usedLocal`.
     pub fn set_local(local: bool) {
-        LOCAL.store(local, Ordering::Relaxed);
+        run_flags().local_homotopy.store(local, Ordering::Relaxed);
     }
     pub fn local() -> bool {
-        LOCAL.load(Ordering::Relaxed)
+        run_flags().local_homotopy.load(Ordering::Relaxed)
     }
     pub fn set_failed_step(step: i32) {
-        FAILED_STEP.store(step as u32 + 1, Ordering::Relaxed);
+        run_flags().failed_step.store(step as u32 + 1, Ordering::Relaxed);
+    }
+    pub fn clear_failed_step() {
+        run_flags().failed_step.store(0, Ordering::Relaxed);
     }
     pub fn failed_step() -> Option<u32> {
-        FAILED_STEP.load(Ordering::Relaxed).checked_sub(1)
+        run_flags().failed_step.load(Ordering::Relaxed).checked_sub(1)
     }
 }
 
@@ -2880,10 +3031,6 @@ pub fn log_assert_block(info: &AssertInfo, cond: &str, time: f64, initial: bool)
     omclog::error_used(omclog::ASSERT, false, &block, info.used());
 }
 
-/// What the open window has seen: the first assertion suppressed in it, and
-/// whether an event was handled — which is what decides its fate.
-static DISCRETE_EPOCH: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-
 /// An event: the discrete state may have changed, and with it what was derived
 /// from it.
 fn note_event() {
@@ -2892,11 +3039,11 @@ fn note_event() {
 }
 
 fn note_discrete_change() {
-    DISCRETE_EPOCH.fetch_add(1, Ordering::Relaxed);
+    run_flags().discrete_epoch.fetch_add(1, Ordering::Relaxed);
 }
 
 fn discrete_epoch() -> u32 {
-    DISCRETE_EPOCH.load(Ordering::Relaxed)
+    run_flags().discrete_epoch.load(Ordering::Relaxed)
 }
 
 mod rethrow_store {
@@ -3010,16 +3157,16 @@ pub fn note_no_throw_assert() -> bool {
     }
 }
 
-static ASSERT_QUIET: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
 /// C's FMU `holdAsserts`: a violation already held in this stretch is not logged
 /// again. The engines that print the held assert themselves read it.
 pub fn set_assert_quiet(quiet: bool) {
-    ASSERT_QUIET.store(quiet, core::sync::atomic::Ordering::Relaxed);
+    run_flags()
+        .assert_quiet
+        .store(quiet, core::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn assert_quiet() -> bool {
-    ASSERT_QUIET.load(core::sync::atomic::Ordering::Relaxed)
+    run_flags().assert_quiet.load(core::sync::atomic::Ordering::Relaxed)
 }
 
 /// Enter C's `noThrowAsserts` phase: a failed `assert()` is recorded, not thrown.
@@ -3167,7 +3314,7 @@ pub fn run_initialization_with_clocks(
     e: &mut dyn SimEngine,
     sim_data: u32,
     model: &SimMeta,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<(crate::sync::Sync, StateSelection)> {
     let dss = init_model(
         e,
@@ -3198,9 +3345,9 @@ fn init_model(
     start_time: f64,
     state_sets: &[StateSetInfo],
     model: Option<&SimMeta>,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<StateSelection> {
-    INIT_NOTICE_LOGGED.store(false, Ordering::Relaxed);
+    run_flags().init_notice_logged.store(false, Ordering::Relaxed);
     // C's `read_input_xml` and `initializeNonlinearSystems` report these.
     if let Some(m) = model {
         for w in &m.startup_warnings {
@@ -3376,18 +3523,36 @@ fn solve_initial_system(
                 "Failed to solve the initialization problem without homotopy method. \
                  If homotopy is available the homotopy method is used now.",
             );
-            // C's catch arm resets everything to start before the continuation runs.
-            init_report::reset();
-            let _ = rethrow_store::take();
-            seed_start_values(e, sim_data, layout, inputs, model)?;
+            restart_initialization(e, sim_data, layout, inputs, model)?;
         }
     }
     if !solve_with_global {
         return Ok(());
     }
     if method == H::GlobalEquidistant {
-        run_homotopy_continuation(e, sim_data, layout, model)?;
-        init_report::add_homotopy_steps(homotopy_steps() as u32);
+        let retry = homotopy_on_first_try();
+        match run_homotopy_continuation(e, sim_data, layout, model, !retry) {
+            Ok(()) => init_report::add_homotopy_steps(homotopy_steps() as u32),
+            Err(err) if !retry => return Err(err),
+            // The simplified problem might be the one without a solution.
+            Err(_) => {
+                omclog::warning!(
+                    omclog::ASSERT,
+                    false,
+                    "Failed to solve the initialization problem with global homotopy with equidistant step size at lambda = {}. \
+                     Trying without homotopy now.",
+                    format_g(init_failed_lambda().unwrap_or(1.0), 6)
+                );
+                restart_initialization(e, sim_data, layout, inputs, model)?;
+                write_f64(e, sim_data + layout.lambda_off, 1.0)?;
+                write_i32(e, sim_data + layout.nls_fail_off, 0)?;
+                if let Err(err) = e.call1("functionInitialEquations", sim_data) {
+                    log_homotopy_failure();
+                    return Err(err);
+                }
+                return check_nls(e, sim_data, layout);
+            }
+        }
         return Ok(());
     }
     // GLOBAL_ADAPTIVE: the simplified lambda = 0 system first, then the actual one,
@@ -3417,6 +3582,20 @@ fn solve_initial_system(
     solved?;
     omclog::close(omclog::INIT_HOMOTOPY);
     check_nls(e, sim_data, layout)
+}
+
+/// Undo a failed attempt to solve the initial system.
+fn restart_initialization(
+    e: &mut dyn SimEngine,
+    sim_data: u32,
+    layout: &SimLayout,
+    inputs: &[crate::InputVar],
+    model: Option<&SimMeta>,
+) -> Result<()> {
+    init_report::reset();
+    let _ = rethrow_store::take();
+    e.clean_nls_history(f64::NEG_INFINITY);
+    seed_start_values(e, sim_data, layout, inputs, model)
 }
 
 /// The continuation's lambda = 0 step, falling back to the full initial system.
@@ -3744,6 +3923,7 @@ fn run_homotopy_continuation(
     sim_data: u32,
     layout: &SimLayout,
     model: Option<&SimMeta>,
+    report: bool,
 ) -> Result<()> {
     let steps = homotopy_steps();
     omclog::info(
@@ -3758,12 +3938,10 @@ fn run_homotopy_continuation(
         true,
         "homotopy process\n---------------------------",
     );
-    // C runs every step unconditionally and checks the systems once at the end
-    // (`check_nonlinear_solutions`), so a system that misses at lambda = 1/3 and
-    // lands at lambda = 1 is not a failure. A model assert or a raised error
-    // still aborts, after the block is closed.
+    // The solution of each step is the start value of the next one.
     let steps_run = (|| {
         for step in 0..=steps {
+            init_report::set_failed_step(step);
             let lambda = (step as f64 / steps as f64).min(1.0);
             write_f64(e, sim_data + layout.lambda_off, lambda)?;
             omclog::info!(
@@ -3772,13 +3950,15 @@ fn run_homotopy_continuation(
                 "homotopy parameter lambda = {}",
                 format_g(lambda, 6)
             );
+            write_i32(e, sim_data + layout.nls_fail_off, 0)?;
             if step == 0 {
-                call_initial_equations_lambda0(e, sim_data, layout)?;
+                let solved = call_initial_equations_lambda0(e, sim_data, layout);
                 write_i32(e, sim_data + layout.skip_start_off, 1)?;
+                solved?;
             } else {
-                write_i32(e, sim_data + layout.nls_fail_off, 0)?;
                 e.call1("functionInitialEquations", sim_data)?;
             }
+            check_nls(e, sim_data, layout)?;
             omclog::info!(
                 omclog::INIT_HOMOTOPY,
                 false,
@@ -3787,33 +3967,40 @@ fn run_homotopy_continuation(
             );
             path.row(e, sim_data, layout, lambda);
         }
+        init_report::clear_failed_step();
         Ok(())
     })();
     write_i32(e, sim_data + layout.skip_start_off, 0)?;
+    if let (Err(ASSERT_ERR), Some(lambda)) = (&steps_run, init_failed_lambda()) {
+        omclog::info!(
+            omclog::INIT_HOMOTOPY,
+            false,
+            "homotopy parameter lambda = {} failed\n---------------------------",
+            format_g(lambda, 6),
+        );
+    }
     omclog::close(omclog::INIT_HOMOTOPY);
     path.finish();
     if let Err(err) = steps_run {
-        omclog::error(
-            omclog::ASSERT,
-            false,
-            "Failed to solve the initialization problem with global homotopy with equidistant step size.",
-        );
-        omclog::debug(omclog::ASSERT, false, "Unable to solve initialization problem.");
+        if report {
+            log_homotopy_failure();
+            if read_i32(e, sim_data + layout.nls_fail_off)? != 0 {
+                log_init_assert_notice();
+            }
+        }
         return Err(err);
     }
-    write_f64(e, sim_data + layout.lambda_off, 1.0)?;
-    if check_nls(e, sim_data, layout).is_err() {
-        omclog::error(
-            omclog::ASSERT,
-            false,
-            "Failed to solve the initialization problem with global homotopy with equidistant step size.",
-        );
-        init_report::set_failed_step(steps);
-        omclog::debug(omclog::ASSERT, false, "Unable to solve initialization problem.");
-        log_init_assert_notice();
-        return Err(ASSERT_ERR);
-    }
-    Ok(())
+    write_f64(e, sim_data + layout.lambda_off, 1.0)
+}
+
+fn log_homotopy_failure() {
+    omclog::error!(
+        omclog::ASSERT,
+        false,
+        "Failed to solve the initialization problem with global homotopy with equidistant step size at lambda = {}.",
+        format_g(init_failed_lambda().unwrap_or(1.0), 6)
+    );
+    omclog::debug(omclog::ASSERT, false, "Unable to solve initialization problem.");
 }
 
 /// C's `log_homotopy_lambda_vars`: with `-lv=LOG_INIT_HOMOTOPY` the real variable
@@ -4174,6 +4361,25 @@ pub fn store_operators(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout)
     commit_spatial(e, sim_data)
 }
 
+/// [`store_operators`] at the end of an event: a delayed event that the solver
+/// stopped at is over.
+fn store_operators_after_event(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Result<()> {
+    if let Some(phase) = e.delay_phase()
+        && *phase == crate::delay::Phase::BeforeEvent
+    {
+        *phase = crate::delay::Phase::AfterEvent;
+    }
+    let stored = store_operators(e, sim_data, layout);
+    set_delay_phase(e, crate::delay::Phase::Continuous);
+    stored
+}
+
+fn set_delay_phase(e: &mut dyn SimEngine, phase: crate::delay::Phase) {
+    if let Some(p) = e.delay_phase() {
+        *p = phase;
+    }
+}
+
 pub fn commit_spatial(e: &mut dyn SimEngine, sim_data: u32) -> Result<()> {
     e.call1_if_present("functionStoreSpatialDistribution", sim_data)?;
     if e.spatial_history(SpatialHistory::Needed) {
@@ -4185,7 +4391,7 @@ pub fn commit_spatial(e: &mut dyn SimEngine, sim_data: u32) -> Result<()> {
 
 fn store_spatial(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Result<()> {
     if layout.compiled_dae_mode {
-        e.call2(MODEL_FN_DAE, sim_data, eval_stage::ALGEBRAIC)?;
+        eval_dae_algebraics_holding_asserts(e, sim_data)?;
     } else {
         eval_ode(e, sim_data, layout)?;
     }
@@ -4262,6 +4468,20 @@ fn eval_discrete(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Re
         return e.call2(MODEL_FN_DAE, sim_data, eval_stage::DISCRETE);
     }
     e.call1("functionDAE", sim_data)
+}
+
+/// [`eval_discrete`] at an event, where DAE mode installs `dae` as `functionDAE`.
+/// Returns whether the event iteration must go on although no variable changed.
+fn eval_event(
+    e: &mut dyn SimEngine,
+    sim_data: u32,
+    layout: &SimLayout,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
+) -> Result<bool> {
+    match dae {
+        Some(dae) => dae(e),
+        None => eval_discrete(e, sim_data, layout).map(|_| false),
+    }
 }
 
 /// C's `function_ZeroCrossingsEquations`: what the crossing functions read.
@@ -4383,12 +4603,20 @@ fn write_output_vars(
     let mut out = format!("time={}", format_g(rows[last], 20));
     for name in names {
         for v in &model.vars {
-            // A String's column holds its interned id; the loops below print the text.
-            if v.name != *name || v.ty == crate::VarTy::String {
+            if v.name != *name {
                 continue;
             }
+            let is_string = v.ty == crate::VarTy::String;
             match &v.kind {
                 ResultKind::Time => {}
+                ResultKind::Column { col, .. } if is_string => {
+                    let s = crate::strings::lookup(rows[last + *col as usize] as u32).unwrap_or_default();
+                    out.push_str(&format!(",{name}=\"{s}\""));
+                }
+                ResultKind::Param { off, .. } if is_string => {
+                    let s = e.string_at(sim_data + off)?;
+                    out.push_str(&format!(",{name}=\"{s}\""));
+                }
                 ResultKind::Column { col, negate } => {
                     let raw = negate.apply_f64(rows[last + *col as usize]);
                     if *col < n_real_cols {
@@ -4408,22 +4636,6 @@ fn write_output_vars(
                     }
                 },
                 ResultKind::Const { value } => out.push_str(&format!(",{name}={}", format_g(*value, 20))),
-            }
-        }
-        // C reads Strings from `stringVars`/`stringParameter`.
-        let mut string_at = |off: u32| -> Result<()> {
-            let s = e.string_at(sim_data + off)?;
-            out.push_str(&format!(",{name}=\"{s}\""));
-            Ok(())
-        };
-        for (i, (n, _)) in model.soti.strings.iter().enumerate() {
-            if n == name {
-                string_at(layout.str_off + i as u32 * 4)?;
-            }
-        }
-        for (i, (n, _)) in model.params.strings.iter().enumerate() {
-            if n == name {
-                string_at(layout.sparam_off + i as u32 * 4)?;
             }
         }
     }
@@ -4540,11 +4752,12 @@ fn seed_pre_from_live(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout) 
 #[cfg(feature = "std")]
 fn apply_external_input(e: &mut dyn SimEngine, sim_data: u32, inputs: &[crate::InputVar]) -> Result<()> {
     let slot = crate::extinput::Slot::Start;
-    let Some(mut hook) = crate::extinput::ExtInputHook::load(inputs, slot) else {
+    crate::extinput::set_discrete_starts(Vec::new());
+    let Some(mut hook) = crate::extinput::ExtInputHook::load(inputs, slot)? else {
         return Ok(());
     };
     let t = read_f64(e, sim_data + TIME_OFF)?;
-    hook.apply(e, sim_data, t);
+    crate::extinput::set_discrete_starts(hook.event(e, sim_data, t));
     Ok(())
 }
 
@@ -4574,6 +4787,10 @@ fn set_all_vars_to_start(
         }
         for (i, (_, start)) in m.soti.strings.iter().enumerate() {
             e.set_string(sim_data + layout.str_off + i as u32 * 4, start.as_bytes())?;
+        }
+        #[cfg(feature = "std")]
+        for (off, start) in crate::extinput::discrete_starts() {
+            write_i32(e, sim_data + off, start)?;
         }
         // `-iif` replaced those constants, and C's `attribute.start` is what it wrote.
         if with_imports {
@@ -5163,6 +5380,7 @@ pub struct ThreadState {
     event_dump: EventDump,
     profiler: Option<crate::profiling::Profiler>,
     flags: crate::simflags::SimFlags,
+    run: RunFlags,
     nls: openmodelica_nls::ThreadState,
 }
 
@@ -5184,6 +5402,7 @@ impl Default for ThreadState {
             event_dump: EventDump::default(),
             profiler: None,
             flags: Default::default(),
+            run: RunFlags::new(),
             nls: Default::default(),
         }
     }
@@ -5206,6 +5425,7 @@ impl ThreadState {
         event_dump_store::swap(&mut self.event_dump);
         crate::profiling::swap(&mut self.profiler);
         crate::simflags::swap_flags(&mut self.flags);
+        run_flags().exchange(&self.run);
         self.nls.swap();
     }
 }
@@ -5439,18 +5659,20 @@ fn locate_zc_root(
     e: &mut dyn SimEngine,
     sim_data: u32,
     layout: &SimLayout,
+    scale: f64,
     mut a: f64,
     mut b: f64,
     zc_left: &[f64],
     zc_right: &[f64],
 ) -> Result<(f64, f64)> {
     let hunted = zc_crossed_idx(zc_left, zc_right);
-    let ttol = MINIMAL_STEP_SIZE + MINIMAL_STEP_SIZE * fmath::fabs(b - a);
+    let min_step = MINIMAL_STEP_SIZE * scale;
+    let ttol = min_step + MINIMAL_STEP_SIZE * fmath::fabs(b - a);
     let mut iters = bisection_iterations(b - a, ttol);
     let mut pre = zc_left.to_vec();
     let mut cur = zc_right.to_vec();
     let mut backup = cur.clone();
-    while fmath::fabs(b - a) > MINIMAL_STEP_SIZE && iters > 0 {
+    while fmath::fabs(b - a) > min_step && iters > 0 {
         iters -= 1;
         let c = 0.5 * (a + b);
         probe_zero_crossings(e, sim_data, layout, c, &mut cur)?;
@@ -5487,6 +5709,19 @@ pub fn discrete_snapshot(e: &dyn SimEngine, sim_data: u32, layout: &SimLayout) -
     Ok(buf)
 }
 
+/// Write the discrete variables of a [`discrete_snapshot`] back, not its relations.
+fn restore_discrete(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout, snapshot: &[u8]) -> Result<()> {
+    event_dump_store::with(|d| {
+        let mut at = (layout.n_rel * 4) as usize;
+        for &(off, len) in &d.runs {
+            let end = at + len as usize;
+            mem_write(e, sim_data + off, &snapshot[at..end])?;
+            at = end;
+        }
+        Ok(())
+    })
+}
+
 /// Run the discrete update to a fixed point: re-evaluate the whole system —
 /// `functionODE` (relations in the continuous equations) then `functionAlgebraics`
 /// (algebraic relations, edge-detected when-bodies, pre-values) — until the discrete
@@ -5508,18 +5743,18 @@ pub(crate) fn iterate_discrete_after_eval(
     e: &mut dyn SimEngine,
     sim_data: u32,
     layout: &SimLayout,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<()> {
     iterate_discrete_from(e, sim_data, layout, true, dae)
 }
 
 /// [`iterate_discrete`] where DAE mode makes `functionDAE` C's `ida_event_update`:
-/// `dae` ends every pass, so each settles around consistent algebraic unknowns.
+/// `dae` is the whole evaluation of a pass, see [`eval_event`].
 pub(crate) fn iterate_discrete_dae(
     e: &mut dyn SimEngine,
     sim_data: u32,
     layout: &SimLayout,
-    dae: &mut dyn FnMut(&mut dyn SimEngine) -> Result<()>,
+    dae: &mut dyn FnMut(&mut dyn SimEngine) -> Result<bool>,
 ) -> Result<()> {
     iterate_discrete_from(e, sim_data, layout, false, Some(dae))
 }
@@ -5529,7 +5764,7 @@ fn iterate_discrete_from(
     sim_data: u32,
     layout: &SimLayout,
     evaluated: bool,
-    mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<()> {
     rtclock::tick(rtclock::DISCRETE); // C's `callStatistics.updateDiscreteSystem`
     note_discrete_change();
@@ -5556,16 +5791,13 @@ fn iterate_discrete_from(
         } else {
             None
         };
-        eval_discrete(e, sim_data, layout)?;
-        if let Some(dae) = dae.as_deref_mut() {
-            dae(e)?;
-        }
+        let again = eval_event(e, sim_data, layout, dae.as_deref_mut())?;
         log_reinits(e);
         if let Some(before) = &before {
             log_discrete_changes(e, sim_data, before)?;
         }
         let now = discrete_snapshot(e, sim_data, layout)?;
-        if now == prev {
+        if now == prev && !again {
             return Ok(());
         }
         prev = now;
@@ -5609,6 +5841,8 @@ pub struct Samples {
     active_off: u32,
     /// The next time a relation on `time` switches ([`MODEL_FN_NEXT_TIME_EVENT`]).
     relation_next: f64,
+    /// The next time a discrete input of `-csvInput` changes.
+    input_next: f64,
     /// The [`discrete_epoch`] `relation_next` was computed in.
     relation_epoch: Option<u32>,
     /// Such a switch at or after it is not scheduled: a simulation ends there.
@@ -5653,6 +5887,7 @@ impl Samples {
             interval,
             active_off: sim_data + layout.sample_active_off,
             relation_next: f64::INFINITY,
+            input_next: f64::INFINITY,
             relation_epoch: None,
             relation_horizon: f64::INFINITY,
         })
@@ -5663,16 +5898,17 @@ impl Samples {
         self.relation_epoch = None;
     }
 
-    /// Recompute the next time a relation on `time` switches, as seen from `t`.
+    /// Recompute the next time a relation on `time` switches or an input changes,
+    /// as seen from `t`.
     /// A switch at `t` itself, where the integrator stopped on its stop time, is
     /// due until an event at `t` handles it, as C's `nextSampleEvent` is. As C's
     /// `updateNextSampleEvent`, only an event moves a switch still ahead.
     pub fn refresh(&mut self, e: &mut dyn SimEngine, sim_data: u32, t: f64) -> Result<()> {
-        if self.relation_next == t {
+        if self.relation_next == t || self.input_next == t {
             return Ok(());
         }
         let epoch = discrete_epoch();
-        if self.relation_epoch == Some(epoch) && t < self.relation_next {
+        if self.relation_epoch == Some(epoch) && t < self.relation_next.min(self.input_next) {
             return Ok(());
         }
         let saved = read_f64(e, sim_data + TIME_OFF)?;
@@ -5687,6 +5923,10 @@ impl Samples {
         } else {
             f64::INFINITY
         };
+        #[cfg(feature = "std")]
+        {
+            self.input_next = crate::extinput::next_event(t);
+        }
         self.relation_epoch = Some(epoch);
         Ok(())
     }
@@ -5702,20 +5942,26 @@ impl Samples {
     /// C's `updateNextSampleEvent` at the end of `handleEvents`: the event at `t`
     /// updated the relations, so a switch at `t` is no longer due.
     pub fn event_handled(&mut self, t: f64) {
-        if self.relation_next <= t {
-            self.relation_next = f64::INFINITY;
+        for next in [&mut self.relation_next, &mut self.input_next] {
+            if *next <= t {
+                *next = f64::INFINITY;
+            }
         }
     }
 
     /// Whether the next time event comes from a relation on `time` alone.
     pub fn next_is_relation(&self) -> bool {
-        self.relation_next.is_finite() && self.next.iter().all(|&n| self.relation_next < n)
+        self.relation_next < self.input_next && self.next.iter().all(|&n| self.relation_next < n)
     }
 
-    /// Time of the next time event (the earliest sample or relation on `time`),
-    /// or +inf if there are none.
+    /// Time of the next time event (the earliest sample, relation on `time` or change
+    /// of an input), or +inf if there are none. Times that are equal except for rounding
+    /// (`10*0.001` and `1/100`) are one event, at the latest of them.
     pub fn next_time(&self) -> f64 {
-        self.next.iter().copied().fold(self.relation_next, f64::min)
+        let times = || self.next.iter().copied().chain([self.relation_next, self.input_next]);
+        let first = times().fold(f64::INFINITY, f64::min);
+        let last = first + SAMPLE_EPS.max(4.0 * f64::EPSILON * first.abs());
+        times().filter(|&t| t <= last).fold(first, f64::max)
     }
 
     /// Fire every sample due at `t`: raise its `active` flag, run the discrete
@@ -5723,7 +5969,14 @@ impl Samples {
     /// when-bodies on their rising edge, and saves pre-values), then clear the
     /// flags and advance the fired samples by their interval. `t` is written as
     /// the current simulation time first.
-    pub fn fire(&mut self, e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout, t: f64) -> Result<()> {
+    fn fire(
+        &mut self,
+        e: &mut dyn SimEngine,
+        sim_data: u32,
+        layout: &SimLayout,
+        t: f64,
+        dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
+    ) -> Result<()> {
         note_event();
         self.event_handled(t);
         let mut fired = vec![false; self.next.len()];
@@ -5734,7 +5987,7 @@ impl Samples {
             }
         }
         write_time(e, sim_data, t)?;
-        eval_discrete(e, sim_data, layout)?;
+        eval_event(e, sim_data, layout, dae)?;
         for k in 0..self.next.len() {
             if fired[k] {
                 write_i32(e, self.active_off + k as u32 * 4, 0)?;
@@ -5759,7 +6012,7 @@ fn fire_time_event(
     sim_data: u32,
     layout: &SimLayout,
     te: f64,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<()> {
     let _clock = rtclock::Span::new(rtclock::EVENT);
     let addr = e.error_stage_addr();
@@ -5778,13 +6031,15 @@ fn fire_time_event_inner(
     sim_data: u32,
     layout: &SimLayout,
     te: f64,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<()> {
     write_time(e, sim_data, te)?;
+    #[cfg(feature = "std")]
+    crate::extinput::apply_event(e, sim_data, te);
     write_i32(e, sim_data + layout.rel_fresh_off, 1)?;
     write_i32(e, sim_data + layout.nls_fail_off, 0)?;
     refresh_relations(e, sim_data, layout)?;
-    samples.fire(e, sim_data, layout, te)?;
+    samples.fire(e, sim_data, layout, te, dae.as_deref_mut())?;
     iterate_discrete_after_eval(e, sim_data, layout, dae)?;
     store_relations(e, sim_data, layout)?;
     check_nls(e, sim_data, layout)
@@ -5795,6 +6050,8 @@ fn fire_time_event_inner(
 /// nothing more fires. `SimData` must already hold the state at `time` — a tick
 /// emits its result row *before* evaluating its partition. Returns whether any
 /// ticked, which makes the caller restart the integrator (`hold()` may have moved).
+/// Runs before the update of an event at `time`, so that `sample(u)` reads the left
+/// limit of `u`, and after it for the event clocks.
 fn fire_clocks(
     e: &mut dyn SimEngine,
     sync: &mut crate::sync::Sync,
@@ -5899,16 +6156,15 @@ pub fn event_update(
 }
 
 /// [`event_update`] where DAE mode makes `functionDAE` C's `ida_event_update`:
-/// `dae` ends every event-iteration pass, so the algebraic unknowns and the
-/// derivatives are consistent with the discrete state each pass leaves behind.
-/// Without it the integrator restarts on the values of the pass before the last.
+/// `dae` is the whole evaluation of a pass, see [`eval_event`]. It leaves algebraic
+/// unknowns and derivatives that are consistent with the discrete state.
 pub fn event_update_dae(
     e: &mut dyn SimEngine,
     sim_data: u32,
     layout: &SimLayout,
     samples: Option<&mut Samples>,
     time: f64,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<EventUpdate> {
     let _clock = rtclock::Span::new(rtclock::EVENT);
     let addr = e.error_stage_addr();
@@ -5927,7 +6183,7 @@ fn event_update_inner(
     layout: &SimLayout,
     samples: Option<&mut Samples>,
     time: f64,
-    mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<EventUpdate> {
     note_event();
     let n_states = layout.n_states as usize;
@@ -6157,7 +6413,7 @@ fn alloc_gbode(
     let sym = jac_a.is_some_and(|j| j.sym.is_some());
     let adj = jac_a.and_then(|j| j.sym.as_ref()).is_some_and(|s| s.adj.is_some());
     let tol = if model.tolerance > 0.0 { model.tolerance } else { 1e-6 };
-    let gb = crate::gbode::Gbode::new(
+    let mut gb = crate::gbode::Gbode::new(
         layout.n_states as usize,
         tol,
         layout.n_zc as usize,
@@ -6170,7 +6426,35 @@ fn alloc_gbode(
         true => INIT_FAILED_ERR,
         false => leak_error(err),
     })?;
+    if gb.is_multi_rate() && omclog::active(omclog::GBODE_STATES) {
+        gb.set_states_log(gbode_states_log(model)?);
+        omclog::warning(
+            omclog::STDOUT,
+            false,
+            "LOG_GBODE_STATES sets -noEquidistantTimeGrid for emitting results!",
+        );
+        crate::simflags::set_no_equidistant_grid();
+    }
     Ok(Some(alloc::boxed::Box::new(gb)))
+}
+
+#[cfg(feature = "std")]
+fn gbode_states_log(model: &SimModel) -> Result<crate::gbode::StatesLog> {
+    use std::io::Write;
+    let path = crate::simflags::with_flags(|f| {
+        let dir = f.output_path.as_deref().unwrap_or(".");
+        format!("{dir}/{}_ActiveStates.txt", model.prefix)
+    });
+    let mut file =
+        std::fs::File::create(&path).map_err(|_| leak_error(format!("Cannot open {path} for LOG_GBODE_STATES.")))?;
+    Ok(alloc::boxed::Box::new(move |line| {
+        let _ = writeln!(file, "{line}");
+    }))
+}
+
+#[cfg(not(feature = "std"))]
+fn gbode_states_log(_model: &SimModel) -> Result<crate::gbode::StatesLog> {
+    Err("LOG_GBODE_STATES needs a file system.")
 }
 
 pub fn make_driver(
@@ -6252,7 +6536,7 @@ fn make_driver_resolved(
     // discrete update needs lives there.
     // A clocked partition is an event source too, and only `EventsDriver` has the
     // timer list and the consistent restart a tick needs.
-    let events = layout.n_samples > 0 || layout.n_zc > 0 || !model.clocks.is_empty();
+    let events = has_events(model);
     if events || method == "gbode" || layout.dae_mode() || layout.has_spatial_distribution {
         let label = match method {
             "cvode" => "cvode-events",
@@ -6274,6 +6558,16 @@ fn make_driver_resolved(
         "ida" => Ok((Box::new(IdaDriver::new(e, model, sim_data)?), "ida")),
         _ => Err(UNSUPPORTED_METHOD),
     }
+}
+
+/// Whether the run can have events: from the model, or from a discrete input that
+/// `-csvInput` changes.
+fn has_events(model: &SimModel) -> bool {
+    let layout = &model.layout;
+    layout.n_samples > 0
+        || layout.n_zc > 0
+        || !model.clocks.is_empty()
+        || csv_input_given() && model.inputs.iter().any(|v| v.wty == crate::WTy::I32)
 }
 
 /// Whether `-csvInput` was given; never in wasm, which has no filesystem.
@@ -6438,7 +6732,7 @@ impl Drive {
         crate::profiling::start(e, model);
 
         let mut stats = SolveStats::default();
-        let use_events = layout.n_samples > 0 || layout.n_zc > 0 || !model.clocks.is_empty();
+        let use_events = has_events(model);
         let method = resolve_sim_solver_method(method, layout)?;
 
         let mut label = "";
@@ -6550,9 +6844,12 @@ impl Drive {
             // C's bracket up to `externalInputFree`: from here on the file drives the
             // inputs. Initialization got its one application in `apply_external_input`.
             #[cfg(feature = "std")]
-            let mut hook = crate::extinput::ExtInputHook::load(&model.inputs, crate::extinput::Slot::Live);
+            let mut hook = crate::extinput::ExtInputHook::load(&model.inputs, crate::extinput::Slot::Live)?;
             #[cfg(feature = "std")]
             let armed = hook.as_mut().map(crate::extinput::arm);
+            // The file wins over the start values of `-iif`.
+            #[cfg(feature = "std")]
+            crate::extinput::apply_event(e, sim_data, start);
             Ok(DriveState::Running {
                 #[cfg(feature = "std")]
                 _armed: armed,
@@ -6696,7 +6993,7 @@ impl Drive {
             // C's `dataReconciliation(data, threadData, status)` with a non-zero status:
             // the run failed, so the procedure writes its error report and exits.
             Err(err) => {
-                report_run_failure(model);
+                report_run_failure(e, model);
                 stats.method = label;
                 rtclock::accumulate(rtclock::TOTAL);
                 (stats.timers, stats.tcalls) = rtclock::snapshot();
@@ -6813,7 +7110,7 @@ impl EulerDriver {
         // them internally around its Newton solve.
         let dss = run_initialization_model(e, sim_data, model)?;
         let n_rows = model.n_output_rows();
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, &model.layout)?;
         Ok(EulerDriver {
             sim_data,
@@ -7095,6 +7392,11 @@ fn probe_holding_asserts(e: &mut dyn SimEngine, probe: impl FnOnce(&mut dyn SimE
     probed
 }
 
+/// The algebraic stage inside a solver step. The asserts are checked after the step.
+fn eval_dae_algebraics_holding_asserts(e: &mut dyn SimEngine, sim_data: u32) -> Result<()> {
+    probe_holding_asserts(e, |e| e.call2(MODEL_FN_DAE, sim_data, eval_stage::ALGEBRAIC))
+}
+
 /// DASKR root (constraint) function: fills `rval[i]` with `g_i(t, y)`, the value
 /// whose sign change is a state event. Writes the candidate `t`/`y` into SimData,
 /// evaluates the continuous equations (`functionODE`) so any algebraics a
@@ -7112,7 +7414,7 @@ unsafe fn dassl_rt(
     _rpar: *mut f64,
     _ipar: *mut i32,
 ) -> i32 {
-    let ctx = RES_CTX.load(Ordering::Relaxed);
+    let ctx = run_flags().res_ctx.load(Ordering::Relaxed);
     if ctx.is_null() {
         return 1;
     }
@@ -7147,16 +7449,12 @@ unsafe fn dassl_rt(
     }
 }
 
-// Single global (the DASSL residual callback is a bare fn that can't capture);
-// sims are serialized per process, and the in-wasm runtime is single-threaded.
-static RES_CTX: core::sync::atomic::AtomicPtr<ResCtx> = core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
-
-/// Clears the thread-local `RES_CTX` on drop so a stale pointer never leaks into
+/// Clears `res_ctx` on drop so a stale pointer never leaks into
 /// a later run on the same thread (even if `ddaskr` bails early).
 struct ResCtxGuard;
 impl Drop for ResCtxGuard {
     fn drop(&mut self) {
-        RES_CTX.store(core::ptr::null_mut(), Ordering::Relaxed);
+        run_flags().res_ctx.store(core::ptr::null_mut(), Ordering::Relaxed);
     }
 }
 
@@ -7167,7 +7465,7 @@ struct TinySteps(u32);
 const DASSL_STUCK_STEPS: u32 = 1000;
 
 impl TinySteps {
-    /// Reaches the engine through `RES_CTX`, so only while that is installed.
+    /// Reaches the engine through `RunFlags::res_ctx`, so only while that is installed.
     fn stuck(&mut self, h: f64, t: f64) -> bool {
         let tiny = 1000.0 * f64::EPSILON * t.abs().max(1.0);
         if h >= tiny {
@@ -7175,7 +7473,7 @@ impl TinySteps {
             return false;
         }
         self.0 += 1;
-        let ctx = RES_CTX.load(Ordering::Relaxed);
+        let ctx = run_flags().res_ctx.load(Ordering::Relaxed);
         let engine = (!ctx.is_null()).then(|| unsafe { &mut *(*ctx).engine });
         if self.0 == 1 {
             if let Some(e) = engine {
@@ -7205,6 +7503,55 @@ impl TinySteps {
     }
 }
 
+/// C's `solverTooSlow`: with `-abortSlowSimulation`, whether the solver hardly
+/// advances the time. This is chattering without events, e.g. of `noEvent(x > 0)`.
+struct SolverPace {
+    limit: f64,
+    time: f64,
+    steps: u64,
+}
+
+const SLOW_SOLVER_STEPS: u64 = 100_000;
+const SLOW_SOLVER_INTERVAL_FRACTION: f64 = 1e-3;
+
+impl SolverPace {
+    fn new(model: &SimModel) -> Self {
+        SolverPace {
+            limit: model.chatter_time_limit(SLOW_SOLVER_INTERVAL_FRACTION),
+            time: model.start_time,
+            steps: 0,
+        }
+    }
+
+    /// `total_steps` are the solver's steps since the start of the run.
+    fn too_slow(&mut self, t: f64, total_steps: impl FnOnce() -> u64) -> bool {
+        if !chatter_store::abort() {
+            return false;
+        }
+        let total = total_steps();
+        let steps = total.saturating_sub(self.steps);
+        if steps < SLOW_SOLVER_STEPS {
+            return false;
+        }
+        if t - self.time < self.limit {
+            omclog::error!(
+                omclog::STDOUT,
+                false,
+                "Aborting the slow simulation: {steps} solver steps from time {} to {} are less than {}, the smaller of the step size and {} times the simulation interval.",
+                format_g(self.time, 12),
+                format_g(t, 12),
+                format_g(self.limit, 12),
+                format_g(SLOW_SOLVER_INTERVAL_FRACTION, 6),
+            );
+            solver_fail_store::set(t);
+            return true;
+        }
+        self.steps = total;
+        self.time = t;
+        false
+    }
+}
+
 /// DASSL residual `G(t, y, y') = y' - f(t, y)`. Writes `t` and the candidate
 /// states `y` into `SimData`, calls the wasm `functionODE` to get `f` into the
 /// derivative slots, then `delta := y' - f`. A wasm trap sets `IRES = -2`
@@ -7222,7 +7569,7 @@ unsafe fn dassl_res(
     _rpar: *mut f64,
     _ipar: *mut i32,
 ) {
-    let ctx = RES_CTX.load(Ordering::Relaxed);
+    let ctx = run_flags().res_ctx.load(Ordering::Relaxed);
     if ctx.is_null() {
         unsafe { *ires = -2 };
         return;
@@ -7465,7 +7812,7 @@ unsafe fn dassl_jac(
     _rpar: *mut f64,
     _ipar: *mut i32,
 ) {
-    let ctx = RES_CTX.load(Ordering::Relaxed);
+    let ctx = run_flags().res_ctx.load(Ordering::Relaxed);
     if ctx.is_null() {
         return;
     }
@@ -8080,7 +8427,8 @@ struct DasslDriver {
     pending_tout: Option<f64>,
     /// DASKR continuations spent on the in-progress interval (persisted so the
     /// cap bounds one interval across yields).
-    work_retries: u32,
+    work_quota: openmodelica_solvers::WorkQuota,
+    pace: SolverPace,
     tiny_steps: TinySteps,
     /// [`dassl::restart_first_step`]s since DASKR last succeeded.
     first_step_restarts: u32,
@@ -8155,7 +8503,7 @@ impl DasslDriver {
                 .collect::<Result<_>>()?;
         }
         // C's `storeOldValues` in `solver_main`.
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, layout)?;
 
         // --- DASKR work arrays / options (dense, numerical Jacobian). ---
@@ -8221,7 +8569,8 @@ impl DasslDriver {
             pending_tout: None,
             step_emit: StepEmit::new(),
             no_grid_primed: false,
-            work_retries: 0,
+            work_quota: Default::default(),
+            pace: SolverPace::new(model),
             tiny_steps: TinySteps::default(),
             first_step_restarts: 0,
             pending_terminate,
@@ -8367,7 +8716,7 @@ impl Driver for DasslDriver {
             ida: IdaCtx::default(),
         };
         let _guard = ResCtxGuard;
-        RES_CTX.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
+        run_flags().res_ctx.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
 
         // Yield when the budget is spent, checked before each `ddaskr` call (so a
         // stuck interval spinning the work-quota loop yields too). `did_step` forces
@@ -8390,7 +8739,7 @@ impl Driver for DasslDriver {
             // IDID=-1: DASKR hit its per-call work quota before TOUT — resume with
             // INFO(1)=1, up to a cap. INFO(3)=1 keeps a call to one step, so this is
             // C's guard rather than a path a stiff interval takes.
-            // `pending_tout`/`work_retries` persist an interval unfinished at a yield.
+            // `pending_tout`/`work_quota` persist an interval unfinished at a yield.
             let fresh = self.pending_tout.is_none();
             let mut tout = self.pending_tout.unwrap_or_else(|| {
                 self.retry.clamp(
@@ -8431,6 +8780,7 @@ impl Driver for DasslDriver {
                 log_dassl_step(self.t);
             }
             e.set_rhs_final(false); // C's `dassl_step`: clear for DASKR's own evaluations
+            let clock = rtclock::Span::new(rtclock::SOLVER);
             unsafe {
                 solver::ddaskr(
                     dassl_res,
@@ -8457,6 +8807,7 @@ impl Driver for DasslDriver {
                     self.jroot.as_mut_ptr(),
                 );
             }
+            drop(clock);
             e.set_rhs_final(true); // ... and set for the output evaluation
             dassl::reset_initial_step(&mut self.info);
             publish_steps(|| {
@@ -8477,7 +8828,7 @@ impl Driver for DasslDriver {
             if let Some(err) = ctx.err.take() {
                 return Err(err);
             }
-            if self.idid == -1 && self.work_retries < openmodelica_solvers::SOLVER_WORK_RETRIES {
+            if self.idid == -1 && self.work_quota.retry(self.t) {
                 omclog::warning!(
                     omclog::SOLVER,
                     false,
@@ -8485,7 +8836,6 @@ impl Driver for DasslDriver {
                     format_g(self.t, 15),
                 );
                 self.info[0] = 1;
-                self.work_retries += 1;
                 self.pending_tout = Some(tout);
                 self.retry.close(e)?;
                 continue;
@@ -8512,7 +8862,13 @@ impl Driver for DasslDriver {
                 log_solver_finished(self.t);
                 return Err(err);
             }
-            if self.tiny_steps.stuck(self.rwork[6], self.t) {
+            let steps = || {
+                let mut total = self.past;
+                total.fold(&self.iwork);
+                total.steps
+            };
+            let stuck = self.tiny_steps.stuck(self.rwork[6], self.t);
+            if stuck || self.pace.too_slow(self.t, steps) {
                 for i in 0..n_states {
                     write_f64(e, states_base + (i as u32) * 8, self.y[i])?;
                 }
@@ -8525,7 +8881,7 @@ impl Driver for DasslDriver {
             // `-noEquidistantTimeGrid`, where a step is an output point of its own.
             if self.idid == 1 {
                 self.pending_tout = Some(tout);
-                self.work_retries = 0;
+                self.work_quota.reset();
                 if !no_equidistant_grid() {
                     self.retry.close(e)?;
                     continue;
@@ -8549,7 +8905,7 @@ impl Driver for DasslDriver {
             // Interval complete: reset the resume state, write the interpolated state
             // back, and emit the row.
             self.pending_tout = None;
-            self.work_retries = 0;
+            self.work_quota.reset();
             for i in 0..n_states {
                 write_f64(e, states_base + (i as u32) * 8, self.y[i])?;
             }
@@ -8590,7 +8946,7 @@ impl Driver for DasslDriver {
         self.t = t;
         // The step is retaken over the step size limit `undo` left behind.
         self.pending_tout = None;
-        self.work_retries = 0;
+        self.work_quota.reset();
         // C's `dassl_step` takes both from what `restoreOldValues` just put back.
         for i in 0..self.n_states {
             self.y[i] = read_f64(e, self.states_base + (i as u32) * 8)?;
@@ -8780,7 +9136,7 @@ impl DaskrState {
             if logging {
                 log_dassl_step(*t);
             }
-            rtclock::tick(rtclock::SOLVER);
+            let clock = rtclock::Span::new(rtclock::SOLVER);
             unsafe {
                 solver::ddaskr(
                     dassl_res,
@@ -8807,7 +9163,7 @@ impl DaskrState {
                     self.jroot.as_mut_ptr(),
                 );
             }
-            rtclock::accumulate(rtclock::SOLVER);
+            drop(clock);
             dassl::reset_initial_step(&mut self.info);
             // A step landing on TSTOP returns there even past TOUT; called again from
             // the old T, DDASKR interpolates back to TOUT.
@@ -8868,7 +9224,7 @@ struct CvodeState {
     start: Option<OdeStart>,
     /// Restarted after an event: the next step starts with [`restart_step`].
     restarted: bool,
-    work_retries: u32,
+    work_quota: openmodelica_solvers::WorkQuota,
     /// Whether building the block still logs the banner; an FMU already did, at
     /// `fmi2Instantiate`.
     banner: bool,
@@ -9101,7 +9457,7 @@ impl CvodeState {
         if !cv.set_user_data(ctx as *mut core::ffi::c_void) {
             return Err("##CVODE## CV_MEM_NULL In function CVodeSetUserData: The cvode mem argument was NULL.");
         }
-        let one_step = unsafe { &*(*ctx).layout }.has_spatial_distribution;
+        let one_step = no_equidistant_grid() || unsafe { &*(*ctx).layout }.has_spatial_distribution;
         cv.set_stop_time(if one_step { target } else { tstop.max(target) });
         let stop = {
             let _clock = rtclock::Span::new(rtclock::SOLVER);
@@ -9110,8 +9466,7 @@ impl CvodeState {
         y.copy_from_slice(cv.y());
         Ok(match stop {
             crate::sundials::Stop::Failed(flag)
-                if flag == crate::sundials::CV_TOO_MUCH_WORK
-                    && self.work_retries < openmodelica_solvers::SOLVER_WORK_RETRIES =>
+                if flag == crate::sundials::CV_TOO_MUCH_WORK && self.work_quota.retry(*t) =>
             {
                 omclog::warning!(
                     omclog::SOLVER,
@@ -9119,13 +9474,12 @@ impl CvodeState {
                     "##CVODE## has done too much work with small steps at time = {}. Continuing to solve anyway.",
                     format_g(*t, 15),
                 );
-                self.work_retries += 1;
                 Progress::WorkQuota
             }
             crate::sundials::Stop::Failed(crate::sundials::CV_RTFUNC_FAIL) => Progress::RootThrew,
-            crate::sundials::Stop::Failed(flag) => Progress::Failed(sundials_step_failed("CVODE", flag, *t)),
+            crate::sundials::Stop::Failed(flag) => Progress::Failed(cvode_step_failed(flag, *t, unsafe { &*ctx })),
             other => {
-                self.work_retries = 0;
+                self.work_quota.reset();
                 match other {
                     crate::sundials::Stop::Root => Progress::Root,
                     crate::sundials::Stop::Stepped => Progress::Stepped,
@@ -9142,7 +9496,7 @@ struct IdaState {
     rtol: f64,
     atol: Vec<f64>,
     n_roots: usize,
-    work_retries: u32,
+    work_quota: openmodelica_solvers::WorkQuota,
     /// C's `restartAfterLSFail`: the one `IDAReInit` retry a failed step gets.
     restarted: bool,
     setup: IdaSetup,
@@ -9181,7 +9535,6 @@ impl IdaState {
             y.copy_from_slice(ida.y());
             yp.copy_from_slice(ida.yp());
             self.setup.dae_store(e, sim_data, y, yp)?;
-            e.call2(MODEL_FN_DAE, sim_data, eval_stage::DISCRETE)?;
         }
         Ok(())
     }
@@ -9209,20 +9562,59 @@ impl IdaState {
         }
         // C's `internalSteps`: a step of its own never passes `target`.
         let one_step = no_equidistant_grid() || unsafe { &*(*ctx).layout }.has_spatial_distribution;
-        ida.set_stop_time(if one_step { target } else { tstop.max(target) });
-        let stop = {
+        let mut tstop = if one_step { target } else { tstop.max(target) };
+        // IDA can't step over the jump of an algebraic variable at a delayed event:
+        // stop right before it and go on from the event.
+        let (mut tout, mut end, mut skip) = (target, target, false);
+        if self.setup.dae.is_some() {
+            set_delay_phase(e, crate::delay::Phase::Continuous);
+        }
+        if self.setup.dae.is_some()
+            && let Some((event, rounding)) = e.next_delay_event(*t)
+        {
+            let before = event - 4.0 * rounding;
+            tstop = tstop.min(before);
+            if before < target {
+                if target - event > rounding {
+                    end = event;
+                }
+                tout = before;
+                skip = tout - *t <= 12.0 * rounding;
+            }
+        }
+        let mut stop = if skip {
+            *t = tout;
+            crate::sundials::Stop::Reached
+        } else {
+            ida.set_stop_time(tstop);
             let _clock = rtclock::Span::new(rtclock::SOLVER);
-            ida.step(t, target, one_step)
+            ida.step(t, tout, one_step)
         };
         y.copy_from_slice(ida.y());
         yp.copy_from_slice(ida.yp());
+        if tout < target && *t >= tout && !matches!(stop, crate::sundials::Stop::Failed(_)) {
+            // Other delays need the values before the event, too.
+            self.setup.dae_store(e, sim_data, y, yp)?;
+            write_time(e, sim_data, tout)?;
+            let evaluated = eval_dae_algebraics_holding_asserts(e, sim_data);
+            write_time(e, sim_data, end)?;
+            if evaluated.is_ok() {
+                e.call1_if_present("functionStoreDelayed", sim_data)?;
+            }
+            set_delay_phase(e, crate::delay::Phase::BeforeEvent);
+            *t = end;
+            stop = if end < target {
+                crate::sundials::Stop::Root
+            } else {
+                crate::sundials::Stop::Reached
+            };
+        }
         if !matches!(stop, crate::sundials::Stop::Failed(_)) {
             self.setup.store_sens(e, sim_data, ida)?;
         }
         Ok(match stop {
             crate::sundials::Stop::Failed(flag)
-                if flag == crate::sundials::IDA_TOO_MUCH_WORK
-                    && self.work_retries < openmodelica_solvers::SOLVER_WORK_RETRIES =>
+                if flag == crate::sundials::IDA_TOO_MUCH_WORK && self.work_quota.retry(*t) =>
             {
                 omclog::warning!(
                     omclog::SOLVER,
@@ -9230,7 +9622,6 @@ impl IdaState {
                     "##IDA## has done too much work with small steps at time = {}. Continuing to solve anyway.",
                     format_g(*t, 15),
                 );
-                self.work_retries += 1;
                 Progress::WorkQuota
             }
             // C's `ida_solver_step`: one `IDAReInit` retry for a failed setup.
@@ -9248,7 +9639,7 @@ impl IdaState {
             crate::sundials::Stop::Failed(crate::sundials::IDA_RTFUNC_FAIL) => Progress::RootThrew,
             crate::sundials::Stop::Failed(flag) => Progress::Failed(sundials_step_failed("IDA", flag, *t)),
             other => {
-                self.work_retries = 0;
+                self.work_quota.reset();
                 self.restarted = false;
                 match other {
                     crate::sundials::Stop::Root => Progress::Root,
@@ -9306,6 +9697,7 @@ struct SolverCore {
     chatter_idx: usize,
     chatter_in_a_row: usize,
     chatter_emitted: bool,
+    pace: SolverPace,
     /// `-noEquidistantOutput{Frequency,Time}` over the integrator's own steps.
     step_emit: StepEmit,
     /// The next time event, which gbode may step up to but not past — it steps
@@ -9358,6 +9750,7 @@ pub struct EngineOde<'a> {
 
 impl openmodelica_solvers::Ode for EngineOde<'_> {
     fn eval(&mut self, t: f64, y: &[f64], f: &mut [f64]) -> Result<()> {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         write_time(self.e, self.sim_data, t)?;
         let mut bytes = vec![0u8; y.len() * 8];
         for (i, v) in y.iter().enumerate() {
@@ -9378,6 +9771,7 @@ impl openmodelica_solvers::Ode for EngineOde<'_> {
     /// that fails at this probe must not leak into the next checked evaluation, so
     /// the flag is cleared around it.
     fn eval_zc(&mut self, t: f64, y: &[f64], zc: &mut [f64]) -> Result<()> {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         if zc.is_empty() {
             return Ok(());
         }
@@ -9401,6 +9795,7 @@ impl openmodelica_solvers::Ode for EngineOde<'_> {
     /// Only for a model with `delay`/`spatialDistribution`: without one, storing
     /// first changes nothing a crossing reads.
     fn accept(&mut self, t: f64, y: &[f64], f: &mut [f64], zc: &mut [f64]) -> Result<bool> {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         let Some((layout, at)) = self.accept else {
             return Ok(false);
         };
@@ -9478,6 +9873,7 @@ impl openmodelica_solvers::Ode for EngineOde<'_> {
     }
 
     fn eval_fast(&mut self, t: f64, y: &[f64], f: &mut [f64]) -> Result<()> {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         self.e.use_eval_selection(true);
         let run = openmodelica_solvers::Ode::eval(self, t, y, f);
         self.e.use_eval_selection(false);
@@ -9521,6 +9917,7 @@ impl openmodelica_solvers::Ode for EngineOde<'_> {
     /// `out = ∂f/∂y · seed` through the model's symbolic Jacobian column
     /// equations (`functionJacA_column`), which are linear in the seed.
     fn jacobian_vector(&mut self, t: f64, y: &[f64], seed: &[f64], out: &mut [f64]) -> bool {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         let Some(jac) = self.jac_a else { return false };
         let Some(sym) = jac.sym.as_ref() else { return false };
         let n = jac.n as usize;
@@ -9558,6 +9955,7 @@ impl openmodelica_solvers::Ode for EngineOde<'_> {
     }
 
     fn jacobian_matrix(&mut self, t: f64, y: &[f64], method: JacobianMethod, j: &mut [f64]) -> bool {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         let Some(jac) = self.jac_a else { return false };
         let mut colptr = Vec::with_capacity(jac.rows_by_col.len());
         let mut nnz = 0;
@@ -9691,8 +10089,8 @@ enum Step {
     /// Out of budget mid-target; call again with the same `tout`.
     Yielded,
     Cancelled,
-    /// A `-noEquidistantTimeGrid` step short of `tout` was accepted. It is a step
-    /// of its own, as in C: the caller ends it and calls again with the same `tout`.
+    /// An event, or a `-noEquidistantTimeGrid` step short of `tout`. It is a step of
+    /// its own, as in C: the caller ends it and calls again.
     Accepted {
         grid_covered: bool,
         event_step: bool,
@@ -9756,7 +10154,9 @@ impl SolverCore {
         let mins = read_state_mins(e, sim_data, layout)?;
         let (rtol, atol) = dassl_tolerances(tol, &nominals);
         let solver = if method == "euler" {
-            Solver::Fixed(crate::fixedstep::FixedStep::new(n_states, layout.n_zc as usize))
+            let mut f = crate::fixedstep::FixedStep::new(n_states, layout.n_zc as usize);
+            f.set_experiment(model.start_time, model.stop_time);
+            Solver::Fixed(f)
         } else if let Some(mut g) = gbode {
             g.set_experiment(model.start_time, model.stop_time, model.step_size());
             g.set_nominals(&nominals);
@@ -9772,7 +10172,7 @@ impl SolverCore {
                     setup: CvodeSetup::new(model),
                     start: None,
                     restarted: false,
-                    work_retries: 0,
+                    work_quota: Default::default(),
                     banner: true,
                     stop_at_target: false,
                 }),
@@ -9781,7 +10181,7 @@ impl SolverCore {
                     rtol: tol,
                     atol,
                     n_roots: nrt as usize,
-                    work_retries: 0,
+                    work_quota: Default::default(),
                     restarted: false,
                     setup: IdaSetup::new(model)?,
                 }),
@@ -9816,6 +10216,7 @@ impl SolverCore {
             chatter_idx: 0,
             chatter_in_a_row: 0,
             chatter_emitted: false,
+            pace: SolverPace::new(model),
             step_emit: StepEmit::new(),
             sample_limit: f64::INFINITY,
             time_event: f64::INFINITY,
@@ -9840,10 +10241,17 @@ impl SolverCore {
     /// the discrete context, re-initialize at what they leave behind, `IDACalcIC` for
     /// the algebraic unknowns and derivatives, answer back into `SimData`. `ctx` must
     /// be the live callback context — `IDACalcIC` evaluates the residual.
-    fn dae_restart(&mut self, e: &mut dyn SimEngine, ctx: *mut ResCtx) -> Result<()> {
+    ///
+    /// The first evaluation has the algebraic unknowns from before the event and only
+    /// gives `IDACalcIC` the discrete variables to use. The second starts from the same
+    /// states and discrete variables, so a when-clause has its effect once.
+    fn dae_restart(&mut self, e: &mut dyn SimEngine, layout: &SimLayout, ctx: *mut ResCtx) -> Result<bool> {
         let _ = ctx; // DAE mode needs SUNDIALS, so without it there is nothing to do
-        e.call2(MODEL_FN_DAE, self.sim_data, eval_stage::DISCRETE)?;
+        let start = discrete_snapshot(e, self.sim_data, layout)?;
         self.read_states(e)?;
+        e.call2(MODEL_FN_DAE, self.sim_data, eval_stage::DISCRETE)?;
+        let predicted = discrete_snapshot(e, self.sim_data, layout)?;
+        gather_f64s(e, self.sim_data, &self.dae_alg_offs, &mut self.y[self.n_states..])?;
         self.restart()?;
         #[cfg(sundials)]
         if let Solver::Ida(s) = &mut self.solver
@@ -9865,8 +10273,11 @@ impl SolverCore {
             self.y.copy_from_slice(ida.y());
             self.yp.copy_from_slice(ida.yp());
         }
+        self.write_states(e)?;
+        restore_discrete(e, self.sim_data, layout, &start)?;
         e.call2(MODEL_FN_DAE, self.sim_data, eval_stage::DISCRETE)?;
-        self.write_states(e)
+        // Else the algebraic unknowns belong to a change that did not occur.
+        Ok(predicted != start && discrete_snapshot(e, self.sim_data, layout)? == start)
     }
 
     /// C's `didEventStep`: drop the step history at the post-event state. In DAE
@@ -9891,7 +10302,7 @@ impl SolverCore {
         let up = if !self.dae {
             event_update(e, sim_data, layout, None, time)?
         } else {
-            let mut dae = |e: &mut dyn SimEngine| self.dae_restart(e, ctx);
+            let mut dae = |e: &mut dyn SimEngine| self.dae_restart(e, layout, ctx);
             event_update_dae(e, sim_data, layout, None, time, Some(&mut dae))?
         };
         samples.event_handled(time);
@@ -9911,7 +10322,7 @@ impl SolverCore {
         if !self.dae {
             return fire_time_event(e, samples, sim_data, layout, te, None);
         }
-        let mut dae = |e: &mut dyn SimEngine| self.dae_restart(e, ctx);
+        let mut dae = |e: &mut dyn SimEngine| self.dae_restart(e, layout, ctx);
         fire_time_event(e, samples, sim_data, layout, te, Some(&mut dae))
     }
 
@@ -9919,9 +10330,9 @@ impl SolverCore {
     /// block on first use, then the ordinary restart. Interleaving it with the event
     /// iteration is what makes it work — a pass that flips a relation is what hands
     /// the next `IDACalcIC` a system to solve.
-    fn dae_event_update(&mut self, e: &mut dyn SimEngine, ctx: *mut ResCtx) -> Result<()> {
+    fn dae_event_update(&mut self, e: &mut dyn SimEngine, layout: &SimLayout, ctx: *mut ResCtx) -> Result<bool> {
         if !self.dae {
-            return Ok(());
+            return Ok(false);
         }
         #[cfg(sundials)]
         {
@@ -9931,7 +10342,7 @@ impl SolverCore {
                 state.ensure(e, sim_data, t, &mut self.y, &mut self.yp, ctx)?;
             }
         }
-        self.dae_restart(e, ctx)
+        self.dae_restart(e, layout, ctx)
     }
 
     /// C's `updateSolverNominals`, for the DAE-mode core built before
@@ -10106,10 +10517,8 @@ impl SolverCore {
         self.y = (0..self.n_states)
             .map(|i| read_f64(e, self.states_base + (i as u32) * 8))
             .collect::<Result<_>>()?;
-        for &off in &self.dae_alg_offs {
-            self.y.push(read_f64(e, self.sim_data + off)?);
-        }
-        Ok(())
+        self.y.resize(self.n_states + self.dae_alg_offs.len(), 0.0);
+        gather_f64s(e, self.sim_data, &self.dae_alg_offs, &mut self.y[self.n_states..])
     }
 
     /// The integrator's accepted point back into `SimData`. For an explicit ODE only
@@ -10117,9 +10526,7 @@ impl SolverCore {
     /// unknowns are solver results too.
     fn write_states(&self, e: &mut dyn SimEngine) -> Result<()> {
         write_f64s(e, self.states_base, &self.y[..self.n_states])?;
-        for (k, &off) in self.dae_alg_offs.iter().enumerate() {
-            write_f64(e, self.sim_data + off, self.y[self.n_states + k])?;
-        }
+        scatter_f64s(e, self.sim_data, &self.dae_alg_offs, &self.y[self.n_states..])?;
         if self.dae {
             write_f64s(e, self.ders_base, &self.yp[..self.n_states])?;
         }
@@ -10127,7 +10534,7 @@ impl SolverCore {
     }
 
     /// The `ResCtx` the solver callbacks read through, held for one `integrate_to`
-    /// (`RES_CTX` is a thread-local raw pointer to it; CVODE gets the same pointer
+    /// (`RunFlags::res_ctx` is a thread-local raw pointer to it; CVODE gets the same pointer
     /// as its `user_data`).
     fn res_ctx(&self, e: &mut (dyn SimEngine + 'static), layout: &SimLayout) -> ResCtx {
         ResCtx {
@@ -10257,7 +10664,9 @@ impl SolverCore {
                         (&self.maxs, &self.mins),
                     );
                     let limit = self.sample_limit;
+                    let clock = rtclock::Span::new(rtclock::SOLVER);
                     let stepped = g.step(&mut ode, target, limit, &mut self.t, &mut self.y);
+                    drop(clock);
                     if matches!(stepped, Err(err) if err == SOLVER_FAILED_ERR) {
                         solver_fail_store::set(self.t);
                     }
@@ -10285,6 +10694,15 @@ impl SolverCore {
             }
             if let Some(err) = err {
                 return Err(err);
+            }
+            let own_steps = matches!(self.solver, Solver::Gbode(_) | Solver::Fixed(_));
+            if chatter_store::abort() && !own_steps && !matches!(again, Progress::Failed(_)) {
+                let steps = self.steps_taken();
+                if self.pace.too_slow(self.t, || steps) {
+                    let e = unsafe { &mut *ctx.engine };
+                    self.write_states(e)?;
+                    return Err(SOLVER_FAILED_ERR);
+                }
             }
             match again {
                 Progress::WorkQuota => continue,
@@ -10390,12 +10808,12 @@ impl SolverCore {
     }
 
     /// Whether the solver returns after each internal step, which
-    /// `-noEquidistantTimeGrid` needs. CVODE here does not.
+    /// `-noEquidistantTimeGrid` needs.
     fn reports_steps(&self) -> bool {
         match &self.solver {
             Solver::Daskr(_) => true,
             #[cfg(sundials)]
-            Solver::Cvode(_) => false,
+            Solver::Cvode(_) => true,
             #[cfg(sundials)]
             Solver::Ida(_) => true,
             Solver::Gbode(_) => true,
@@ -10474,6 +10892,7 @@ impl SolverCore {
         {
             capture_pre(e, r, sim_data, layout, t)?;
         }
+        fire_clocks(e, sync, model, sim_data, t, SYNC_EPS, rows.as_deref_mut())?;
         self.event_update_here(e, samp, sim_data, layout, ctx as *mut ResCtx, t)?;
         save_zero_crossings_after_event(e, sim_data, layout, self.settle_relations)?;
         if let Some(r) = rows.as_deref_mut() {
@@ -10486,7 +10905,7 @@ impl SolverCore {
             return Ok(true);
         }
         fire_clocks(e, sync, model, sim_data, t, SYNC_EPS, rows.as_deref_mut())?;
-        store_operators(e, sim_data, layout)?;
+        store_operators_after_event(e, sim_data, layout)?;
         omclog::close(omclog::EVENTS);
         if terminated(e, sim_data, layout)? {
             return Ok(true);
@@ -10760,6 +11179,7 @@ impl SolverCore {
                     if layout.has_spatial_distribution {
                         store_operators_at(e, sim_data, layout, troot)?;
                     }
+                    fire_clocks(e, sync, model, sim_data, troot, SYNC_EPS, rows.as_deref_mut())?;
                     self.event_update_here(e, samp, sim_data, layout, ctx, troot)?;
                     save_zero_crossings_after_event(e, sim_data, layout, self.settle_relations)?;
                     if let Some(r) = rows.as_deref_mut() {
@@ -10774,7 +11194,7 @@ impl SolverCore {
                     fire_clocks(e, sync, model, sim_data, troot, SYNC_EPS, rows.as_deref_mut())?;
                     // C's "add event to spatialDistribution": the post-event input
                     // jump becomes a discontinuity in the transported profile.
-                    store_operators(e, sim_data, layout)?;
+                    store_operators_after_event(e, sim_data, layout)?;
                     omclog::close(omclog::EVENTS);
                     if terminated(e, sim_data, layout)? {
                         return Ok(Step::Terminated);
@@ -10785,6 +11205,12 @@ impl SolverCore {
                     self.event_restart(e, ctx)?;
                     if tout - troot < GRID_SKIP_EPS {
                         grid_covered = true;
+                    }
+                    if rows.is_some() {
+                        return Ok(Step::Accepted {
+                            grid_covered,
+                            event_step,
+                        });
                     }
                     continue;
                 }
@@ -10862,7 +11288,7 @@ impl SolverCore {
                     emit_row(e, r, sim_data, layout, te, model.stop_time)?;
                 }
                 save_zero_crossings_after_event(e, sim_data, layout, self.settle_relations)?;
-                store_operators(e, sim_data, layout)?;
+                store_operators_after_event(e, sim_data, layout)?;
                 omclog::close(omclog::EVENTS);
                 if terminated(e, sim_data, layout)? {
                     return Ok(Step::Terminated);
@@ -10892,6 +11318,12 @@ impl SolverCore {
                     event_step = true;
                 }
                 None => {}
+            }
+            if event_step && rows.is_some() {
+                return Ok(Step::Accepted {
+                    grid_covered,
+                    event_step,
+                });
             }
             if target >= tout - eps {
                 // Preserve the outputs evaluated before committing the accepted point.
@@ -10998,6 +11430,8 @@ pub struct CsDriver {
     zc0: Vec<f64>,
     /// C's `performSimulation` catch around one `fmi2DoStep`.
     retry: StepRetry,
+    /// The [`schedule_words`] of the point `retry` goes back to.
+    accepted: Vec<f64>,
 }
 
 /// What the master's Event Mode resolved; the integrator resumes as
@@ -11107,7 +11541,7 @@ impl CsDriver {
         if core.n_states == 0 && layout.n_zc > 0 {
             read_zero_crossings(e, sim_data, layout, &mut zc0)?;
         }
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, layout)?;
         Ok(CsDriver {
             core,
@@ -11117,6 +11551,7 @@ impl CsDriver {
             resume: None,
             zc0,
             retry,
+            accepted: Vec::new(),
         })
     }
 
@@ -11160,36 +11595,52 @@ impl CsDriver {
         dss: &mut StateSelection,
     ) -> Result<CsStep> {
         let layout = &model.layout;
-        let sim_data = self.core.sim_data;
+        // The importer can have changed the inputs or handled an event.
+        self.accept(e, layout)?;
         let out = match self.attempt(e, model, t_target, defer, dss) {
             // C's `performSimulation` catch: back to the accepted point, half the
             // interval, then the rest; the rest failing leaves the master at half way.
-            Err(err) if is_model_throw(err) => match self.retry.undo(e, sim_data, layout, false)? {
-                None => return Err(err),
-                Some(t0) => {
-                    self.resync(e, layout, t0)?;
-                    match self.attempt(e, model, t0 + 0.5 * (t_target - t0), defer, dss)? {
-                        CsStep::Reached => {
-                            self.retry.store(e, sim_data, layout)?;
-                            match self.attempt(e, model, t_target, defer, dss) {
-                                Err(err) if is_model_throw(err) => {
-                                    let Some(t1) = self.retry.undo(e, sim_data, layout, false)? else {
-                                        return Err(err);
-                                    };
-                                    self.resync(e, layout, t1)?;
-                                    CsStep::Discarded
-                                }
-                                out => out?,
-                            }
-                        }
-                        other => other,
-                    }
+            Err(err) if is_model_throw(err) => {
+                if !self.undo(e, layout, false)? {
+                    return Err(err);
                 }
-            },
+                let t0 = self.core.t;
+                match self.attempt(e, model, t0 + 0.5 * (t_target - t0), defer, dss)? {
+                    CsStep::Reached => {
+                        self.accept(e, layout)?;
+                        match self.attempt(e, model, t_target, defer, dss) {
+                            Err(err) if is_model_throw(err) => {
+                                if !self.undo(e, layout, false)? {
+                                    return Err(err);
+                                }
+                                CsStep::Discarded
+                            }
+                            out => out?,
+                        }
+                    }
+                    other => other,
+                }
+            }
             out => out?,
         };
-        self.retry.store(e, sim_data, layout)?;
+        self.accept(e, layout)?;
         Ok(out)
+    }
+
+    fn accept(&mut self, e: &mut (dyn SimEngine + 'static), layout: &SimLayout) -> Result<()> {
+        self.retry.store(e, self.core.sim_data, layout)?;
+        self.accepted = self.schedule_words();
+        Ok(())
+    }
+
+    /// Back to the point of the last `accept`; `false` if the throw ends the step.
+    fn undo(&mut self, e: &mut (dyn SimEngine + 'static), layout: &SimLayout, settle: bool) -> Result<bool> {
+        let Some(t) = self.retry.undo(e, self.core.sim_data, layout, settle)? else {
+            return Ok(false);
+        };
+        set_schedule_words(Some(&mut self.samp), Some(&mut self.sync), &self.accepted);
+        self.resync(e, layout, t)?;
+        Ok(true)
     }
 
     /// The integrator back on the point `StepRetry::undo` restored.
@@ -11218,7 +11669,6 @@ impl CsDriver {
         let layout = &model.layout;
         let mut target = t_target;
         loop {
-            let schedule = layout.has_spatial_distribution.then(|| self.schedule_words());
             self.retry.tried = None;
             self.retry.open(e, &mut Vec::new());
             open_assert_window();
@@ -11241,17 +11691,13 @@ impl CsDriver {
             match out.and_then(|out| settled.and(caught).map(|_| out)) {
                 Err(err) if is_model_throw(err) && e.spatial_history(SpatialHistory::Needed) => {
                     self.retry.tried = Some(target - self.retry.time);
-                    let Some(t0) = self.retry.undo(e, sim_data, layout, self.core.settle_relations)? else {
+                    if !self.undo(e, layout, self.core.settle_relations)? {
                         return Err(err);
-                    };
-                    if let Some(schedule) = &schedule {
-                        self.set_schedule_words(schedule);
                     }
-                    self.resync(e, layout, t0)?;
-                    target = t0 + 0.5 * (target - t0);
+                    target = self.core.t + 0.5 * (target - self.core.t);
                 }
                 Ok(CsStep::Reached) if target < t_target => {
-                    self.retry.store(e, sim_data, layout)?;
+                    self.accept(e, layout)?;
                     target = t_target;
                 }
                 out => return out,
@@ -11309,6 +11755,7 @@ impl CsDriver {
                             e,
                             sim_data,
                             layout,
+                            time_scale(model.start_time, model.stop_time),
                             self.core.t,
                             subtarget,
                             &self.zc0,
@@ -11329,9 +11776,14 @@ impl CsDriver {
                     }
                     self.core
                         .note_chatter(model, crossed.first().copied().unwrap_or(usize::MAX))?;
+                    fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, None)?;
                     event_update(e, sim_data, layout, None, tr)?;
                     self.core.state_events += 1;
-                    if terminated(e, sim_data, layout)? {
+                    // The discrete update may have fired an event clock.
+                    if terminated(e, sim_data, layout)?
+                        || fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, None)?
+                            && terminated(e, sim_data, layout)?
+                    {
                         return Ok(CsStep::Terminated);
                     }
                     self.after_walk_event(e, layout)?;
@@ -11372,7 +11824,10 @@ impl CsDriver {
                     e.clean_nls_history(te);
                     self.core.time_events += 1;
                     self.core.note_time_event();
-                    if terminated(e, sim_data, layout)? {
+                    if terminated(e, sim_data, layout)?
+                        || fire_clocks(e, &mut self.sync, model, sim_data, te, SYNC_EPS, None)?
+                            && terminated(e, sim_data, layout)?
+                    {
                         return Ok(CsStep::Terminated);
                     }
                     self.after_walk_event(e, layout)?;
@@ -11491,9 +11946,6 @@ impl CsDriver {
         } else {
             MasterEvent::State
         });
-        if layout.has_spatial_distribution {
-            self.retry.store(e, sim_data, layout)?;
-        }
         Ok(up)
     }
 
@@ -11511,10 +11963,10 @@ impl CsDriver {
         }
         let mut ctx = self.core.res_ctx(e, layout);
         let ctx_ptr = &mut ctx as *mut ResCtx;
-        RES_CTX.store(ctx_ptr, Ordering::Relaxed);
+        run_flags().res_ctx.store(ctx_ptr, Ordering::Relaxed);
         let _guard = ResCtxGuard;
         let Self { core, samp, .. } = self;
-        let mut dae = |e: &mut dyn SimEngine| core.dae_restart(e, ctx_ptr);
+        let mut dae = |e: &mut dyn SimEngine| core.dae_restart(e, layout, ctx_ptr);
         let up = event_update_dae(e, sim_data, layout, Some(samp), time, Some(&mut dae));
         match ctx.err.take() {
             Some(err) => Err(err),
@@ -11550,7 +12002,7 @@ impl CsDriver {
         let eps = t_target.abs().max(1.0) * 1e-12;
         let mut ctx = self.core.res_ctx(e, layout);
         let _guard = ResCtxGuard;
-        RES_CTX.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
+        run_flags().res_ctx.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
         // Here, where the residual context the `IDACalcIC` needs is live.
         if let Some(event) = self.resume.take() {
             match event {
@@ -11643,9 +12095,9 @@ impl EventsDriver {
             Some(core) => {
                 let mut ctx = core.res_ctx(e, layout);
                 let ctx_ptr = &mut ctx as *mut ResCtx;
-                RES_CTX.store(ctx_ptr, Ordering::Relaxed);
+                run_flags().res_ctx.store(ctx_ptr, Ordering::Relaxed);
                 let _guard = ResCtxGuard;
-                let mut dae = |e: &mut dyn SimEngine| core.dae_event_update(e, ctx_ptr);
+                let mut dae = |e: &mut dyn SimEngine| core.dae_event_update(e, layout, ctx_ptr);
                 let init = run_initialization_with_clocks(e, sim_data, model, Some(&mut dae))?;
                 if let Some(err) = ctx.err.take() {
                     return Err(err);
@@ -11679,7 +12131,7 @@ impl EventsDriver {
         }
         let _ = states_base;
         // C's `storeOldValues` in `solver_main`.
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, layout)?;
         Ok(EventsDriver {
             core,
@@ -11699,6 +12151,19 @@ impl EventsDriver {
             retry,
             terminal_at: None,
         })
+    }
+
+    /// C's `simulationUpdate` accepts the step at each event, so a later failure
+    /// does not undo the event.
+    fn accept_event(&mut self, e: &mut dyn SimEngine, layout: &SimLayout) -> Result<()> {
+        let sim_data = self.core.sim_data;
+        close_assert_window(e, sim_data)?;
+        self.retry.close(e)?;
+        self.retry.store_event(e, sim_data, layout)?;
+        self.reached = self.core.t;
+        self.did_event_step = true;
+        self.mid_row = false;
+        Ok(())
     }
 
     /// C's skip of an output point an event step reached. At the last point the
@@ -11785,192 +12250,184 @@ impl Driver for EventsDriver {
                     .unwrap_or_else(|| self.retry.clamp(tout_of(self.row), model.step_size()));
                 logging_window(e, self.core.t, tout);
                 let eps = reached_eps(tout, stop - start);
-                let mut grid_covered = false;
-                let mut event_step = false;
                 // C's step error check around the whole step.
                 self.retry.open(e, &mut self.rows);
                 open_assert_window();
                 // C's `updateContinuousSystem` landed on the grid point and nothing
                 // has moved the state since: the row is emitted from it, as C's is.
                 let mut evaluated = false;
-                // Handle every event (state or sample) up to `tout`, earliest first.
-                loop {
-                    check_alarm()?;
-                    rotate_old_real(e, sim_data, layout)?;
-                    self.samp.refresh(e, sim_data, self.core.t)?;
-                    let te = self.samp.next_time();
-                    let tc = self.sync.next_time();
-                    // A time event pulled in just past `tout` has carried `t` beyond it.
-                    let mut subtarget = tout.max(self.core.t);
-                    if tc >= self.core.t && tc <= subtarget + SYNC_EPS {
-                        subtarget = tc;
-                    }
-                    if te >= self.core.t && te <= subtarget + sample_pull_eps(model) {
-                        subtarget = te;
-                    }
-                    // A state event bracketed in (t, subtarget]?
-                    let mut troot = None;
-                    if layout.n_zc > 0 && subtarget - self.core.t > eps {
-                        evaluated = subtarget >= tout - eps;
-                        update_zero_crossings(e, sim_data, layout, subtarget, &mut scratch, evaluated, true)?;
-                        if zc_crossed(&zc0, &scratch) {
-                            troot = Some(locate_zc_root(
-                                e,
-                                sim_data,
-                                layout,
-                                self.core.t,
-                                subtarget,
-                                &zc0,
-                                &scratch,
-                            )?);
-                        }
-                    }
-                    if let Some((tleft, tr)) = troot {
-                        supersede(e, &mut evaluated);
-                        // The bisection left `SimData` at its last trial point.
-                        update_zero_crossings(e, sim_data, layout, tr, &mut scratch, false, false)?;
-                        let crossed = zc_crossed_idx(&zc0, &scratch);
-                        log_state_event(tr, &crossed, model);
-                        self.core.t = tr;
-                        self.core
-                            .note_chatter(model, crossed.first().copied().unwrap_or(usize::MAX))?;
-                        eval_event_left(e, sim_data, layout, sim_data + layout.real_off, tleft, &[], true)?;
-                        write_time(e, sim_data, tr)?;
-                        if !no_event_emit() {
-                            capture_row(e, &mut self.rows, sim_data, layout)?; // pre-event row
-                        }
-                        event_update(e, sim_data, layout, None, tr)?;
-                        self.core.state_events += 1;
-                        self.core.walk_steps += 1;
-                        publish_steps(|| self.core.steps_taken());
-                        event_step = true;
-                        if emit_post_event_row(model, tr) {
-                            capture_row(e, &mut self.rows, sim_data, layout)?; // post-event row
-                        }
-                        check_asserts(e, sim_data, layout, omclog::INFO)?;
-                        if terminated(e, sim_data, layout)? {
-                            self.finished = true;
-                            return Ok(Advance::Terminated);
-                        }
-                        // The discrete update may have fired an event clock.
-                        if fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, Some(&mut self.rows))?
-                            && terminated(e, sim_data, layout)?
-                        {
-                            self.finished = true;
-                            return Ok(Advance::Terminated);
-                        }
-                        // C's "add event to spatialDistribution": the post-event
-                        // input jump becomes a discontinuity in the profile.
-                        store_operators(e, sim_data, layout)?;
-                        read_zero_crossings_after_event(e, sim_data, layout, &mut zc0)?;
-                        omclog::close(omclog::EVENTS);
-                        if tout - tr < GRID_SKIP_EPS {
-                            grid_covered = true;
-                        }
-                        continue;
-                    }
-                    if !self.sync.is_empty() {
-                        write_time(e, sim_data, subtarget)?;
-                        self.sync.take_fired(e, subtarget)?;
-                    }
-                    // C's `handleTimers` runs before `handleEvents`, so `sample(u)`
-                    // reads the left limit of a `u` the time event below changes.
-                    let clocked = self.sync.next_time() <= subtarget + SYNC_EPS;
-                    if clocked {
-                        supersede(e, &mut evaluated);
-                        event_step = true;
-                        self.core.t = subtarget;
-                        write_i32(e, sim_data + layout.rel_fresh_off, 0)?;
-                        eval_continuous(e, sim_data, layout)?;
-                        store_operators(e, sim_data, layout)?;
-                        if fire_clocks(
+                // The earliest event (state or sample) up to `tout` ends the step.
+                check_alarm()?;
+                rotate_old_real(e, sim_data, layout)?;
+                self.samp.refresh(e, sim_data, self.core.t)?;
+                let mut event_step = false;
+                let te = self.samp.next_time();
+                let tc = self.sync.next_time();
+                // A time event pulled in just past `tout` has carried `t` beyond it.
+                let mut subtarget = tout.max(self.core.t);
+                if tc >= self.core.t && tc <= subtarget + SYNC_EPS {
+                    subtarget = tc;
+                }
+                if te >= self.core.t && te <= subtarget + sample_pull_eps(model) {
+                    subtarget = te;
+                }
+                // A state event bracketed in (t, subtarget]?
+                let mut troot = None;
+                if layout.n_zc > 0 && subtarget - self.core.t > eps {
+                    evaluated = subtarget >= tout - eps;
+                    update_zero_crossings(e, sim_data, layout, subtarget, &mut scratch, evaluated, true)?;
+                    if zc_crossed(&zc0, &scratch) {
+                        troot = Some(locate_zc_root(
                             e,
-                            &mut self.sync,
-                            model,
                             sim_data,
+                            layout,
+                            time_scale(model.start_time, model.stop_time),
+                            self.core.t,
                             subtarget,
-                            SYNC_EPS,
-                            Some(&mut self.rows),
-                        )? {
-                            if terminated(e, sim_data, layout)? {
-                                self.finished = true;
-                                return Ok(Advance::Terminated);
-                            }
-                            store_operators(e, sim_data, layout)?;
-                            if layout.n_zc > 0 {
-                                read_zero_crossings_after_event(e, sim_data, layout, &mut zc0)?;
-                            }
-                            if tout - subtarget < GRID_SKIP_EPS {
-                                grid_covered = true;
-                            }
-                        }
+                            &zc0,
+                            &scratch,
+                        )?);
                     }
-                    // No state event before the next sample time. Fire the sample if
-                    // it is due at or before this grid point; otherwise the interval
-                    // is clean up to `tout`.
-                    if te <= subtarget + sample_pull_eps(model) {
-                        supersede(e, &mut evaluated);
-                        event_step = true;
-                        log_time_event(e, te, &self.samp, model);
-                        write_i32(e, sim_data + layout.rel_fresh_off, 0)?; // held pre row
-                        if !no_event_emit() {
-                            emit_row(e, &mut self.rows, sim_data, layout, te, model.stop_time)?;
-                        }
-                        store_operators_at(e, sim_data, layout, te)?;
-                        fire_time_event(e, &mut self.samp, sim_data, layout, te, None)?;
-                        e.clean_nls_history(te);
-                        self.core.time_events += 1;
-                        self.core.note_time_event();
-                        self.core.walk_steps += 1;
-                        publish_steps(|| self.core.steps_taken());
-                        if emit_post_event_row(model, te) {
-                            emit_row(e, &mut self.rows, sim_data, layout, te, model.stop_time)?;
-                        }
+                }
+                if let Some((tleft, tr)) = troot {
+                    supersede(e, &mut evaluated);
+                    // The bisection left `SimData` at its last trial point.
+                    update_zero_crossings(e, sim_data, layout, tr, &mut scratch, false, false)?;
+                    let crossed = zc_crossed_idx(&zc0, &scratch);
+                    log_state_event(tr, &crossed, model);
+                    self.core.t = tr;
+                    self.core
+                        .note_chatter(model, crossed.first().copied().unwrap_or(usize::MAX))?;
+                    eval_event_left(e, sim_data, layout, sim_data + layout.real_off, tleft, &[], true)?;
+                    write_time(e, sim_data, tr)?;
+                    if !no_event_emit() {
+                        capture_row(e, &mut self.rows, sim_data, layout)?; // pre-event row
+                    }
+                    fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, Some(&mut self.rows))?;
+                    event_update(e, sim_data, layout, None, tr)?;
+                    self.core.state_events += 1;
+                    self.core.walk_steps += 1;
+                    publish_steps(|| self.core.steps_taken());
+                    if emit_post_event_row(model, tr) {
+                        capture_row(e, &mut self.rows, sim_data, layout)?; // post-event row
+                    }
+                    check_asserts(e, sim_data, layout, omclog::INFO)?;
+                    if terminated(e, sim_data, layout)? {
+                        self.finished = true;
+                        return Ok(Advance::Terminated);
+                    }
+                    // The discrete update may have fired an event clock.
+                    if fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, Some(&mut self.rows))?
+                        && terminated(e, sim_data, layout)?
+                    {
+                        self.finished = true;
+                        return Ok(Advance::Terminated);
+                    }
+                    // C's "add event to spatialDistribution": the post-event
+                    // input jump becomes a discontinuity in the profile.
+                    store_operators(e, sim_data, layout)?;
+                    read_zero_crossings_after_event(e, sim_data, layout, &mut zc0)?;
+                    omclog::close(omclog::EVENTS);
+                    self.accept_event(e, layout)?;
+                    continue;
+                }
+                if !self.sync.is_empty() {
+                    write_time(e, sim_data, subtarget)?;
+                    self.sync.take_fired(e, subtarget)?;
+                }
+                // C's `handleTimers` runs before `handleEvents`, so `sample(u)`
+                // reads the left limit of a `u` the time event below changes.
+                let clocked = self.sync.next_time() <= subtarget + SYNC_EPS;
+                if clocked {
+                    supersede(e, &mut evaluated);
+                    event_step = true;
+                    self.core.t = subtarget;
+                    write_i32(e, sim_data + layout.rel_fresh_off, 0)?;
+                    eval_continuous(e, sim_data, layout)?;
+                    store_operators(e, sim_data, layout)?;
+                    if fire_clocks(
+                        e,
+                        &mut self.sync,
+                        model,
+                        sim_data,
+                        subtarget,
+                        SYNC_EPS,
+                        Some(&mut self.rows),
+                    )? {
                         if terminated(e, sim_data, layout)? {
                             self.finished = true;
                             return Ok(Advance::Terminated);
                         }
-                        self.core.t = te;
                         store_operators(e, sim_data, layout)?;
                         if layout.n_zc > 0 {
                             read_zero_crossings_after_event(e, sim_data, layout, &mut zc0)?;
                         }
-                        omclog::close(omclog::EVENTS);
-                        if tout - te < GRID_SKIP_EPS {
-                            grid_covered = true;
-                        }
-                    } else if !clocked {
-                        break;
                     }
                 }
-                if !grid_covered {
-                    write_i32(e, sim_data + layout.rel_fresh_off, 0)?;
-                    let emitted = if evaluated {
-                        emit_row_evaluated(e, &mut self.rows, sim_data, layout, tout, model.stop_time)
-                    } else {
-                        emit_row(e, &mut self.rows, sim_data, layout, tout, model.stop_time)
-                    };
-                    close_assert_window(e, sim_data).and(emitted)?;
-                    if terminated(e, sim_data, layout)? {
-                        self.retry.end(e);
+                // No state event before the next sample time. Fire the sample if
+                // it is due at or before this grid point; otherwise the interval
+                // is clean up to `tout`.
+                if te <= subtarget + sample_pull_eps(model) {
+                    supersede(e, &mut evaluated);
+                    event_step = true;
+                    log_time_event(e, te, &self.samp, model);
+                    write_i32(e, sim_data + layout.rel_fresh_off, 0)?; // held pre row
+                    if !no_event_emit() {
+                        emit_row(e, &mut self.rows, sim_data, layout, te, model.stop_time)?;
+                    }
+                    store_operators_at(e, sim_data, layout, te)?;
+                    fire_time_event(e, &mut self.samp, sim_data, layout, te, None)?;
+                    e.clean_nls_history(te);
+                    self.core.time_events += 1;
+                    self.core.note_time_event();
+                    self.core.walk_steps += 1;
+                    publish_steps(|| self.core.steps_taken());
+                    if emit_post_event_row(model, te) {
+                        emit_row(e, &mut self.rows, sim_data, layout, te, model.stop_time)?;
+                    }
+                    // The discrete update may have fired an event clock.
+                    if terminated(e, sim_data, layout)?
+                        || fire_clocks(e, &mut self.sync, model, sim_data, te, SYNC_EPS, Some(&mut self.rows))?
+                            && terminated(e, sim_data, layout)?
+                    {
                         self.finished = true;
                         return Ok(Advance::Terminated);
                     }
+                    self.core.t = te;
                     store_operators(e, sim_data, layout)?;
                     if layout.n_zc > 0 {
-                        read_zero_crossings(e, sim_data, layout, &mut zc0)?;
-                        save_zc_pre(e, sim_data, layout)?;
+                        read_zero_crossings_after_event(e, sim_data, layout, &mut zc0)?;
                     }
-                    self.core.t = tout;
-                    self.core.walk_steps += 1;
-                    publish_steps(|| self.core.steps_taken());
-                } else {
-                    close_assert_window(e, sim_data)?;
+                    omclog::close(omclog::EVENTS);
                 }
+                if event_step {
+                    self.accept_event(e, layout)?;
+                    continue;
+                }
+                write_i32(e, sim_data + layout.rel_fresh_off, 0)?;
+                let emitted = if evaluated {
+                    emit_row_evaluated(e, &mut self.rows, sim_data, layout, tout, model.stop_time)
+                } else {
+                    emit_row(e, &mut self.rows, sim_data, layout, tout, model.stop_time)
+                };
+                close_assert_window(e, sim_data).and(emitted)?;
+                if terminated(e, sim_data, layout)? {
+                    self.retry.end(e);
+                    self.finished = true;
+                    return Ok(Advance::Terminated);
+                }
+                store_operators(e, sim_data, layout)?;
+                if layout.n_zc > 0 {
+                    read_zero_crossings(e, sim_data, layout, &mut zc0)?;
+                    save_zc_pre(e, sim_data, layout)?;
+                }
+                self.core.t = tout;
+                self.core.walk_steps += 1;
+                publish_steps(|| self.core.steps_taken());
                 self.retry.close(e)?;
                 self.retry.store(e, sim_data, layout)?;
                 self.reached = self.core.t;
-                self.did_event_step = event_step;
+                self.did_event_step = false;
                 self.row += u32::from(!self.retry.holds()); // a shortened step leaves its output point ahead
             }
             self.finished = true;
@@ -11979,7 +12436,7 @@ impl Driver for EventsDriver {
 
         let mut ctx = self.core.res_ctx(e, layout);
         let _guard = ResCtxGuard;
-        RES_CTX.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
+        run_flags().res_ctx.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
 
         let mut did_step = false;
         let outcome = loop {
@@ -12038,7 +12495,11 @@ impl Driver for EventsDriver {
                     grid_covered,
                     event_step,
                 } => {
-                    self.grid_covered |= grid_covered;
+                    if event_step && !no_grid {
+                        self.accept_event(e, layout)?;
+                        continue;
+                    }
+                    self.grid_covered |= grid_covered && !self.retry.short;
                     self.did_event_step |= event_step;
                     self.mid_row = true;
                     self.retry.close(e)?;
@@ -12162,13 +12623,32 @@ impl Driver for EventsDriver {
 // `simflags::check` rejects `-s=cvode` otherwise rather than let it run as DASSL.
 //
 // The callbacks reach wasm through the same [`ResCtx`] the DASSL ones use, but
-// receive it as CVODE's `user_data` rather than through the `RES_CTX` global.
+// receive it as CVODE's `user_data` rather than through the `RunFlags::res_ctx` global.
 
 /// Whether CVODE reduced the step after the failure counted in `then`
 /// (`(steps, failed step attempts)`) without taking a step since.
 #[cfg(sundials)]
 fn repeated_rhs_failure(now: (i64, i64), then: (i64, i64)) -> bool {
     now.0 == then.0 && now.1 > then.1
+}
+
+#[cfg(sundials)]
+fn warn_assert_stops_integrator() {
+    omclog::warning(
+        omclog::STDOUT,
+        false,
+        "A Modelica assert prevents the integrator to continue. For more information use -lv LOG_SOLVER",
+    );
+}
+
+/// CVODE gives up. [`cvode_rhs`] has printed the warning if the flag is `CV_RHSFUNC_FAIL`.
+#[cfg(sundials)]
+fn cvode_step_failed(flag: i32, t: f64, ctx: &ResCtx) -> &'static str {
+    let (steps, _) = crate::sundials::cvode_steps_and_solve_fails(ctx.ida.mem);
+    if flag != crate::sundials::CV_RHSFUNC_FAIL && ctx.rhs_fail_t.is_finite() && steps == ctx.rhs_fail_counts.0 {
+        warn_assert_stops_integrator();
+    }
+    sundials_step_failed("CVODE", flag, t)
 }
 
 /// `CVRhsFn`: `ydot := f(t, y)` by [`cvode_eval`]. A wasm trap is unrecoverable
@@ -12206,11 +12686,7 @@ unsafe extern "C" fn cvode_rhs(
                 )
                 && (t - ctx.rhs_fail_t).abs() <= 4.0 * f64::EPSILON * t.abs() =>
             {
-                omclog::warning(
-                    omclog::STDOUT,
-                    false,
-                    "A Modelica assert prevents the integrator to continue. For more information use -lv LOG_SOLVER",
-                );
+                warn_assert_stops_integrator();
                 -1
             }
             _ => {
@@ -12326,7 +12802,11 @@ unsafe extern "C" fn cvode_jac(
     set_context(e, ctx.ctx_addr, CONTEXT_JACOBIAN);
     let save = set_error_stage(e, ctx.err_stage_addr, ERROR_INTEGRATOR);
     let run = (|| -> Result<bool> {
-        for color in &jac.colors {
+        let select = e.start_ode_colors(&jac.colors, t, unsafe { core::slice::from_raw_parts(yv, n) });
+        for (c, color) in jac.colors.iter().enumerate() {
+            if select {
+                e.select_ode_color(c);
+            }
             for &col in color {
                 let ci = col as usize;
                 let yi = unsafe { *yv.add(ci) };
@@ -12361,6 +12841,7 @@ unsafe extern "C" fn cvode_jac(
         }
         Ok(true)
     })();
+    e.end_ode_colors();
     let model_error = took_error_stage(e, ctx.err_stage_addr, save);
     set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
     match run {
@@ -12378,6 +12859,7 @@ unsafe extern "C" fn cvode_jac(
 #[cfg(sundials)]
 unsafe fn eval_roots(ctx: &mut ResCtx, t: f64, y: *const f64, yp: *const f64, gout: *mut f64) -> Result<()> {
     let e = unsafe { &mut *ctx.engine };
+    let hit_before = stage_hit(e, ctx.err_stage_addr);
     write_i32(e, ctx.sim_data + ctx.nls_fail_off, 0)?;
     write_time(e, ctx.sim_data, t)?;
     unsafe { ida_push_unknowns(ctx, y, yp) }?;
@@ -12393,7 +12875,11 @@ unsafe fn eval_roots(ctx: &mut ResCtx, t: f64, y: *const f64, yp: *const f64, go
     })?;
     set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
     let out = unsafe { core::slice::from_raw_parts_mut(gout as *mut u8, ctx.n_zc * 8) };
-    mem_read(e, ctx.sim_data + ctx.zc_probe_off, out)
+    mem_read(e, ctx.sim_data + ctx.zc_probe_off, out)?;
+    if !hit_before && stage_hit(e, ctx.err_stage_addr) {
+        return Err(ASSERT_ERR);
+    }
+    Ok(())
 }
 
 /// `CVRootFn`.
@@ -12436,12 +12922,16 @@ struct CvodeDriver {
     dss: StateSelection,
     rows: Vec<f64>,
     /// Resumes an output interval left unfinished by a work-quota return or a yield.
-    work_retries: u32,
+    work_quota: openmodelica_solvers::WorkQuota,
+    pace: SolverPace,
     pending_terminate: bool,
     finished: bool,
     /// Where a retried step ends, short of this row's grid point.
     pending_tout: Option<f64>,
     retry: StepRetry,
+    step_emit: StepEmit,
+    /// The start row of `-noEquidistantTimeGrid` was written.
+    no_grid_primed: bool,
 }
 
 #[cfg(sundials)]
@@ -12486,7 +12976,7 @@ impl CvodeDriver {
         };
 
         // C's `storeOldValues` in `solver_main`.
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, layout)?;
         Ok(CvodeDriver {
             sim_data,
@@ -12502,11 +12992,14 @@ impl CvodeDriver {
             t: start,
             dss,
             rows,
-            work_retries: 0,
+            work_quota: Default::default(),
+            pace: SolverPace::new(model),
             pending_terminate,
             finished: false,
             pending_tout: None,
             retry,
+            step_emit: StepEmit::new(),
+            no_grid_primed: false,
         })
     }
 }
@@ -12530,6 +13023,13 @@ impl Driver for CvodeDriver {
         let stop = model.stop_time;
         let grid = |row: u32| grid_time(row, start, stop, n_steps);
         let deadline = deadline_from(budget_ms);
+        // `-noEquidistantTimeGrid`, as in `IdaDriver`.
+        let no_grid = no_equidistant_grid() && self.n_states > 0 && stop > start;
+        let n_rows = if no_grid { 2 } else { n_rows };
+        if no_grid && !self.no_grid_primed {
+            self.no_grid_primed = true;
+            emit_row(e, &mut self.rows, sim_data, layout, self.t, stop)?;
+        }
 
         // No integration — evaluate outputs on the grid — with no states or an
         // empty time span.
@@ -12626,7 +13126,11 @@ impl Driver for CvodeDriver {
             self.retry.open(e, &mut self.rows);
             let tout = self.pending_tout.take().unwrap_or_else(|| {
                 self.retry.clamp(
-                    if self.row == n_steps { stop } else { grid(self.row) },
+                    if no_grid || self.row == n_steps {
+                        stop
+                    } else {
+                        grid(self.row)
+                    },
                     model.step_size(),
                 )
             });
@@ -12644,17 +13148,25 @@ impl Driver for CvodeDriver {
             }
             let stop_reason = {
                 let _clock = rtclock::Span::new(rtclock::SOLVER);
-                cv.step(&mut self.t, tout, false)
+                cv.step_internal(&mut self.t, tout, no_grid, no_grid)
             };
             publish_steps(|| cv.counters().steps);
             if let Some(err) = ctx.err.take() {
                 return Err(err);
             }
+            let stepped = matches!(stop_reason, crate::sundials::Stop::Stepped);
+            let gave_up =
+                matches!(stop_reason, crate::sundials::Stop::Failed(f) if f != crate::sundials::CV_TOO_MUCH_WORK);
+            if !gave_up && self.pace.too_slow(self.t, || cv.counters().steps) {
+                for (i, v) in cv.y().iter().enumerate() {
+                    write_f64(e, states_base + (i as u32) * 8, *v)?;
+                }
+                return Err(SOLVER_FAILED_ERR);
+            }
             match stop_reason {
                 crate::sundials::Stop::Reached | crate::sundials::Stop::Stepped | crate::sundials::Stop::Root => {}
                 crate::sundials::Stop::Failed(flag)
-                    if flag == crate::sundials::CV_TOO_MUCH_WORK
-                        && self.work_retries < openmodelica_solvers::SOLVER_WORK_RETRIES =>
+                    if flag == crate::sundials::CV_TOO_MUCH_WORK && self.work_quota.retry(self.t) =>
                 {
                     omclog::warning!(
                         omclog::SOLVER,
@@ -12662,7 +13174,6 @@ impl Driver for CvodeDriver {
                         "##CVODE## has done too much work with small steps at time = {}. Continuing to solve anyway.",
                         format_g(self.t, 15),
                     );
-                    self.work_retries += 1;
                     self.pending_tout = Some(tout);
                     self.retry.close(e)?;
                     continue;
@@ -12673,10 +13184,28 @@ impl Driver for CvodeDriver {
                     for (i, v) in cv.y().iter().enumerate() {
                         write_f64(e, states_base + (i as u32) * 8, *v)?;
                     }
-                    return Err(sundials_step_failed("CVODE", flag, self.t));
+                    return Err(cvode_step_failed(flag, self.t, &ctx));
                 }
             }
-            self.work_retries = 0;
+            self.work_quota.reset();
+            if stepped {
+                if self.step_emit.take(self.t) {
+                    for (i, v) in cv.y().iter().enumerate() {
+                        write_f64(e, states_base + (i as u32) * 8, *v)?;
+                    }
+                    open_assert_window();
+                    let emitted = emit_row(e, &mut self.rows, sim_data, layout, self.t, model.stop_time);
+                    close_assert_window(e, sim_data).and(emitted)?;
+                    store_operators(e, sim_data, layout)?;
+                    if terminated(e, sim_data, layout)? {
+                        break Advance::Terminated;
+                    }
+                }
+                self.pending_tout = Some(tout);
+                self.retry.close(e)?;
+                self.retry.store(e, sim_data, layout)?;
+                continue;
+            }
             for (i, v) in cv.y().iter().enumerate() {
                 write_f64(e, states_base + (i as u32) * 8, *v)?;
             }
@@ -12716,7 +13245,7 @@ impl Driver for CvodeDriver {
         self.t = t;
         // The step is retaken over the step size limit `undo` left behind.
         self.pending_tout = None;
-        self.work_retries = 0;
+        self.work_quota.reset();
         if let Some(cv) = self.cv.as_mut() {
             for i in 0..self.n_states {
                 cv.y_mut()[i] = read_f64(e, self.states_base + (i as u32) * 8)?;
@@ -12968,8 +13497,17 @@ impl IdaSetup {
             max_conv_fails: f.ida_max_conv_fails,
             nonlin_conv_coef: f.ida_nonlin_conv_coef,
             init_step: f.initial_step_size,
+            max_step: crate::sundials::max_step(),
         });
         let sens_offs = match crate::simflags::with_flags(|f| f.ida_sensitivity) {
+            true if model.sens_params.is_empty() => {
+                omclog::warning!(
+                    omclog::STDOUT,
+                    false,
+                    "No sensitivities are calculated. They need the compiler flag --calculateSensitivities and changeable Real parameters at the top level of the model.",
+                );
+                Vec::new()
+            }
             true => model.sens_params.clone(),
             false => Vec::new(),
         };
@@ -13062,10 +13600,7 @@ impl IdaSetup {
             write_f64(e, sim_data + d.real_off + (i as u32) * 8, y[i])?;
             write_f64(e, sim_data + d.real_off + ((d.n_states + i) as u32) * 8, yp[i])?;
         }
-        for (k, &off) in d.alg_offs.iter().enumerate() {
-            write_f64(e, sim_data + off, y[d.n_states + k])?;
-        }
-        Ok(())
+        scatter_f64s(e, sim_data, &d.alg_offs, &y[d.n_states..])
     }
 
     fn ctx(&self, ida: Option<&crate::sundials::Ida>) -> IdaCtx {
@@ -13130,9 +13665,8 @@ unsafe fn ida_push_unknowns(ctx: &mut ResCtx, y: *const f64, yp: *const f64) -> 
     if let Some(d) = dae {
         let ders = unsafe { core::slice::from_raw_parts(yp as *const u8, d.n_states * 8) };
         mem_write(e, ctx.ders_base, ders)?;
-        for (k, &off) in d.alg_offs.iter().enumerate() {
-            write_f64(e, ctx.sim_data + off, unsafe { *y.add(d.n_states + k) })?;
-        }
+        let algebraic = unsafe { core::slice::from_raw_parts(y.add(d.n_states), d.alg_offs.len()) };
+        scatter_f64s(e, ctx.sim_data, &d.alg_offs, algebraic)?;
     }
     Ok(())
 }
@@ -13140,9 +13674,17 @@ unsafe fn ida_push_unknowns(ctx: &mut ResCtx, y: *const f64, yp: *const f64) -> 
 /// `F(t, y, y') := f(t, y) - y'`, the residual `residualFunctionIDA` builds outside
 /// DAE mode: `t` and the candidate states into `SimData`, the wasm `functionODE`, the
 /// derivative slots back out. In DAE mode the model computes the residual itself —
-/// `evaluateDAEResiduals` at the dynamic stage leaves `nResidualVars` values behind.
+/// `evaluateDAEResiduals` at the dynamic stage, or the one of a color, leaves
+/// `nResidualVars` values behind.
 #[cfg(sundials)]
-unsafe fn ida_residual(ctx: &mut ResCtx, t: f64, y: *const f64, yp: *const f64, out: *mut f64) -> Result<()> {
+unsafe fn ida_residual(
+    ctx: &mut ResCtx,
+    t: f64,
+    y: *const f64,
+    yp: *const f64,
+    out: *mut f64,
+    dae_stage: u32,
+) -> Result<()> {
     let e = unsafe { &mut *ctx.engine };
     let sens = ctx.ida.sens;
     for i in 0..sens.n {
@@ -13156,7 +13698,7 @@ unsafe fn ida_residual(ctx: &mut ResCtx, t: f64, y: *const f64, yp: *const f64, 
     write_time(e, ctx.sim_data, t)?;
     unsafe { ida_push_unknowns(ctx, y, yp) }?;
     if let Some(d) = unsafe { ctx.ida.dae.as_ref() } {
-        e.call2(MODEL_FN_DAE, ctx.sim_data, eval_stage::DYNAMIC)?;
+        e.call2(MODEL_FN_DAE, ctx.sim_data, dae_stage)?;
         let out_bytes = unsafe { core::slice::from_raw_parts_mut(out as *mut u8, d.n * 8) };
         return mem_read(e, ctx.sim_data + d.res_off, out_bytes);
     }
@@ -13194,6 +13736,7 @@ unsafe extern "C" fn ida_res(
                 crate::sundials::nv_data(yy),
                 crate::sundials::nv_data(yp),
                 crate::sundials::nv_data(rr),
+                eval_stage::DYNAMIC,
             )
         };
         set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
@@ -13326,7 +13869,11 @@ unsafe extern "C" fn ida_jac(
     let save = set_error_stage(e, ctx.err_stage_addr, ERROR_INTEGRATOR);
     let delta_x = delta_x_solver();
     let run = (|| -> Result<()> {
-        for color in &jac.colors {
+        let select = dae.is_none() && e.start_ode_colors(&jac.colors, t, unsafe { core::slice::from_raw_parts(y, n) });
+        for (c, color) in jac.colors.iter().enumerate() {
+            if select {
+                e.select_ode_color(c);
+            }
             for &col in color {
                 let ci = col as usize;
                 let yi = unsafe { *y.add(ci) };
@@ -13349,7 +13896,7 @@ unsafe extern "C" fn ida_jac(
             write_i32(e, ctx.sim_data + ctx.nls_fail_off, 0)?;
             // Detached so the residual can borrow `ctx`; same buffer.
             let mut gp = core::mem::take(&mut ctx.jac_gp);
-            let r = unsafe { ida_residual(ctx, t, y, ypv, gp.as_mut_ptr()) };
+            let r = unsafe { ida_residual(ctx, t, y, ypv, gp.as_mut_ptr(), eval_stage::color(c)) };
             ctx.jac_gp = gp;
             // C's `jacoColoredNumericalSparse` ignores what the probe returns:
             // `residualFunctionIDA` catches a model throw itself, leaving
@@ -13385,6 +13932,7 @@ unsafe extern "C" fn ida_jac(
         // Restore the base point; the last colour left a perturbed one.
         unsafe { ida_push_unknowns(ctx, y, ypv) }
     })();
+    e.end_ode_colors();
     took_error_stage(e, ctx.err_stage_addr, save);
     set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
     match run {
@@ -13416,7 +13964,8 @@ struct IdaDriver {
     dss: StateSelection,
     rows: Vec<f64>,
     /// Resumes an output interval left unfinished by a work-quota return or a yield.
-    work_retries: u32,
+    work_quota: openmodelica_solvers::WorkQuota,
+    pace: SolverPace,
     /// `-noEquidistantOutput{Frequency,Time}` over IDA's own steps.
     step_emit: StepEmit,
     /// C's degenerate first `-noEquidistantTimeGrid` iteration has been emitted.
@@ -13467,7 +14016,7 @@ impl IdaDriver {
         };
 
         // C's `storeOldValues` in `solver_main`.
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, layout)?;
         Ok(IdaDriver {
             sim_data,
@@ -13482,7 +14031,8 @@ impl IdaDriver {
             t: start,
             dss,
             rows,
-            work_retries: 0,
+            work_quota: Default::default(),
+            pace: SolverPace::new(model),
             step_emit: StepEmit::new(),
             no_grid_primed: false,
             pending_terminate,
@@ -13642,18 +14192,28 @@ impl Driver for IdaDriver {
             }
             let stop_reason = {
                 let _clock = rtclock::Span::new(rtclock::SOLVER);
+                if no_grid {
+                    ida.set_stop_time(tout);
+                }
                 ida.step(&mut self.t, tout, no_grid)
             };
             publish_steps(|| ida.counters().steps);
             if let Some(err) = ctx.err.take() {
                 return Err(err);
             }
+            let gave_up =
+                matches!(stop_reason, crate::sundials::Stop::Failed(f) if f != crate::sundials::IDA_TOO_MUCH_WORK);
+            if !gave_up && self.pace.too_slow(self.t, || ida.counters().steps) {
+                for (i, v) in ida.y().iter().enumerate() {
+                    write_f64(e, states_base + (i as u32) * 8, *v)?;
+                }
+                return Err(SOLVER_FAILED_ERR);
+            }
             let stepped = matches!(stop_reason, crate::sundials::Stop::Stepped);
             match stop_reason {
                 crate::sundials::Stop::Reached | crate::sundials::Stop::Stepped | crate::sundials::Stop::Root => {}
                 crate::sundials::Stop::Failed(flag)
-                    if flag == crate::sundials::IDA_TOO_MUCH_WORK
-                        && self.work_retries < openmodelica_solvers::SOLVER_WORK_RETRIES =>
+                    if flag == crate::sundials::IDA_TOO_MUCH_WORK && self.work_quota.retry(self.t) =>
                 {
                     omclog::warning!(
                         omclog::SOLVER,
@@ -13661,7 +14221,6 @@ impl Driver for IdaDriver {
                         "##IDA## has done too much work with small steps at time = {}. Continuing to solve anyway.",
                         format_g(self.t, 15),
                     );
-                    self.work_retries += 1;
                     self.pending_tout = Some(tout);
                     self.retry.close(e)?;
                     continue;
@@ -13675,7 +14234,7 @@ impl Driver for IdaDriver {
                     return Err(sundials_step_failed("IDA", flag, self.t));
                 }
             }
-            self.work_retries = 0;
+            self.work_quota.reset();
             // One-step mode: the step that just ended is an output point of its own
             // and `tout` is still ahead.
             if stepped {
@@ -13736,7 +14295,7 @@ impl Driver for IdaDriver {
         self.t = t;
         // The step is retaken over the step size limit `undo` left behind.
         self.pending_tout = None;
-        self.work_retries = 0;
+        self.work_quota.reset();
         if let Some(ida) = self.ida.as_mut() {
             for i in 0..self.n_states {
                 ida.y_mut()[i] = read_f64(e, self.states_base + (i as u32) * 8)?;
@@ -13805,7 +14364,7 @@ impl GuessStepper {
         }
         let mut ctx = self.core.res_ctx(e, layout);
         let _guard = ResCtxGuard;
-        RES_CTX.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
+        run_flags().res_ctx.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
         let mut did_step = false;
         let mut iter = 0;
         let mut frac = 1.0;
@@ -13821,10 +14380,11 @@ impl GuessStepper {
                 Ok(Solved::RootThrew(err)) | Err(err) => {
                     iter += 1;
                     if iter > 10 {
-                        omclog::warning!(
+                        omclog::error!(
                             omclog::STDOUT,
                             false,
-                            "Initial guess failure at time {}",
+                            "The simulation for the initial guess of the optimization failed at time {}. \
+                             Give the inputs start values with which the model can be simulated, or use -ipopt_init=const.",
                             format_g(self.core.t, 12),
                         );
                         return Err(err);

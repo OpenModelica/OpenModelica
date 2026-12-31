@@ -1,0 +1,144 @@
+// name: inlinedOutputs
+// keywords: NewBackend, function, inline
+// status: correct
+// teardown_command: rm -rf inlinedOutputs_* inlinedOutputs inlinedOutputs.exe inlinedOutputs.log inlinedOutputs.makefile output.log
+//
+// A function is only inlined if its assignment gives all outputs their values.
+//
+
+setCommandLineOptions("--newBackend"); getErrorString();
+loadString("
+package P
+  record R
+    Real u;
+    Real v;
+  end R;
+
+  function powers
+    input Real x;
+    output Real y;
+    output Real z;
+  algorithm
+    y := x^2;
+    z := x^3;
+  end powers;
+  function recs
+    input Real x;
+    output Real a;
+    output R r;
+  algorithm
+    a := x;
+    r := R(x, 3*x);
+  end recs;
+
+  function second
+    input Real x;
+    output Real b;
+  algorithm
+    (, b) := powers(x);
+    annotation(Inline = true);
+  end second;
+  function secondRecord
+    input Real x;
+    output R r;
+  algorithm
+    (, r) := recs(x);
+    annotation(Inline = true);
+  end secondRecord;
+  function swap
+    input Real x;
+    output Real b;
+    output Real a;
+  algorithm
+    (a, b) := powers(x);
+    annotation(Inline = true);
+  end swap;
+  function element
+    input Real x;
+    output Real y[2] = {5, 6};
+  algorithm
+    y[2] := x;
+    annotation(Inline = true);
+  end element;
+  function firstOnly
+    input Real x;
+    output Real a;
+    output Real b = 7;
+  algorithm
+    a := x;
+    annotation(Inline = true);
+  end firstOnly;
+  function localOnly
+    input Real x;
+    output Real a = 7;
+  protected
+    Real t;
+  algorithm
+    t := x;
+    annotation(Inline = true);
+  end localOnly;
+  function ownDefault
+    input Real x;
+    output Real y = 5;
+  algorithm
+    y := y + x;
+    annotation(Inline = true);
+  end ownDefault;
+  function same
+    input Real x;
+    output Real a;
+    output Real b;
+  algorithm
+    (a, b) := powers(x);
+    annotation(Inline = true);
+  end same;
+
+  model M
+    Real x(start = 1, fixed = true);
+    Real y1 = second(x);
+    Real y2 = 1 + 2*second(x + 1);
+    Real dy1 = der(y1);
+    R r = secondRecord(x);
+    Real b, a;
+    Real e[2] = element(x);
+    Real f1, f2;
+    Real l = localOnly(x);
+    Real d = ownDefault(x);
+    Real s1, s2;
+  equation
+    der(x) = 1;
+    (b, a) = swap(x);
+    (f1, f2) = firstOnly(x);
+    (s1, s2) = same(x);
+  end M;
+end P;
+"); getErrorString();
+simulate(P.M, fileNamePrefix = "inlinedOutputs"); getErrorString();
+{val(y1, 1), val(y2, 1), val(dy1, 1)};
+{val(r.u, 1), val(r.v, 1)};
+{val(b, 1), val(a, 1)};
+{val(e[1], 1), val(e[2], 1)};
+{val(f1, 1), val(f2, 1)};
+{val(l, 1), val(d, 1)};
+{val(s1, 1), val(s2, 1)};
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "inlinedOutputs_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'inlinedOutputs', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {8.0, 55.0, 12.0}
+// {2.0, 6.0}
+// {8.0, 4.0}
+// {5.0, 2.0}
+// {2.0, 7.0}
+// {7.0, 7.0}
+// {4.0, 8.0}
+// endResult

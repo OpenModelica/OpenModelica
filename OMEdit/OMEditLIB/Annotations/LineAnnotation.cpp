@@ -150,7 +150,7 @@ LineAnnotation::LineAnnotation(LineAnnotation::LineType lineType, Element *pStar
 {
   mpOriginItem = 0;
   mLineType = lineType;
-  setZValue(1000);
+  setZValue(3000);
   // set the default values
   GraphicItem::setDefaults();
   ShapeAnnotation::setDefaults();
@@ -169,16 +169,15 @@ LineAnnotation::LineAnnotation(LineAnnotation::LineType lineType, Element *pStar
   setActiveState(false);
   if (mLineType == LineAnnotation::ConnectionType) {
     setZValue(3000);
-    /* Use the linecolor of the first shape of the start element for the connection line.
-     * If there is no shape then look in the inherited shapes.
+    /* Use the line color of the first shape in the icon of the start element for the connection line.
+     * If the icon has no shape then look in the inherited icons.
      * Or use black color if no shape is found even in inheritance.
      * Dymola is doing it the way explained above. The Modelica specification doesn't say anything about it.
      */
-    if (mpGraphicsView->getModelWidget()->getLibraryTreeItem()->isModelica()) {
-      if (pStartElement->getShapesList().size() > 0) {
-        mLineColor = pStartElement->getShapesList().at(0)->getLineColor();
-      } else {
-        mLineColor = findLineColorForConnection(pStartElement);
+    if (mpGraphicsView->getModelWidget()->getLibraryTreeItem()->isModelica() && pStartElement->getModel()) {
+      const QColor lineColor = findLineColorForConnection(pStartElement->getModel());
+      if (lineColor.isValid()) {
+        mLineColor = lineColor;
       }
     }
     mpTextAnnotation = 0;
@@ -290,7 +289,7 @@ LineAnnotation::LineAnnotation(QString annotation, QString text, Element *pStart
   mpOriginItem = 0;
   setFlag(QGraphicsItem::ItemIsSelectable);
   mLineType = LineAnnotation::TransitionType;
-  setZValue(1000);
+  setZValue(3000);
   // set the default values
   GraphicItem::setDefaults();
   ShapeAnnotation::setDefaults();
@@ -333,7 +332,7 @@ LineAnnotation::LineAnnotation(ModelInstance::Transition *pTransition, Element *
   mpOriginItem = 0;
   setFlag(QGraphicsItem::ItemIsSelectable);
   mLineType = LineAnnotation::TransitionType;
-  setZValue(1000);
+  setZValue(3000);
   mpLine = pTransition->getAnnotation()->getLine();
   // set the default values
   GraphicItem::setDefaults();
@@ -345,7 +344,7 @@ LineAnnotation::LineAnnotation(ModelInstance::Transition *pTransition, Element *
   setEndElement(pEndComponent);
   setEndElementName(pTransition->getEndConnector()->getName());
   mStartAndEndElementsSelected = false;
-  setCondition(pTransition->getCondition() ? "true" : "false");
+  setCondition(pTransition->getCondition());
   setImmediate(pTransition->getImmediate());
   setReset(pTransition->getReset());
   setSynchronize(pTransition->getSynchronize());
@@ -381,7 +380,7 @@ LineAnnotation::LineAnnotation(QString annotation, Element *pComponent, Graphics
   mpOriginItem = 0;
   setFlag(QGraphicsItem::ItemIsSelectable);
   mLineType = LineAnnotation::InitialStateType;
-  setZValue(1000);
+  setZValue(3000);
   // set the default values
   GraphicItem::setDefaults();
   ShapeAnnotation::setDefaults();
@@ -424,7 +423,7 @@ LineAnnotation::LineAnnotation(ModelInstance::InitialState *pInitialState, Eleme
   mpOriginItem = 0;
   setFlag(QGraphicsItem::ItemIsSelectable);
   mLineType = LineAnnotation::InitialStateType;
-  setZValue(1000);
+  setZValue(3000);
   mpLine = pInitialState->getAnnotation()->getLine();
   // set the default values
   GraphicItem::setDefaults();
@@ -650,6 +649,38 @@ QPainterPath LineAnnotation::shape() const
   return addPathStroker(path);
 }
 
+/*!
+ * \brief addLineDirections
+ * Adds the directions in which the line leaves the point, without duplicates.
+ * \param points
+ * \param point
+ * \param directions
+ */
+static void addLineDirections(const PointArrayAnnotation &points, const QPointF &point, QVector<QPointF> &directions)
+{
+  const qreal epsilon = 1e-6;
+  for (int i = 0; i + 1 < points.size(); ++i) {
+    const QLineF line1(point, points.at(i));
+    const QLineF line2(point, points.at(i + 1));
+    const bool isPointOnLine = line1.length() + line2.length() < QLineF(points.at(i), points.at(i + 1)).length() + epsilon;
+    if (!isPointOnLine) {
+      continue;
+    }
+    for (const QLineF &line : {line1, line2}) {
+      if (line.length() < epsilon) {
+        continue;
+      }
+      const QPointF direction = line.unitVector().p2() - point;
+      const bool isNew = std::none_of(directions.cbegin(), directions.cend(), [&](const QPointF &other) {
+        return (direction - other).manhattanLength() < epsilon;
+      });
+      if (isNew) {
+        directions.append(direction);
+      }
+    }
+  }
+}
+
 void LineAnnotation::paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget)
 {
   Q_UNUSED(option);
@@ -706,6 +737,13 @@ void LineAnnotation::paint(QPainter *painter, const QStyleOptionGraphicsItem *op
                       && intersectionPoint != lastPoint1
                       && intersectionPoint != firstPoint2
                       && intersectionPoint != lastPoint2) {
+                    // Issue #11194. Two lines that turn together do not branch.
+                    QVector<QPointF> directions;
+                    addLineDirections(mPoints, intersectionPoint, directions);
+                    addLineDirections(points, intersectionPoint, directions);
+                    if (directions.size() < 3) {
+                      continue;
+                    }
                     // draw the intersection point node with 50% increased width
                     int radii = qCeil(painter->pen().widthF() * 1.5);
                     painter->save();
@@ -843,8 +881,9 @@ void LineAnnotation::drawAnnotation(QPainter *painter)
  */
 void LineAnnotation::drawArrow(QPainter *painter, QPointF startPos, QPointF endPos, qreal size, int arrowType) const
 {
+  // Modelica specification 3.7, section 18.9.5.1: half the width is 1/3 of the length.
   double xA = size / 2;
-  double yA = size * sqrt(3) / 2;
+  double yA = 3 * xA;
   double xB = -xA;
   double yB = yA;
   double angle = 0.0f;
@@ -1361,21 +1400,29 @@ void LineAnnotation::updateToolTip()
 
 /*!
  * \brief LineAnnotation::findLineColorForConnection
- * Finds the line color for the connection from the shapes of the start component.
- * \param pComponent
- * \return
+ * Finds the line color for the connection from the icon of the start element.
+ * The shapes that are drawn can be from the diagram annotation of a connector.
+ * \param pModel
+ * \return an invalid color if there is no shape.
  */
-QColor LineAnnotation::findLineColorForConnection(Element *pComponent)
+QColor LineAnnotation::findLineColorForConnection(ModelInstance::Model *pModel)
 {
-  QColor lineColor(0, 0, 0);
-  foreach (Element *pInheritedComponent, pComponent->getInheritedElementsList()) {
-    if (pInheritedComponent->getShapesList().size() > 0) {
-      return pInheritedComponent->getShapesList().at(0)->getLineColor();
-    } else {
-      lineColor = findLineColorForConnection(pInheritedComponent);
+  const QVector<ModelInstance::Shape*> shapes = pModel->getAnnotation()->getIconAnnotation()->getGraphics();
+  if (!shapes.isEmpty()) {
+    auto pLine = dynamic_cast<ModelInstance::Line*>(shapes.at(0));
+    ColorAnnotation color = pLine ? pLine->getColor() : shapes.at(0)->getLineColor();
+    color.evaluate(pModel);
+    return color;
+  }
+  foreach (auto pElement, pModel->getElements()) {
+    if (pElement->isExtend() && pElement->getModel()) {
+      const QColor color = findLineColorForConnection(pElement->getModel());
+      if (color.isValid()) {
+        return color;
+      }
     }
   }
-  return lineColor;
+  return QColor();
 }
 
 /*!
@@ -1404,13 +1451,9 @@ void LineAnnotation::handleCollidingConnections()
         mCollidingConnectorElements.append(pElement);
       }
     } else if (LineAnnotation *pConnectionAnnotation = dynamic_cast<LineAnnotation*>(items.at(i))) {
-      /* Issue #14335
-       * We check start and end element names to avoid adding connections which are not connected to the same component as colliding connections.
-       * We have array elements as connectors so we cannot compare the pointers of start and end elements.
-       */
+      // Issue #14335 and #11194. Only connections of the same connection set can have a common node.
       if (mSmooth != StringHandler::SmoothBezier && pConnectionAnnotation->getSmooth() != StringHandler::SmoothBezier && pConnectionAnnotation->isConnection()
-          && (mStartElementName == pConnectionAnnotation->getStartElementName() || mStartElementName == pConnectionAnnotation->getEndElementName()
-              || mEndElementName == pConnectionAnnotation->getStartElementName() || mEndElementName == pConnectionAnnotation->getEndElementName())) {
+          && mConnectionSet == pConnectionAnnotation->mConnectionSet) {
         mCollidingConnections.append(pConnectionAnnotation);
       }
     }
@@ -2343,6 +2386,29 @@ QString CreateConnectionDialog::getElementConnectionName(GraphicsView *pGraphics
 }
 
 /*!
+ * \brief CreateConnectionDialog::arrayOfUnknownSize
+ * Returns the name of the array if all its elements are connected and their number is not known, e.g., u[:].
+ * \param pElement
+ * \param pRootElement
+ * \param elementSpinBoxList
+ * \param rootElementSpinBoxList
+ * \return
+ */
+QString CreateConnectionDialog::arrayOfUnknownSize(Element *pElement, Element *pRootElement, const QList<QSpinBox*> &elementSpinBoxList,
+                                                   const QList<QSpinBox*> &rootElementSpinBoxList)
+{
+  const bool useRoot = pElement->getParentElement() && pRootElement->isArray();
+  Element *pArray = useRoot ? pRootElement : pElement;
+  const QList<QSpinBox*> &spinBoxList = useRoot ? rootElementSpinBoxList : elementSpinBoxList;
+  if (!pArray->isArray() || pArray->isConnectorSizing() || pElement->isExpandableConnector() || (!spinBoxList.isEmpty() && spinBoxList.at(0)->value() > 0)) {
+    return QString();
+  }
+  bool ok;
+  pArray->getArrayIndexAsNumber(&ok);
+  return ok ? QString() : pArray->getName();
+}
+
+/*!
  * \brief CreateConnectionDialog::startConnectorChanged
  * Updates the start element name in the connection.
  * \param current
@@ -2455,6 +2521,19 @@ void CreateConnectionDialog::endConnectorChanged(const QModelIndex &current, con
  */
 void CreateConnectionDialog::createConnection()
 {
+  // the connectorSizing parameter is set to the size of the other array
+  QString array;
+  if (mpStartElement->isConnectorSizing()) {
+    array = arrayOfUnknownSize(mpEndElement, mpEndRootElement, mEndElementSpinBoxList, mEndRootElementSpinBoxList);
+  } else if (mpEndElement->isConnectorSizing()) {
+    array = arrayOfUnknownSize(mpStartElement, mpStartRootElement, mStartElementSpinBoxList, mStartRootElementSpinBoxList);
+  }
+  if (!array.isEmpty()) {
+    QMessageBox::information(this, QString("%1 - %2").arg(Helper::applicationName, Helper::information),
+                             tr("The size of <b>%1</b> is not known, so the number of connections can not be set. Select one element or declare <b>%1</b> with a size.").arg(array),
+                             QMessageBox::Ok);
+    return;
+  }
   // set start element name
   QString startElementName = CreateConnectionDialog::getElementConnectionName(mpGraphicsView, mpStartExpandableConnectorTreeView, mpConnectionStartHorizontalLayout,
                                                                               mpStartElement, mpStartRootElement, mStartElementSpinBoxList, mStartRootElementSpinBoxList,
@@ -2602,12 +2681,16 @@ void LineAnnotation::setProperties(const QString& condition, const bool immediat
   setReset(rest);
   setSynchronize(synchronize);
   setPriority(priority);
-  getTextAnnotation()->setTextString("%condition");
+  if (mpTextAnnotation) {
+    mpTextAnnotation->setTextString("%condition");
+  }
 }
 
 void LineAnnotation::updateTransistion()
 {
-  getTextAnnotation()->updateTextString();
+  if (mpTextAnnotation) {
+    mpTextAnnotation->updateTextString();
+  }
   updateTransitionTextPosition();
   updateToolTip();
 }

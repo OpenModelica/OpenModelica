@@ -517,6 +517,7 @@ uniontype InstNode
   algorithm
     res := match node
       case CLASS_NODE(nodeType = InstNodeType.ROOT_CLASS()) then true;
+      case CLASS_NODE(nodeType = InstNodeType.DERIVED_CLASS(ty = InstNodeType.ROOT_CLASS())) then true;
       else false;
     end match;
   end isRootClass;
@@ -2145,7 +2146,7 @@ uniontype InstNode
     InstNode n1 = resolveOuter(node1);
     InstNode n2 = resolveOuter(node2);
     Boolean identical_decl = true, identical;
-    list<String> strs;
+    list<String> difference = {};
   algorithm
     if referenceEq(n1, n2) then
       return;
@@ -2156,38 +2157,114 @@ uniontype InstNode
         then Class.isIdentical(getClass(n1), getClass(n2));
       case (COMPONENT_NODE(), COMPONENT_NODE())
         algorithm
+          identical := isSameClass(n1, n2) and Component.isIdentical(component(n1), component(n2));
           identical_decl := isIdenticalDeclaration(n1, n2);
+
+          if identical and identical_decl then
+            difference := findDifference(n1, n2, name(n1));
+            identical_decl := listEmpty(difference);
+          end if;
         then
-          isSameClass(n1, n2) and Component.isIdentical(component(n1), component(n2));
+          identical;
       else false;
     end match;
 
     // Declarations of the same class that only differ in e.g. modifiers are
     // not identical either, but this is common enough even in the Modelica
-    // Standard Library that it is only checked with --strict.
+    // Standard Library that it is only an error with --strict.
     if not identical_decl and Flags.getConfigBool(Flags.STRICT) then
       identical := false;
     end if;
 
     if not identical then
-      // Show the declarations if they differ, otherwise the instances which
-      // show e.g. differing modifiers from extends clauses.
-      strs := match (n1, n2)
-        local
-          SCode.Element def1, def2;
-
-        case (COMPONENT_NODE(definition = SOME(def1)), COMPONENT_NODE(definition = SOME(def2)))
-          guard not SCodeUtil.elementEqual(def1, def2)
-          then {SCodeDump.unparseElementStr(def1), SCodeDump.unparseElementStr(def2)};
-
-        else {toString(n1), toString(n2)};
-      end match;
-
-      Error.addMultiSourceMessage(Error.DUPLICATE_ELEMENTS_NOT_IDENTICAL, strs,
+      Error.addMultiSourceMessage(Error.DUPLICATE_ELEMENTS_NOT_IDENTICAL, if listEmpty(difference) then duplicateStrings(n1, n2) else difference,
         {InstNode.info(n1), InstNode.info(n2)});
       fail();
+    elseif not identical_decl and not isSimpleComponent(n1) then
+      Error.addMultiSourceMessage(Error.DUPLICATE_ELEMENTS_IGNORED, if listEmpty(difference) then duplicateStrings(n1, n2) else difference,
+        {InstNode.info(n1), InstNode.info(n2)});
     end if;
   end checkIdentical;
+
+  function findDifference
+    "Compares the elements of two components of the same class. Shows the first
+     elements that have different classes or bindings, or returns an empty list."
+    input InstNode node1;
+    input InstNode node2;
+    input String prefix;
+    output list<String> difference = {};
+  protected
+    InstNode cls1 = Component.classInstance(component(node1));
+    InstNode cls2 = Component.classInstance(component(node2));
+    InstNode n1, n2;
+    list<InstNode> comps1, comps2;
+    String str;
+  algorithm
+    if isEmpty(cls1) or isEmpty(cls2) or referenceEq(cls1, cls2) or Class.isBuiltin(getClass(cls1)) then
+      return;
+    end if;
+
+    comps1 := ClassTree.foldComponents(Class.classTree(getClass(cls1)), consNode, {});
+    comps2 := ClassTree.foldComponents(Class.classTree(getClass(cls2)), consNode, {});
+
+    while not (listEmpty(comps1) or listEmpty(comps2)) loop
+      n1 := resolveOuter(listHead(comps1));
+      n2 := resolveOuter(listHead(comps2));
+      comps1 := listRest(comps1);
+      comps2 := listRest(comps2);
+
+      if not referenceEq(n1, n2) and isComponent(n1) and isComponent(n2) then
+        str := prefix + "." + name(n1);
+
+        if isSameClass(n1, n2) and
+           Binding.isEqual(Component.getBinding(component(n1)), Component.getBinding(component(n2))) then
+          difference := findDifference(n1, n2, str);
+        else
+          difference := {Component.toString(str, component(n1)), Component.toString(str, component(n2))};
+        end if;
+
+        if not listEmpty(difference) then
+          return;
+        end if;
+      end if;
+    end while;
+  end findDifference;
+
+  function consNode
+    input InstNode node;
+    input output list<InstNode> nodes;
+  algorithm
+    nodes := node :: nodes;
+  end consNode;
+
+  function duplicateStrings
+    "Shows the declarations if they differ, otherwise the instances which show
+     e.g. differing modifiers from extends clauses."
+    input InstNode node1;
+    input InstNode node2;
+    output list<String> strs;
+  algorithm
+    strs := match (node1, node2)
+      local
+        SCode.Element def1, def2;
+
+      case (COMPONENT_NODE(definition = SOME(def1)), COMPONENT_NODE(definition = SOME(def2)))
+        guard not SCodeUtil.elementEqual(def1, def2)
+        then {SCodeDump.unparseElementStr(def1), SCodeDump.unparseElementStr(def2)};
+
+      else {toString(node1), toString(node2)};
+    end match;
+  end duplicateStrings;
+
+  function isSimpleComponent
+    "Returns true if the component is of a type like Real, or has no class instance."
+    input InstNode node;
+    output Boolean simple;
+  protected
+    InstNode cls = Component.classInstance(component(node));
+  algorithm
+    simple := isEmpty(cls) or Class.isType(getClass(cls));
+  end isSimpleComponent;
 
   function isIdenticalDeclaration
     "Returns true if two components that are inherited with the same name have
@@ -2588,6 +2665,18 @@ uniontype InstNode
       else false;
     end match;
   end isPartial;
+
+  function resetCaches
+    input output InstNode node;
+  algorithm
+    () := match node
+      case CLASS_NODE()
+        algorithm
+          node.caches := CachedData.empty();
+        then
+          ();
+    end match;
+  end resetCaches;
 
   function clone
     input output InstNode node;

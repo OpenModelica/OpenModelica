@@ -9,6 +9,7 @@ simulate(PowerSystems.Examples.Spot.AC1ph_DC.Inverter); getErrorString();
 // Result:
 // true
 // "Notification: Automatically loaded package Complex 4.1.0 due to uses annotation from Modelica.
+// Notification: Modelica requested package Complex of version 3.2.1. Complex 4.1.0 is used instead which states that it is fully compatible without conversion script needed.
 // "
 // record SimulationResult
 //     resultFile = "PowerSystems.Examples.Spot.AC1ph_DC.Inverter_res.mat",

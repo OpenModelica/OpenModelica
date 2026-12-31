@@ -24,35 +24,6 @@ pub(super) fn eq_info(eq: &SimCode::SimEqSystem) -> Option<&metamodelica::Source
     }
 }
 
-/// The equation's `BackendDAE.EquationAttributes`, absent for the few systems that
-/// carry none (`SES_ALIAS` and friends).
-pub(super) fn eq_attr_of(
-    eq: &SimCode::SimEqSystem,
-) -> Option<&openmodelica_backend_types::BackendDAE::EquationAttributes> {
-    use SimCode::SimEqSystem as E;
-    match eq {
-        E::SES_RESIDUAL { eqAttr, .. }
-        | E::SES_FOR_RESIDUAL { eqAttr, .. }
-        | E::SES_GENERIC_RESIDUAL { eqAttr, .. }
-        | E::SES_SIMPLE_ASSIGN { eqAttr, .. }
-        | E::SES_SIMPLE_ASSIGN_CONSTRAINTS { eqAttr, .. }
-        | E::SES_ARRAY_CALL_ASSIGN { eqAttr, .. }
-        | E::SES_RESIZABLE_ASSIGN { eqAttr, .. }
-        | E::SES_GENERIC_ASSIGN { eqAttr, .. }
-        | E::SES_ENTWINED_ASSIGN { eqAttr, .. }
-        | E::SES_IFEQUATION { eqAttr, .. }
-        | E::SES_ALGORITHM { eqAttr, .. }
-        | E::SES_INVERSE_ALGORITHM { eqAttr, .. }
-        | E::SES_LINEAR { eqAttr, .. }
-        | E::SES_NONLINEAR { eqAttr, .. }
-        | E::SES_MIXED { eqAttr, .. }
-        | E::SES_WHEN { eqAttr, .. }
-        | E::SES_FOR_LOOP { eqAttr, .. }
-        | E::SES_FOR_EQUATION { eqAttr, .. } => Some(eqAttr),
-        E::SES_ALIAS { .. } => None,
-    }
-}
-
 pub(super) fn generic_call_index(call: &SimCode::SimGenericCall) -> i32 {
     use SimCode::SimGenericCall as G;
     match call {

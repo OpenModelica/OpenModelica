@@ -2,25 +2,23 @@
 
 use super::prelude::*;
 
-pub(crate) fn function_xxx_dag(w: &mut W, eqs: &List<Ref<Eq>>, name: &str, prefix: &str) -> Result<()> {
-    let ixs = join(eqs.iter(), ", ", |eq| equation_index_general(eq))?;
-    wr!(w;
-        "void ", symbol_name(prefix, name), "_DAG(DATA* data, threadData_t* threadData)\n"
-        "{\n"
-    );
-    w.try_indent(2, |w| {
-        w.lit("const size_t eqMap[] = {");
-        if !ixs.is_empty() {
-            wr!(w; &ixs);
-        } else {
-            w.lit("0");
+/// Sets `target` to the `EVAL_DAG`. The function is empty if it is not known.
+pub(crate) fn eval_dag_function(w: &mut W, signature: &str, target: &str, dag: &Option<U::EvalDag>) -> Result<()> {
+    wr!(w; "void ", signature, "\n" "{\n");
+    if let Some(dag) = dag {
+        let mut args = cat!(dag.dep_index.len() - 1);
+        for (name, values) in dag.arrays() {
+            if values.is_empty() {
+                args.push_str(", NULL");
+                continue;
+            }
+            let list = join(values.iter(), ", ", |value| Ok(istr(*value)))?;
+            wr!(w; "  static const int ", name, "[] = {", list, "};\n");
+            args.push_str(", ");
+            args.push_str(name);
         }
-        wr!(w;
-            "};\n"
-            "buildEvalDAG_", name, "(data->modelData, ", eqs.len(), ", eqMap);\n"
-        );
-        Ok(())
-    })?;
+        wr!(w; "  ", target, " = allocEvalDAG(", &args, ");\n");
+    }
     w.lit("}");
     Ok(())
 }
@@ -40,7 +38,7 @@ pub(crate) fn function_xxx_system(w: &mut W, eqs: &List<Ref<Eq>>, name: &str, n:
     })?;
     w.lit("/* forwarded equations */\n");
     w.try_lines(eqs.iter(), |w, eq| {
-        wr!(w; equation_forward(eq, prefix)?);
+        wr!(w; equation_forward(eq, prefix, &SimCodeFunction::contextSimulationNonDiscrete())?);
         Ok(())
     })?;
     wr!(w;
@@ -309,7 +307,7 @@ pub(crate) fn function_dae(w: &mut W, all_equations_plus_when: &List<Ref<Eq>>, p
         )
     })?;
     w.try_lines(all_equations_plus_when.iter(), |w, eq| {
-        equation_impl(w, -1, -1, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
+        equation_impl(w, None, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
     })?;
     wr!(w;
         SNL,
@@ -360,7 +358,7 @@ pub(crate) fn function_local_known_vars(w: &mut W, local_known_vars: &List<Ref<E
         )
     })?;
     w.try_lines(local_known_vars.iter(), |w, eq| {
-        equation_impl(w, -1, -1, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
+        equation_impl(w, None, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
     })?;
     wr!(w;
         SNL,
@@ -407,8 +405,7 @@ pub(crate) fn function_equations_multi_files(
             w.try_lines(eqs.iter(), |w, eq| {
                 equation_impl2(
                     w,
-                    -1,
-                    -1,
+                    None,
                     eq,
                     &SimCodeFunction::contextSimulationDiscrete(),
                     prefix,

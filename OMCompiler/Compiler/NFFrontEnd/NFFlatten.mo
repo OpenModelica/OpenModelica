@@ -52,6 +52,7 @@ import CardinalityTable = NFCardinalityTable;
 
 protected
 import Absyn;
+import Array;
 import Attributes = NFAttributes;
 import ComponentRef = NFComponentRef;
 import Dimension = NFDimension;
@@ -63,6 +64,7 @@ import Flags;
 import InstContext = NFInstContext;
 import List;
 import Call = NFCall;
+import NFCallAttributes;
 import Class = NFClass;
 import NFClassTree.ClassTree;
 import Component = NFComponent;
@@ -380,9 +382,9 @@ algorithm
         alg := listReverseInPlace(sections.algorithms);
         ialg := listReverseInPlace(sections.initialAlgorithms);
       then
-        FlatModel.FLAT_MODEL(classPath, restr, is_partial, vars, eql, ieql, alg, ialg, {}, {}, src);
+        FlatModel.FLAT_MODEL(classPath, restr, is_partial, vars, eql, ieql, alg, ialg, {}, {}, src, 0);
 
-      else FlatModel.FLAT_MODEL(classPath, restr, is_partial, vars, {}, {}, {}, {}, {}, {}, src);
+      else FlatModel.FLAT_MODEL(classPath, restr, is_partial, vars, {}, {}, {}, {}, {}, {}, src, 0);
   end match;
 
   // get inputs and outputs for algorithms now that types are computed
@@ -446,6 +448,13 @@ algorithm
   funcs := List.fold(list(Util.tuple22(a) for a in flatModel.optimizationAttributes), collectExpFuncs, funcs);
   execStat(getInstanceName());
 end collectFunctions;
+
+function fillVariableBinding
+  "Gives a scalar binding of a non-scalarized array the dimensions of the array."
+  input output Variable var;
+algorithm
+  var.binding := fillVectorizedBinding(var.binding, var.ty);
+end fillVariableBinding;
 
 function fillVectorizedVariableBinding
   input output Variable var;
@@ -703,6 +712,12 @@ algorithm
   if isSome(outerBinding) then
     SOME(binding) := outerBinding;
     unfix := Binding.isUnbound(binding) and var == Variability.PARAMETER;
+    checkFieldDimensions(ty, binding, info);
+    // An equation for the whole record determines this member.
+    if Binding.isUnbound(binding) and comp_attr.direction == Direction.INPUT and
+       ComponentRef.isTopLevel(ComponentRef.prefixCref(comp_node, ty, {}, Prefix.prefix(prefix))) then
+      comp_attr.direction := Direction.NONE;
+    end if;
   else
     binding := flattenBinding(binding, prefix);
     unfix := false;
@@ -733,7 +748,7 @@ algorithm
       // the variable is counted when counting variables and equations, but
       // since there's no way to override such a binding from outside the model
       // we can remove the input prefix to keep the balance.
-      if comp_attr.direction == Direction.INPUT and Prefix.isEmpty(prefix) then
+      if comp_attr.direction == Direction.INPUT and ComponentRef.isTopLevel(name) then
         comp_attr.direction := Direction.NONE;
         Error.addSourceMessage(Error.TOP_LEVEL_INPUT_WITH_BINDING,
           {ComponentRef.toString(name)}, info);
@@ -747,8 +762,10 @@ algorithm
   ty_attrs := list(flattenTypeAttribute(m, ty, prefix) for m in typeAttrs);
 
   // Set fixed = false for parameters that are part of a record instance whose
-  // binding couldn't be split and was moved to an initial equation.
+  // binding couldn't be split and was moved to an initial equation. The start
+  // value is not used for the variable, so it is not a guess of its value either.
   if unfix then
+    ty_attrs := list(m for m guard Util.tuple21(m) <> "start" in ty_attrs);
     ty_attrs := Binding.setAttr(ty_attrs, "fixed",
       Binding.makeFlat(Expression.BOOLEAN(false), Variability.CONSTANT, NFBinding.Source.GENERATED, info));
   end if;
@@ -766,6 +783,30 @@ algorithm
 
   vars := v :: vars;
 end flattenSimpleComponent;
+
+function checkFieldDimensions
+  "All elements of an array of records must have the same dimensions, and the
+   first one determines them. MLS 3.7 section 10.4."
+  input Type ty;
+  input Binding binding;
+  input SourceInfo info;
+protected
+  Expression exp;
+  Type exp_ty;
+  list<Dimension> dims, exp_dims;
+algorithm
+  if Type.isArray(ty) and Binding.isBound(binding) then
+    exp := Binding.getTypedExp(binding);
+    exp_ty := Expression.typeOf(exp);
+    dims := Type.arrayDims(ty);
+    exp_dims := Type.arrayDims(exp_ty);
+
+    if listLength(dims) == listLength(exp_dims) and not List.isEqualOnTrue(dims, exp_dims, Dimension.isEqual) then
+      Error.addSourceMessageAndFail(Error.ARRAY_DIMENSION_MISMATCH,
+        {Expression.toString(exp), Type.toString(exp_ty), Dimension.toStringList(dims, false)}, info);
+    end if;
+  end if;
+end checkFieldDimensions;
 
 function checkUnspecifiedEnumType
   input Type ty;
@@ -867,7 +908,7 @@ algorithm
       fail();
     end if;
   else
-    if fixed and Binding.isUnbound(binding) then
+    if fixed and Binding.isUnbound(binding) and not Type.hasZeroDimension(var.ty) then
       start_binding := Variable.lookupTypeAttribute("start", var);
 
       if Binding.isUnbound(start_binding) then
@@ -1012,6 +1053,12 @@ algorithm
 
     binding_exp := splitRecordCref(binding_exp);
 
+    // Structural parameters can't be determined by an initial equation.
+    if not Expression.isRecordOrRecordArray(binding_exp) and hasStructuralField(cls) then
+      binding_exp := Ceval.tryEvalExp(binding_exp, Ceval.EvalTarget.new(info, NFInstContext.BINDING));
+      binding_exp := flattenExp(binding_exp, prefix, info);
+    end if;
+
     // TODO: This will probably not work so well if the binding is an array that
     //       contains record non-literals. In that case we should probably
     //       create an equation for each non-literal in the array, and pass the
@@ -1026,13 +1073,18 @@ algorithm
           ElementSource.createElementSource(info), origin = DAE.EquationOrigin.BINDING);
         sections := Sections.prependEquation(eq, sections, isInitial = comp_var <= Variability.NON_STRUCTURAL_PARAMETER);
       end if;
+      name := ComponentRef.prefixCref(node, ty, {}, Prefix.prefix(prefix));
+      if Component.direction(comp) == Direction.INPUT and ComponentRef.isTopLevel(name) then
+        Error.addSourceMessage(Error.TOP_LEVEL_INPUT_WITH_BINDING, {ComponentRef.toString(name)}, info);
+      end if;
       opt_binding := SOME(NFBinding.EMPTY_BINDING);
     else
       binding := Binding.setTypedExp(binding_exp, binding);
       opt_binding := SOME(binding);
     end if;
   else
-    opt_binding := NONE();
+    // An initial equation of the outer record determines the fields of this one too.
+    opt_binding := if Binding.isUnbound(binding) then outerBinding else NONE();
   end if;
 
   pre := Prefix.push(node, ty, dims, prefix);
@@ -1053,6 +1105,26 @@ algorithm
     (vars, sections) := vectorizeArray(cls, ty, dims, pre, visibility, opt_binding, vars, sections, {}, deletedVars, settings);
   end if;
 end flattenComplexComponent;
+
+function hasStructuralField
+  input Class cls;
+  output Boolean res;
+algorithm
+  res := Array.any(ClassTree.getComponents(Class.classTree(cls)), isStructuralField);
+end hasStructuralField;
+
+function isStructuralField
+  input InstNode field;
+  output Boolean res;
+protected
+  Component comp = InstNode.component(field);
+algorithm
+  res := Component.variability(comp) == Variability.STRUCTURAL_PARAMETER;
+
+  if not res and Type.isRecord(Type.arrayElementType(Component.getType(comp))) then
+    res := hasStructuralField(InstNode.getClass(field));
+  end if;
+end isStructuralField;
 
 function splitRecordCref
   input Expression exp;
@@ -1108,6 +1180,63 @@ algorithm
     else exp;
   end match;
 end splitRecordCref;
+
+function isPreCall
+  input Call call;
+  output Boolean res;
+algorithm
+  res := match call
+    local
+      String name;
+    case Call.TYPED_CALL() guard Function.isBuiltin(call.fn)
+      algorithm
+        name := AbsynUtil.pathFirstIdent(Function.nameConsiderBuiltin(call.fn));
+      then
+        name == "pre" or name == "previous";
+    else false;
+  end match;
+end isPreCall;
+
+function splitRecordPre
+  "Applies a call of pre or previous to each field of a record."
+  input output Expression exp "the argument of the call";
+  input Call call;
+protected
+  Expression split;
+  Function fn;
+  Variability var;
+  Purity pur;
+  NFCallAttributes attr;
+algorithm
+  exp := match exp
+    case Expression.CREF() guard Type.isRecord(Type.arrayElementType(exp.ty))
+      algorithm
+        split := splitRecordCref(exp);
+      then
+        if Expression.isCref(split) then Expression.CALL(call) else splitRecordPre(split, call);
+
+    case Expression.CREF() guard ComponentRef.nodeVariability(exp.cref) > Variability.PARAMETER
+      algorithm
+        Call.TYPED_CALL(fn = fn, var = var, purity = pur, attributes = attr) := call;
+      then
+        Expression.CALL(Call.TYPED_CALL(fn, exp.ty, var, pur, {exp}, attr));
+
+    case Expression.RECORD()
+      algorithm
+        exp.path := InstNode.fullPath(Type.complexNode(exp.ty));
+        exp.elements := list(splitRecordPre(e, call) for e in exp.elements);
+      then
+        exp;
+
+    case Expression.ARRAY()
+      algorithm
+        exp.elements := Array.map(exp.elements, function splitRecordPre(call = call));
+      then
+        exp;
+
+    else exp;
+  end match;
+end splitRecordPre;
 
 function flattenArray
   input Class cls;
@@ -1285,9 +1414,10 @@ algorithm
   // the size of a nested array may depend on an outer element, e.g. {2, 3}[<w, 1>] -> {2, 3}[$w1]
   dims := list(if Dimension.containsSplitSubscriptedExp(d) then flattenDimension(d, prefix, Binding.getInfo(binding)) else d for d in dims);
   // the expression is already split, e.g. CAST(Real, {..}[$x1]), so its own type is the element type.
-  // a cref that is the same for all elements, e.g. a package constant, has the type of the cref
+  // a cref that is the same for all elements, e.g. a package constant, has the type of the cref.
+  // dims already has the dimensions of its scope
   binding_ty := Type.liftArrayLeftList(match exp
-    case Expression.CREF() then ComponentRef.getSubscriptedType(exp.cref, includeScope = true);
+    case Expression.CREF() then ComponentRef.getSubscriptedType(exp.cref);
     else Expression.typeOf(exp);
   end match, dims);
 
@@ -1706,6 +1836,7 @@ public function flattenExp
   input SourceInfo info;
 protected
   ComponentRef cr;
+  Call call;
 algorithm
   exp := match exp
     case Expression.CREF(cref = ComponentRef.CREF())
@@ -1730,11 +1861,73 @@ algorithm
     case Expression.INSTANCE_NAME()
       then Expression.STRING(Prefix.instanceName(prefix));
 
+    case Expression.CALL(call = call as Call.TYPED_CALL())
+      guard Type.isRecord(Type.arrayElementType(call.ty)) and isPreCall(call)
+      algorithm
+        exp := Expression.mapShallow(exp, function flattenExp(prefix = prefix, info = info));
+        Expression.CALL(call = call) := exp;
+      then
+        splitRecordPre(listHead(Call.arguments(call)), call);
+
+    case Expression.CALL(call = call as Call.TYPED_REDUCTION())
+      algorithm
+        (call.exp, call.iters) := renameShadowingIterators(call.exp, call.iters, prefix, info);
+        exp.call := call;
+      then
+        Expression.mapShallow(exp, function flattenExp(prefix = prefix, info = info));
+
+    case Expression.CALL(call = call as Call.TYPED_ARRAY_CONSTRUCTOR())
+      algorithm
+        (call.exp, call.iters) := renameShadowingIterators(call.exp, call.iters, prefix, info);
+        exp.call := call;
+      then
+        Expression.mapShallow(exp, function flattenExp(prefix = prefix, info = info));
+
     else Expression.mapShallow(exp, function flattenExp(prefix = prefix, info = info));
   end match;
 
   exp := flattenExpType(exp, prefix, info);
 end flattenExp;
+
+function isShadowingIterator
+  "Whether the model has an element with the same name as the iterator. Such an
+   iterator needs another name, since the flat model has no scopes to keep them
+   apart."
+  input InstNode iterator;
+  input Prefix prefix;
+  output Boolean shadowing = false;
+protected
+  InstNode root = Prefix.rootNode(prefix);
+algorithm
+  if not InstNode.isEmpty(root) then
+    shadowing := isSome(Class.tryLookupElement(InstNode.name(iterator), InstNode.getClass(root)));
+  end if;
+end isShadowingIterator;
+
+function renameShadowingIterators
+  input output Expression exp;
+  input output list<tuple<InstNode, Expression>> iters;
+  input Prefix prefix;
+  input SourceInfo info;
+protected
+  InstNode old_iter, new_iter;
+  Expression range;
+  list<tuple<InstNode, Expression>> new_iters = {};
+algorithm
+  for iter in iters loop
+    (old_iter, range) := iter;
+
+    if isShadowingIterator(old_iter, prefix) then
+      new_iter := InstNode.newUniqueIterator(info, InstNode.getType(old_iter));
+      exp := Expression.replaceIterator(exp, old_iter, Expression.fromCref(ComponentRef.makeIterator(new_iter)));
+      new_iters := (new_iter, range) :: new_iters;
+    else
+      new_iters := iter :: new_iters;
+    end if;
+  end for;
+
+  iters := listReverseInPlace(new_iters);
+end renameShadowingIterators;
 
 function replaceSplitIndices
   input output Expression exp;
@@ -2542,6 +2735,7 @@ algorithm
       Expression e1, e2, e3;
       Type ty;
       list<Statement> body;
+      InstNode iter;
 
     case Statement.ASSIGNMENT()
       algorithm
@@ -2553,6 +2747,13 @@ algorithm
 
     case Statement.FOR()
       algorithm
+        if isShadowingIterator(stmt.iterator, prefix) then
+          iter := InstNode.newUniqueIterator(info, InstNode.getType(stmt.iterator));
+          stmt.body := Statement.replaceIteratorList(stmt.body, stmt.iterator,
+            Expression.fromCref(ComponentRef.makeIterator(iter)));
+          stmt.iterator := iter;
+        end if;
+
         stmt.range := Util.applyOption(stmt.range, function flattenExp(prefix = prefix, info = info));
         stmt.body := flattenStatements(stmt.body, prefix);
         stmt.forType := updateForType(stmt.forType, stmt.body);
@@ -2716,7 +2917,7 @@ algorithm
   // - evaluate the Connections.* operators
   // - generate the equations to replace the broken connects
   // - return the broken connects + the equations
-  if  System.getHasOverconstrainedConnectors() then
+  if System.getHasOverconstrainedConnectors() or Flags.getConfigBool(Flags.CHECK_MODEL) then
     (flatModel, broken) := NFOCConnectionGraph.handleOverconstrainedConnections(flatModel, conns,
       function isDeletedCref(deletedVars = deletedVars));
   end if;
@@ -2729,10 +2930,10 @@ algorithm
   csets := ConnectionSets.fromConnections(conns);
   csets_array := ConnectionSets.extractSets(csets);
   // generate the equations
-  (conn_eql, connectedLocalIOs, unhandled_stream_sets) := ConnectEquations.generateEquations(csets_array, vars);
+  (conn_eql, connectedLocalIOs, unhandled_stream_sets) := ConnectEquations.generateEquations(csets_array, csets, vars);
 
   // append the equalityConstraint call equations for the broken connects
-  if System.getHasOverconstrainedConnectors() then
+  if not listEmpty(broken) then
     ec_eql := List.flatten(list(e.brokenEquations for e in broken));
     flatModel.equations := listAppend(ec_eql, flatModel.equations);
   end if;
@@ -2743,7 +2944,7 @@ algorithm
   // do flow alias elimination if it's enabled
   if not listEmpty(unhandled_stream_sets) then
     (flatModel, flow_alias_repl) := StreamFlowAlias.eliminateAliases(flatModel, vars);
-    conn_eql := ConnectEquations.generateStreamEquationsList(unhandled_stream_sets, vars, flow_alias_repl);
+    conn_eql := ConnectEquations.generateStreamEquationsList(unhandled_stream_sets, csets, csets_array, vars, flow_alias_repl);
     conn_eql := StreamFlowAlias.applyReplacementsInEql(flow_alias_repl, conn_eql);
     flatModel.equations := listAppend(conn_eql, flatModel.equations);
     flow_alias_repl_opt := SOME(flow_alias_repl);
@@ -3038,7 +3239,7 @@ algorithm
   if System.getHasOverconstrainedConnectors() and Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) then
     (flatModel, symbolic_oc) := ResizableConnections.resolveOverconstrained(flatModel);
   end if;
-  if System.getHasOverconstrainedConnectors() and not symbolic_oc then
+  if (System.getHasOverconstrainedConnectors() or Flags.getConfigBool(Flags.CHECK_MODEL)) and not symbolic_oc then
     // the graph needs the single connections, roots and branches: unroll the
     // for loops of a copy of the equations for it
     unrolled_eql := unrollForGraph(flatModel.equations);

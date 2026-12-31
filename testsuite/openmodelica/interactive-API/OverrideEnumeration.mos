@@ -1,0 +1,42 @@
+// name: OverrideEnumeration
+// keywords: -override, enumeration
+// status: correct
+// teardown_command: rm -rf OverrideEnumeration_* OverrideEnumeration OverrideEnumeration.c OverrideEnumeration.o OverrideEnumeration.log OverrideEnumeration.libs OverrideEnumeration.makefile OverrideEnumeration.wasm
+//
+// An enumeration literal is a value for -override, with or without the name
+// of its type. A value that is not a number is an error.
+//
+
+loadString("
+model OverrideEnumeration
+  type Source = enumeration(File, Parameter, Input);
+  parameter Source source = Source.File;
+  parameter Real k = 1;
+  Real y = if source == Source.File then 1 elseif source == Source.Parameter then 20*k else 300;
+end OverrideEnumeration;
+"); getErrorString();
+
+for flag in {"source=OverrideEnumeration.Source.Parameter,k=2", "source=Input", "source=2"} loop
+  r := simulate(OverrideEnumeration, stopTime=1, simflags="-override=" + flag);
+  print(flag + ": y = " + String(val(y, 1.0)) + "\n");
+end for;
+getErrorString();
+for flag in {"source=None", "k=abc"} loop
+  r := simulate(OverrideEnumeration, stopTime=1, simflags="-override=" + flag);
+  print(flag + ": " + String(regexBool(r.messages, "Invalid value in override flag: " + flag)) + "\n");
+end for;
+getErrorString();
+
+// Result:
+// true
+// ""
+// source=OverrideEnumeration.Source.Parameter,k=2: y = 40
+// source=Input: y = 300
+// source=2: y = 20
+//
+// ""
+// source=None: true
+// k=abc: true
+//
+// ""
+// endResult

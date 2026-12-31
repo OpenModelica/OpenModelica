@@ -16,4 +16,6 @@ end B;
 // class B
 //   Real a.x;
 // end B;
+// [flattening/modelica/scodeinst/mod10.mo:12:7-12:8:writable] Warning: The modifier x has no value and is ignored.
+//
 // endResult

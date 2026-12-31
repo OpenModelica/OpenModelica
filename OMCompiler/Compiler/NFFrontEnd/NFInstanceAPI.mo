@@ -52,6 +52,7 @@ protected
 import NFInst;
 import Inst = NFInst;
 import NFCall.Call;
+import NFFunction.Function;
 import NFInstContext;
 import NFModifier;
 import NFBinding.Binding;
@@ -600,18 +601,17 @@ algorithm
 end resolveOne;
 
 public function clearTopScopeCache
-  "Drop everything the last instantiation owns, so a batch caller can release a
+  "Drop everything the instantiations own, so a batch caller can release a
    library when it is done with it. NF nodes refer upwards weakly: what owns
-   them is `nfTopScope` and MutableWeak's set of identity cells, and makeTopNode
-   replaces those only at the next instantiation."
+   them is `nfTopScope` and MutableWeak's sets of identity cells."
 algorithm
   dropTopScopeCache();
   MutableWeak.clearRoots();
 end clearTopScopeCache;
 
 public function dropTopScopeCache
-  "As clearTopScopeCache, but the nodes stay until MutableWeak.clearRoots, for
-   a caller still evaluating in the top scope."
+  "As clearTopScopeCache, but the nodes stay until NFApi.releaseScopes, for a
+   caller still evaluating in the top scope."
 algorithm
   setGlobalRoot(Global.instNFNodeCacheIndex, {});
   setGlobalRoot(Global.nfTopScope, {});
@@ -1408,7 +1408,8 @@ algorithm
 
   ty_json := JSON.makeNull();
   for d in typedDims loop
-    ty_json := JSON.addElement(JSON.makeString(Dimension.toString(d)), ty_json);
+    ty_json := JSON.addElement(JSON.makeString(Dimension.toString(
+      Dimension.mapExp(d, Expression.expandSplitIndices))), ty_json);
   end for;
 
   json := JSON.addPairNotNull("typed", ty_json, json);
@@ -1709,6 +1710,7 @@ algorithm
   try
     exp := Inst.instExp(absynExp, scope, INST_API_ANNOTATION_CONTEXT, info);
     exp := Typing.typeExp(exp, INST_API_ANNOTATION_CONTEXT, info);
+    exp := Expression.map(exp, evalAnnotationCall);
     exp := SimplifyExp.simplify(exp);
     json := Expression.toJSON(exp);
   else
@@ -1722,6 +1724,23 @@ algorithm
   end try;
   ErrorExt.delCheckpoint(getInstanceName());
 end dumpJSONAnnotationExp2;
+
+function evalAnnotationCall
+  "Clients can evaluate the builtin functions, but not the functions of a library."
+  input output Expression exp;
+algorithm
+  exp := match exp
+    local
+      Call call;
+
+    case Expression.CALL(call = call as Call.TYPED_CALL())
+      guard not Function.isBuiltin(call.fn) and
+            call.var <= Variability.PARAMETER and call.purity == Purity.PURE
+      then Ceval.tryEvalExp(exp);
+
+    else exp;
+  end match;
+end evalAnnotationCall;
 
 
 

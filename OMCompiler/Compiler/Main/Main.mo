@@ -64,6 +64,7 @@ import Memory;
 import Global;
 import GlobalScript;
 import Interactive;
+import IOStreamExt;
 import List;
 import Parser;
 import Print;
@@ -316,6 +317,14 @@ algorithm
   end if;
 end showErrors;
 
+protected function showUnreadErrors
+  "Prints the errors that a script did not read with getErrorString() to stderr."
+algorithm
+  if ErrorExt.getNumErrorMessages() > 0 and not Testsuite.isRunning() then
+    IOStreamExt.printReversedList({ErrorExt.printMessagesStr(false)}, 2);
+  end if;
+end showUnreadErrors;
+
 protected function loadLib
   input String inLib;
 protected
@@ -385,6 +394,7 @@ algorithm
     stmts := Parser.parsestringexp(Flags.getConfigString(Flags.EXECUTE_COMMAND));
     showErrors(Print.getErrorString(), ErrorExt.printMessagesStr(false));
     Interactive.evaluateToStdOut(stmts, true);
+    showUnreadErrors();
 
     // Return if there's nothing more to do to avoid showing the help message.
     if listEmpty(inStringLst) and stringEmpty(Config.classToInstantiate()) then
@@ -467,6 +477,7 @@ algorithm
         showErrors(Print.getErrorString(), ErrorExt.printMessagesStr(false));
         // evaluate statements and print the result to stdout directly
         Interactive.evaluateToStdOut(stmts, true);
+        showUnreadErrors();
       then
         ();
 
@@ -635,10 +646,14 @@ algorithm
   end match;
 end setWindowsPaths;
 
-protected function setDefaultCC "Reads the environment variable CC to change the default CC"
+protected function setDefaultCC "Reads the environment variables CC and CXX to change the default compilers"
 algorithm
   try
     System.setCCompiler(System.readEnv("CC"));
+  else
+  end try;
+  try
+    System.setCXXCompiler(System.readEnv("CXX"));
   else
   end try;
 end setDefaultCC;

@@ -619,6 +619,26 @@ algorithm
   end matchcontinue;
 end crefIsScalarWithVariableSubs;
 
+public function crefHasVariableSubs
+  "Whether a subscript is not constant, so that the cref can be a different
+   element at each time."
+  input DAE.ComponentRef cref;
+  output Boolean hasVariableSubs;
+algorithm
+  hasVariableSubs := List.any(ComponentReferenceBasics.crefSubs(cref), isVariableSub);
+end crefHasVariableSubs;
+
+protected function isVariableSub
+  input DAE.Subscript sub;
+  output Boolean isVariable;
+algorithm
+  isVariable := match sub
+    case DAE.INDEX() then not Expression.isConst(sub.exp);
+    case DAE.SLICE() then not Expression.isConst(sub.exp);
+    else false;
+  end match;
+end isVariableSub;
+
 public function traverseCref
   replaceable type Type_a subtypeof Any;
   input DAE.ComponentRef cref;
@@ -1532,6 +1552,7 @@ protected
         then match state
           case ClassInf.MODEL() then true;
           case ClassInf.BLOCK() then true;
+          case ClassInf.UNKNOWN() then true;
           else false;
         end match;
       else false;
@@ -1932,7 +1953,7 @@ algorithm
         crefs :=  List.map(varLst,creffromVar);
         crefs := List.map1r(crefs,joinCrefs,inCref);
       then
-        List.mapFlat(crefs, function expandCref_impl(expandRecord = true));
+        List.flatten(list(expandCref_impl(c, true) for c in crefs));
 
     // A array record ident cref without subscripts. Expand record true
     case (DAE.CREF_IDENT(id, ty as DAE.T_ARRAY(), {}),true)
@@ -1944,7 +1965,7 @@ algorithm
         subs := List.fill(DAE.WHOLEDIM(), listLength(dims));
         crefs := expandCref2(id, correctTy, subs, dims);
       then
-        expandCrefLst(crefs,varLst,{});
+        expandCrefLst(crefs,varLst);
 
     // A array type cref (possibly record but no expansion of records) without subscripts.
     case (DAE.CREF_IDENT(id, ty as DAE.T_ARRAY(), {}),_)
@@ -1974,7 +1995,7 @@ algorithm
         // Use the subscripts to generate only the wanted elements.
          crefs := expandCref2(id, correctTy, subs, dims);
       then
-        expandCrefLst(crefs,varLst,{});
+        expandCrefLst(crefs,varLst);
 
     // A array type cref (possibly record but no expansion of records) with subscripts.
     case (DAE.CREF_IDENT(id, ty as DAE.T_ARRAY(), subs),_)
@@ -2029,24 +2050,16 @@ algorithm
 end expandCref_impl;
 
 protected function expandCrefLst
+  "Appends the expanded fields of a record to each cref."
   input list<DAE.ComponentRef> inCrefs;
   input list<DAE.Var> varLst;
-  input list<list<DAE.ComponentRef>> inCrefsAcc;
-  output list<DAE.ComponentRef> outCref;
+  output list<DAE.ComponentRef> outCref = {};
+protected
+  list<DAE.ComponentRef> fields = List.flatten(list(expandCref_impl(creffromVar(v), true) for v in varLst));
 algorithm
-  outCref := match inCrefs
-    local
-      DAE.ComponentRef cr;
-      list<DAE.ComponentRef> crefs,rest;
-    case {} then List.flatten(inCrefsAcc);
-    case cr::rest
-      algorithm
-        // Create a list of crefs from names
-        crefs := List.map(varLst,creffromVar);
-        crefs := List.map1r(crefs,joinCrefs,cr);
-      then
-        expandCrefLst(rest,varLst,crefs::inCrefsAcc);
-  end match;
+  for cr in listReverse(inCrefs) loop
+    outCref := listAppend(List.map1r(fields, joinCrefs, cr), outCref);
+  end for;
 end expandCrefLst;
 
 protected function expandCrefQual

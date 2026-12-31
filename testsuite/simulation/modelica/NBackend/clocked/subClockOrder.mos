@@ -1,0 +1,47 @@
+// name:     subClockOrder
+// keywords: synchronous features, shiftSample, sorting, NBackend
+// status:   correct
+// cflags:
+//
+// ticket: #14685
+// The clock of y ticks together with the clock of u, and y uses the value that u has at this tick.
+
+loadString("
+model SubClockOrder
+  parameter Integer n = 1;
+  Real u, y, w[n + 1](each start = 0), s;
+  Boolean first(start = true);
+  Real z = hold(y);
+equation
+  first = false;
+  if previous(first) then
+    w = fill(u, n + 1);
+  else
+    w = cat(1, {u}, previous(w[1:n]));
+  end if;
+  y = shiftSample(w[n + 1], 1, 1);
+  u = sample(s, Clock(0.1));
+  s = 1 + time;
+end SubClockOrder;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+
+simulate(SubClockOrder, stopTime=0.97, numberOfIntervals=10); getErrorString();
+{val(z, t) for t in {0.05, 0.15, 0.25, 0.35, 0.95}};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SubClockOrder_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.97, numberOfIntervals = 10, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SubClockOrder', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.0, 1.0, 1.1, 1.2000000000000002, 1.7999999999999998}
+// endResult

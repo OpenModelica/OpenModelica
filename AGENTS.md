@@ -24,8 +24,8 @@ Update with `git submodule update --init --recursive`.
 | `OMCompiler/Compiler/NBackEnd/`        | The new backend (`--newBackend`)                    |
 | `OMCompiler/Compiler/Script/`          | The scripting API (`CevalScriptBackend.mo`, ...)    |
 | `OMCompiler/Compiler/OpenModelica.rs/` | mmtorust, the code generators and other Rust code   |
-| `OMCompiler/SimulationRuntime/c/`      | The C simulation runtime (`C`, the default)         |
-| `OMCompiler/SimulationRuntime/rust/`   | The Rust simulation runtime (`C+Rust`, `wasm-jit`)  |
+| `OMCompiler/SimulationRuntime/c/`      | The C simulation runtime (the default, `wasm-jit`)  |
+| `OMCompiler/SimulationRuntime/rust/`   | The Rust simulation runtime (`C+Rust`)              |
 | `OMCompiler/SimulationRuntime/cpp/`    | The C++ simulation runtime                          |
 | `OMEdit/`, `OMShell/`, `OMPlot/`, ...  | The Qt GUI clients                                  |
 | `testsuite/`                           | The regression testsuite                            |
@@ -176,7 +176,7 @@ A change must pass the testsuite with these values of `--simCodeTarget`:
 | `C`         | `SimulationRuntime/c/` (the default)       |
 | `cranelift` | `SimulationRuntime/c/`, no generated C     |
 | `C+Rust`    | `SimulationRuntime/rust/`, linked natively |
-| `wasm-jit`  | `SimulationRuntime/rust/`, JIT-compiled    |
+| `wasm-jit`  | `SimulationRuntime/c/`, as a wasm module   |
 
 ```sh
 cd testsuite/partest

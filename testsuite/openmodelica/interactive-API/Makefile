@@ -19,6 +19,7 @@ Bug3974.mos \
 Bug3979.mos \
 Bug4248.mos \
 Buildings.PartialFlowMachine.mos \
+checkAllModelsMessages.mos \
 checkAllModelsRecursive1.mos \
 CheckModel1.mos \
 CheckModel2.mos \
@@ -27,14 +28,18 @@ CheckModel4.mos \
 CheckModel5.mos \
 CheckModel6.mos \
 CheckModel7.mos \
+CheckModelBalance.mos \
 CheckModelExtObj1.mos \
 CheckModelNonexistentClass1.mos \
+CheckModelOverdetermined.mos \
 CheckModelPartial1.mos \
 CheckModelPartial2.mos \
 CheckModelPartial3.mos \
+CheckModelRecordSize.mos \
 choicesAllMatching.mos \
 Cmd1.mos \
 Cmd2.mos \
+Cmd3.mos \
 ConnectionAnnotation.mos \
 ConnectionList.mos \
 ConversionVersions.mos \
@@ -56,6 +61,8 @@ DefaultComponentName.mos \
 DeleteConnection.mos \
 deleteEquation1.mos \
 DialogAnnotation.mos \
+duplicateNames.mos \
+EmptyArrayArgument.mos \
 EncryptedPkg.mos \
 ErrorMessageFileName.mos \
 evaluateProbe1.mos \
@@ -107,6 +114,7 @@ getDialogAnnotation.mos \
 getElementAnnotation.mos \
 getElements1.mos \
 getExtendsModifierNames.mos \
+getExtendsModifierValue.mos \
 getIconAnnotation.mos \
 getInheritedClasses1.mos \
 getInheritedClasses2.mos \
@@ -127,6 +135,7 @@ GetUsedClassNames.mos \
 IfStatementIllegal.mos \
 IfStatement.mos\
 IllegalGraphics.mos\
+InsertClassMessage.mos \
 instantiateFunction.mos \
 interactive_api_annotations.mos \
 interactive_api_attributes.mos \
@@ -151,10 +160,12 @@ ListBreakModifiers.mos \
 ListExpressions.mos \
 ListImport.mos \
 ListMultilineComment.mos \
+ListOptimization.mos \
 listSCode.mos \
 loadClassContentString1.mos \
 loadClassContentString2.mos \
 LoadFile1.mos \
+LoadFileStandard.mos \
 loadFileInteractiveQualified.mos \
 matrices.mos \
 Modelica.Media.Examples.getComponents.mos \
@@ -168,12 +179,14 @@ Obfuscation3.mos \
 Obfuscation4.mos \
 Obfuscation5.mos \
 Obfuscation6.mos \
+OverrideEnumeration.mos \
 OverrideStringValue.mos \
 Promote1.mos \
 ProtectedHandlingBug2917.mos \
 ReadOnlyPkg.mos \
 readSimulationResult1.mos \
 regex.mos \
+ReleaseScopes.mos \
 Rename.mos \
 RenameComponent.mos \
 RenameClass.mos \
@@ -181,6 +194,7 @@ ReverseLookup1.mos \
 ReverseLookup2.mos \
 ReverseLookup3.mos \
 RunScript.mos \
+saveMultiple.mos \
 saveShort.mos \
 ScriptTypeNameIterators.mos \
 ScriptVariables.mos \
@@ -191,6 +205,7 @@ saveTotalModel4.mos \
 saveTotalModel5.mos \
 saveTotalModel6.mos \
 saveTotalModel7.mos \
+saveTotalModel8.mos \
 setComponentComment.mos \
 setComponentModifierValue.mos \
 setElementAnnotation.mos \
@@ -204,6 +219,7 @@ setSourceFileMergeAST.mos \
 showDoc.mos \
 showStructuralAnnotations.mos \
 SimulateFlag1.mo \
+SimulationFlagsAnnotation.mos \
 StateMachine.mos \
 StoreAST.mos \
 strings.mos  \
@@ -235,10 +251,15 @@ UnpatchedModelicaServices.mos \
 updateEquation1.mos \
 UsesAnnotation1.mos \
 UsesAnnotation2.mos \
+UsesAnnotation3.mos \
+UnreadErrors.mos \
+UsedLibraryError.mos \
+UsesSameDirectory.mos \
 variables.mos \
 VendorAnnotation.mos \
 TestSpace.mos \
 Issue14178.mos \
+XmlLogLineBreaks.mos \
 Issue16096.mos \
 Issue17654.mos
 

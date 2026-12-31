@@ -56,7 +56,7 @@ DEFINE_ANY_CHANGE(anyBooleanChange, modelica_boolean)
  * ranges [start, end) of array indices (SimCodeCodegenUtil.discreteChangeRanges).
  * The Booleans are compared first: they are cheap, and the when conditions
  * among them often carry the change. */
-static modelica_boolean anyDiscreteChange(DATA *data)
+modelica_boolean anyDiscreteChange(DATA *data)
 {
   const long *reals = data->modelData->discreteChangeRanges;
   const long *integers = reals + 1 + 2 * reals[0];
@@ -81,6 +81,38 @@ static modelica_boolean anyDiscreteChange(DATA *data)
       if (!stringEqual(s->stringVarsPre[i], d->stringVars[i]))
         return TRUE;
   return FALSE;
+}
+
+/**
+ * @brief Copy the discrete variables that checkForDiscreteChanges compares.
+ */
+void copyDiscreteVars(DATA *data, SIMULATION_DATA *to, const SIMULATION_DATA *from)
+{
+  const SIMULATION_INFO *s = data->simulationInfo;
+  const long *r = data->modelData->discreteChangeRanges;
+  long k, n;
+  size_t i, end;
+
+  for (n = *r++, k = 0; k < n; k++, r += 2) {
+    i = s->realVarsIndex[r[0]];
+    end = s->realVarsIndex[r[1]];
+    memcpy(to->realVars + i, from->realVars + i, (end - i)*sizeof(modelica_real));
+  }
+  for (n = *r++, k = 0; k < n; k++, r += 2) {
+    i = s->integerVarsIndex[r[0]];
+    end = s->integerVarsIndex[r[1]];
+    memcpy(to->integerVars + i, from->integerVars + i, (end - i)*sizeof(modelica_integer));
+  }
+  for (n = *r++, k = 0; k < n; k++, r += 2) {
+    i = s->booleanVarsIndex[r[0]];
+    end = s->booleanVarsIndex[r[1]];
+    memcpy(to->booleanVars + i, from->booleanVars + i, (end - i)*sizeof(modelica_boolean));
+  }
+  for (n = *r++, k = 0; k < n; k++, r += 2) {
+    i = s->stringVarsIndex[r[0]];
+    end = s->stringVarsIndex[r[1]];
+    omc_string_slots_store(to->stringVars + i, from->stringVars + i, end - i);
+  }
 }
 
 /**

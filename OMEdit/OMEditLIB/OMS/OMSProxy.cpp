@@ -39,6 +39,7 @@
 
 #include "OMSProxy.h"
 #include "omedit_config.h"
+#include "Util/StringHandler.h"
 #include "Util/Helper.h"
 #include "MainWindow.h"
 #include "Util/Utilities.h"
@@ -1259,7 +1260,7 @@ bool OMSProxy::setLoggingInterval(QString cref, double loggingInterval)
   obj["model"]  = parts.first();
   parts.removeFirst();
   args["cref"]  = QJsonArray::fromStringList(parts);
-  args["loggingInterval"] = QString::number(loggingInterval);
+  args["loggingInterval"] = StringHandler::number(loggingInterval);
   obj["args"]   = args;
   QJsonObject reply;
   return sendZmqCommand(obj, reply);
@@ -1305,7 +1306,7 @@ bool OMSProxy::setReal(const QString &componentCref, const QString &varName, dou
   QJsonArray crefArray = QJsonArray::fromStringList(parts);
   crefArray.append(varName);
   args["cref"]  = crefArray;
-  args["value"] = QString::number(value);
+  args["value"] = StringHandler::number(value);
   obj["args"]   = args;
   QJsonObject reply;
   return sendZmqCommand(obj, reply);

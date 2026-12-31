@@ -1,6 +1,7 @@
 // name:      ErrorInTask
 // keywords:  parmodauto threadData nonlinear system error
 // status:    correct
+// suite: parmodauto
 // cflags:
 //
 // The nonlinear systems lose their solution at time 0.586. Each of them is a

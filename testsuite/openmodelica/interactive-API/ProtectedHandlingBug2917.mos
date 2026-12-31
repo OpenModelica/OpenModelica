@@ -27,7 +27,7 @@ loadString("within p1.p2; model m1 Real var; end m1;");
 getErrorString();
 list(p1);
 "Even adding a variable via addComponent fails but surprisingly addComponent returns true.";
-addComponent(var, Real, p1.p2.m1, annotate=Placement());
+addComponent(var2, Real, p1.p2.m1, annotate=Placement());
 getErrorString();
 list(p1);
 getErrorString();
@@ -97,7 +97,7 @@ getErrorString();
 // end p1;"
 // Evaluating: "Even adding a variable via addComponent fails but surprisingly addComponent returns true."
 // "Even adding a variable via addComponent fails but surprisingly addComponent returns true."
-// Evaluating: addComponent(var, Real, p1.p2.m1, annotate = Placement())
+// Evaluating: addComponent(var2, Real, p1.p2.m1, annotate = Placement())
 // true
 // Evaluating: getErrorString()
 // ""
@@ -107,7 +107,7 @@ getErrorString();
 //   package p2
 //     model m1
 //       Real var;
-//       Real var annotation(
+//       Real var2 annotation(
 //         Placement);
 //     end m1;
 //

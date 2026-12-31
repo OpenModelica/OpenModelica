@@ -454,7 +454,8 @@ int solve_linear_system(DATA *data, threadData_t *threadData, int sysNumber, dou
           logLevel = OMC_LOG_STDOUT;
         }
         warningStreamPrintWithLimit(logLevel, 0, linsys->numberOfFailures, data->simulationInfo->maxWarnDisplays,
-                                    "The default linear solver fails, the fallback solver with total pivoting is started at time %f. That might raise performance issues, for more information use -lv LOG_LS.", data->localData[0]->timeValue);
+                                    "The default linear solver fails for system %d, the fallback solver with total pivoting is started at time %f. That might raise performance issues, for more information use -lv LOG_LS.",
+                                    (int)linsys->equationIndex, data->localData[0]->timeValue);
         success = solveTotalPivot(data, threadData, sysNumber, aux_x);
         linsys->failed = 1;
       } else {
@@ -506,6 +507,18 @@ int check_linear_solutions(DATA *data, int printFailingSystems)
   }
 
   return 0;
+}
+
+/**
+ * @brief Let check_linear_solutions ignore the systems that failed until now.
+ *
+ * @param data    Pointer to data
+ */
+void clearLinearFailures(DATA *data)
+{
+  for (long i = 0; i < data->modelData->nLinearSystems; ++i) {
+    data->simulationInfo->linearSystemData[i].solved = 1;
+  }
 }
 
 /*! \fn check_linear_solution

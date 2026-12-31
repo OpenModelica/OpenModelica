@@ -1,0 +1,61 @@
+// name:     RecordConstantArray
+// keywords: record constant array Evaluate function
+// status:   correct
+// teardown_command: rm -rf RecordConstantArray_* RecordConstantArray RecordConstantArray.exe RecordConstantArray.cpp RecordConstantArray.makefile RecordConstantArray.libs RecordConstantArray.log output.log
+//
+// A record with constant arrays as function argument.
+
+loadString("
+model RecordConstantArray
+  record Base
+    constant Integer n;
+    final constant Integer m = n annotation(Evaluate = true);
+    constant Real a[n];
+    constant String s[n];
+  end Base;
+  record Rec
+    extends Base(final n = 2, final a = {2, 3}, final s = {\"x\", \"y\"});
+  end Rec;
+  function f
+    input Base r;
+    input Real u;
+    output Real y = u*sum(r.a) + (if r.s[2] == \"y\" then 100 else 0);
+  end f;
+  function g
+    input Base r;
+    output Real y = h(r.a, r.n);
+    annotation(Inline = true);
+  end g;
+  function h
+    input Real a[:];
+    input Integer n;
+    output Real y = a[n];
+  end h;
+  parameter Rec r;
+  parameter Real p = 2*g(r);
+  Real y = f(r, time);
+  Real z(start = 0, fixed = true);
+equation
+  der(z) = p;
+initial algorithm
+  assert(f(r, 1.0) > 0, \"f\");
+end RecordConstantArray;
+"); getErrorString();
+simulate(RecordConstantArray); getErrorString();
+val(y, 1.0);
+val(z, 1.0);
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordConstantArray_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordConstantArray', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 105.0
+// 6.0
+// endResult

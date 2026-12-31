@@ -152,6 +152,7 @@ uniontype Modifier
     SCode.Each eachPrefix;
     Binding binding;
     ModTable.Tree subModifiers;
+    Option<String> comment "Overrides the description string of the element.";
     SourceInfo info;
   end MODIFIER;
 
@@ -196,7 +197,7 @@ public
           submod_table := ModTable.fromList(submod_lst,
             function mergeLocal(scope = modScope, prefix = {}));
         then
-          MODIFIER(name, mod.finalPrefix, mod.eachPrefix, binding, submod_table, mod.info);
+          MODIFIER(name, mod.finalPrefix, mod.eachPrefix, binding, submod_table, mod.comment, mod.info);
 
       case SCode.REDECL(element = elem)
         algorithm
@@ -388,6 +389,16 @@ public
     end match;
   end setBinding;
 
+  function overrideComment
+    input Modifier mod;
+    input output SCode.Comment cmt;
+  algorithm
+    cmt := match mod
+      case MODIFIER(comment = SOME(_)) then SCode.COMMENT(cmt.annotation_, mod.comment);
+      else cmt;
+    end match;
+  end overrideComment;
+
   function merge
     input Modifier outerMod;
     input Modifier innerMod;
@@ -396,8 +407,9 @@ public
   algorithm
     mergedMod := match(outerMod, innerMod)
       local
-        ModTable.Tree submods;
+        ModTable.Tree submods, inner_submods;
         Binding binding;
+        Option<String> cmt;
 
       // One of the modifiers is NOMOD, return the other.
       case (NOMOD(), _) then innerMod;
@@ -407,11 +419,24 @@ public
       case (MODIFIER(), MODIFIER())
         algorithm
           checkFinalOverride(innerMod.finalPrefix, outerMod, innerMod.info);
-          binding := if Binding.isBound(outerMod.binding) then
-            outerMod.binding else innerMod.binding;
-          submods := ModTable.join(innerMod.subModifiers, outerMod.subModifiers, merge);
+          submods := outerMod.subModifiers;
+          inner_submods := innerMod.subModifiers;
+
+          if Binding.isBound(outerMod.binding) then
+            binding := outerMod.binding;
+            inner_submods := ModTable.map(inner_submods, function markMember(isMember = false));
+          else
+            binding := innerMod.binding;
+
+            if Binding.isBound(binding) then
+              submods := ModTable.map(submods, function markMember(isMember = true));
+            end if;
+          end if;
+
+          submods := ModTable.join(inner_submods, submods, merge);
+          cmt := if isSome(outerMod.comment) then outerMod.comment else innerMod.comment;
         then
-          MODIFIER(outerMod.name, outerMod.finalPrefix, outerMod.eachPrefix, binding, submods, outerMod.info);
+          MODIFIER(outerMod.name, outerMod.finalPrefix, outerMod.eachPrefix, binding, submods, cmt, outerMod.info);
 
       case (REDECLARE(), MODIFIER())
         algorithm
@@ -425,12 +450,15 @@ public
         then
           innerMod;
 
-      case (REDECLARE(constrainingMod = NOMOD()), REDECLARE(constrainingMod = MODIFIER()))
-        then REDECLARE(outerMod.finalPrefix, outerMod.eachPrefix, outerMod.element,
-          outerMod.innerMod, outerMod.outerMod, innerMod.constrainingMod, outerMod.propagatedSubs);
+      case (REDECLARE(), REDECLARE())
+        algorithm
+          outerMod.innerMod := merge(outerMod.innerMod, innerMod.innerMod);
 
-      case (REDECLARE(), _) then outerMod;
-      case (_, REDECLARE()) then innerMod;
+          if isEmpty(outerMod.constrainingMod) then
+            outerMod.constrainingMod := innerMod.constrainingMod;
+          end if;
+        then
+          outerMod;
 
       else
         algorithm
@@ -441,6 +469,33 @@ public
 
     end match;
   end merge;
+
+  function markMember
+    "Marks modifiers that would change a part of a value, which is not allowed
+     (MLS 3.7 section 7.2.3). The error is given when a member is instantiated,
+     since attributes are allowed."
+    input String name;
+    input output Modifier mod;
+    input Boolean isMember;
+  algorithm
+    () := match mod
+      case MODIFIER()
+        algorithm
+          if Binding.isBound(mod.binding) then
+            if isMember then
+              mod.binding := Binding.setSource(NFBinding.Source.MEMBER, mod.binding);
+            elseif Binding.source(mod.binding) == NFBinding.Source.MEMBER then
+              mod.binding := Binding.setSource(NFBinding.Source.MODIFIER, mod.binding);
+            end if;
+          end if;
+
+          mod.subModifiers := ModTable.map(mod.subModifiers, function markMember(isMember = isMember));
+        then
+          ();
+
+      else ();
+    end match;
+  end markMember;
 
   function propagate
     "Adds subscript placeholders to a modifier to simulate it being split when
@@ -494,11 +549,15 @@ public
     input list<Subscript> subs;
   algorithm
     () := match submod
-      case MODIFIER(eachPrefix = SCode.NOT_EACH())
+      local
+        list<Subscript> mod_subs;
+
+      case MODIFIER()
         algorithm
-          submod.binding := Binding.propagate(submod.binding, subs);
+          mod_subs := if SCodeUtil.eachBool(submod.eachPrefix) then {} else subs;
+          submod.binding := Binding.propagate(submod.binding, mod_subs);
           submod.subModifiers := ModTable.map(submod.subModifiers,
-            function propagateSubMod(subs = subs));
+            function propagateSubMod(subs = mod_subs));
         then
           ();
 
@@ -720,7 +779,18 @@ protected
     input ModifierScope modScope;
     input InstNode scope;
     input Integer confidence;
-    output Modifier mod = create(subMod.mod, subMod.ident, modScope, scope, confidence);
+    output Modifier mod;
+  algorithm
+    () := match subMod.mod
+      case SCode.MOD(finalPrefix = SCode.NOT_FINAL(), subModLst = {}, binding = NONE(), comment = NONE())
+        algorithm
+          Error.addSourceMessage(Error.MODIFIER_WITHOUT_VALUE, {subMod.ident}, SCodeUtil.getModifierInfo(subMod.mod));
+        then
+          ();
+      else ();
+    end match;
+
+    mod := create(subMod.mod, subMod.ident, modScope, scope, confidence);
   end createSubMod;
 
   function checkFinalOverride

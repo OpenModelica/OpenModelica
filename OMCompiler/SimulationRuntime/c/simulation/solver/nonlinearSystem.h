@@ -68,6 +68,7 @@ struct dataSolver
 };
 
 void cleanUpOldValueListAfterEvent(DATA *data, double time);
+void clearNonlinearFailures(DATA *data);
 int initializeNonlinearSystems(DATA *data, threadData_t *threadData);
 int updateStaticDataOfNonlinearSystems(DATA *data, threadData_t *threadData);
 void freeNonlinearSystems(DATA *data, threadData_t *threadData);

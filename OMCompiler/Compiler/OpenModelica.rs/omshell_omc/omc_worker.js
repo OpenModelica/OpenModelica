@@ -44,6 +44,7 @@ import init, {
 import * as OmcModule from "./omc/OpenModelicaCompiler.js";
 import { installWasmBlobs } from "./wasm-blobs.js";
 import { installFmuAot } from "./fmu-aot.js";
+import { installFmuLld } from "./fmu-lld.js";
 import { describeError } from "./wasm-stack.js";
 import { openStore } from "./omc-store.js";
 
@@ -59,8 +60,10 @@ console.log("omc_worker.js loaded (WASI file surface)");
 //   [3] generation main→both  bumped per op so a stale read is ignored
 // Null-safe until the main thread hands over the buffer (`controlBuf`/`cancelBuf`).
 let controlView = null;
-// Set once the page hands over a port to the FMU native-platform compiler.
+// Set once the page hands over a port to the FMU native-platform compiler, and
+// to the linker of the FMUs of --simCodeTarget=cranelift.
 let fmuAot = false;
+let fmuLld = false;
 globalThis.__omcPollCancel = () => (controlView ? Atomics.load(controlView, 0) : 0);
 globalThis.__omcReportProgress = (permille, phase) => {
   // Guard length so an older 4-byte (cancel-only) buffer doesn't throw.
@@ -68,6 +71,10 @@ globalThis.__omcReportProgress = (permille, phase) => {
     Atomics.store(controlView, 1, permille);
     Atomics.store(controlView, 2, phase);
   }
+};
+// The label of the step, for a page that shows the progress of the control block.
+globalThis.__omcReportProgressMessage = (text) => {
+  if (controlView) self.postMessage({ kind: "progressMessage", text });
 };
 // Clear cancel + progress once an op finishes, so a cancel flag set during (or
 // after) one op never leaks into the next and spuriously aborts it — the flag is
@@ -213,6 +220,9 @@ async function doInit(installMsl) {
   if (fmuAot && typeof OmcModule.omc_enable_fmu_aot === "function") {
     OmcModule.omc_enable_fmu_aot();
   }
+  if (fmuLld && typeof OmcModule.omc_enable_fmu_lld === "function") {
+    OmcModule.omc_enable_fmu_lld();
+  }
   // The browser omc has no pre-installed library, so install the MSL to make the
   // shell immediately usable. Best-effort: a failure (e.g. no network) only
   // surfaces its diagnostics, it does not stop the shell from starting. A client
@@ -226,9 +236,11 @@ async function doInit(installMsl) {
   const version = unquote(trim(omc_eval("getVersion()")));
   const fmuPlatforms =
     fmuAot && typeof OmcModule.omc_fmu_platforms === "function" ? OmcModule.omc_fmu_platforms() : [];
+  const fmuLldPlatforms =
+    fmuLld && typeof OmcModule.omc_fmu_lld_platforms === "function" ? OmcModule.omc_fmu_lld_platforms() : [];
   const fmuCsSolvers =
     typeof OmcModule.omc_fmu_cs_solvers === "function" ? OmcModule.omc_fmu_cs_solvers() : [];
-  return { kind: "ready", ok: true, version, message, fmuPlatforms, fmuCsSolvers };
+  return { kind: "ready", ok: true, version, message, fmuPlatforms, fmuLldPlatforms, fmuCsSolvers };
 }
 
 // Plot commands the eval recorded, each with the bytes of its result file from
@@ -280,6 +292,11 @@ self.onmessage = async (e) => {
   if (msg.cmd === "fmuAotPort") {
     installFmuAot(msg.port);
     fmuAot = true;
+    return;
+  }
+  if (msg.cmd === "fmuLldPort") {
+    installFmuLld(msg.port);
+    fmuLld = true;
     return;
   }
   await ready;

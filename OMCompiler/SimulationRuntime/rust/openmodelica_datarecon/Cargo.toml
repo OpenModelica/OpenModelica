@@ -1,0 +1,19 @@
+# Data reconciliation (`-reconcile`, `-reconcileBoundaryConditions` and
+# `-reconcileState`) for every simulation runtime. The model is behind the trait
+# `Model`: openmodelica_sim_meta implements it over its `SimEngine`, and
+# libomc_result over the callbacks of the C runtime.
+[package]
+name = "openmodelica_datarecon"
+version = "0.1.0"
+edition = "2024"
+workspace = "../../../Compiler/OpenModelica.rs"
+
+[dependencies]
+# `dgesv` for the covariance solves.
+openmodelica_lapack = { path = "../../../Compiler/OpenModelica.rs/openmodelica_lapack", default-features = false }
+# C's `%g`.
+openmodelica_result_diff = { path = "../openmodelica_result_diff" }
+
+# `localtime`
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

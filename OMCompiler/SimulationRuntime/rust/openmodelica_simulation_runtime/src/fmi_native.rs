@@ -2,6 +2,7 @@
 //! `fmi3_capi.rs`): an [`openmodelica_fmi3_wasm::Instance`] over [`CEngine`] and
 //! the `DATA` it runs on, built as C's `fmi2Instantiate` builds it.
 
+use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use std::ffi::{CStr, CString};
 
@@ -82,7 +83,7 @@ unsafe extern "C" {
     fn omc_terminate_simulation();
 }
 
-#[cfg(any(unix, target_os = "wasi"))]
+#[cfg(unix)]
 unsafe extern "C" {
     static mmc_thread_data_key: libc::pthread_key_t;
 }
@@ -117,12 +118,13 @@ impl Logger {
     }
 }
 
-/// Where the state machine's log hook reports to. One instance is driven by one
-/// thread at a time, and every entry point sets it first.
-static mut CURRENT: *const Logger = core::ptr::null();
+std::thread_local! {
+    /// Where the state machine's log hook reports to. Every entry point sets it first.
+    static CURRENT: Cell<*const Logger> = const { Cell::new(core::ptr::null()) };
+}
 
 fn log_hook(status: Status, category: &str, message: &str) {
-    if let Some(l) = unsafe { CURRENT.as_ref() } {
+    if let Some(l) = unsafe { CURRENT.get().as_ref() } {
         l.log(code(status), category, message);
     }
 }
@@ -192,7 +194,8 @@ pub(crate) struct Native {
     /// The runtime's thread-local state between calls: FMI lets the importer make
     /// each call from another thread.
     thread_state: core::cell::RefCell<ThreadState>,
-    depth: core::cell::Cell<u32>,
+    depth: Cell<u32>,
+    run_state: *mut crate::support::RunState,
     resources: Option<CString>,
     pub kind: Kind,
 }
@@ -252,9 +255,10 @@ impl Native {
     /// Also C's `setThreadData`: an external function finds `threadData` through
     /// the key, and the importer may have driven another instance since.
     fn bind(&self) {
-        unsafe { CURRENT = &self.logger };
+        CURRENT.set(&self.logger);
+        crate::support::RUN_STATE.set(self.run_state);
         openmodelica_fmi3_wasm::restore_logging(&self.log.borrow());
-        #[cfg(any(unix, target_os = "wasi"))]
+        #[cfg(unix)]
         unsafe {
             libc::pthread_setspecific(mmc_thread_data_key, self.thread_data as *const c_void)
         };
@@ -270,7 +274,7 @@ impl Native {
         logger: Logger,
         call: &str,
     ) -> Option<Box<Native>> {
-        unsafe { CURRENT = &logger };
+        CURRENT.set(&logger);
         openmodelica_fmi3_wasm::set_log_hook(log_hook);
         openmodelica_fmi3_wasm::init_logging(name.to_string(), logging_on);
         crate::support::set_fmu_assert_report(report_assert);
@@ -297,7 +301,8 @@ impl Native {
             logger,
             log,
             thread_state: core::cell::RefCell::new(thread_state),
-            depth: core::cell::Cell::new(0),
+            depth: Cell::new(0),
+            run_state: crate::support::RUN_STATE.get(),
             resources,
             kind,
         });
@@ -316,6 +321,7 @@ impl Native {
                 let old = core::mem::replace(&mut self.inst, inst);
                 let old_data = core::mem::replace(&mut self.data, data);
                 let old_td = core::mem::replace(&mut self.thread_data, thread_data);
+                self.run_state = crate::support::RUN_STATE.get();
                 old.free();
                 release(old_data, old_td);
                 self.bind();
@@ -365,7 +371,7 @@ impl Native {
         self.inst.free();
         release(self.data, self.thread_data);
         self.thread_state.into_inner().swap();
-        unsafe { CURRENT = core::ptr::null() };
+        CURRENT.set(core::ptr::null());
     }
 }
 
@@ -384,12 +390,6 @@ fn library_path() -> Option<std::path::PathBuf> {
         return None;
     }
     Some(unsafe { CStr::from_ptr(info.dli_fname) }.to_str().ok()?.into())
-}
-
-/// A wasm FMU's resources are the component's preopened root.
-#[cfg(target_os = "wasi")]
-fn library_path() -> Option<std::path::PathBuf> {
-    None
 }
 
 #[cfg(windows)]
@@ -432,22 +432,75 @@ fn calloc<T>(n: usize) -> *mut T {
 
 /// C's `FMI2CS_initializeSolverData`: `s` in `resources/<model>_flags.json` picks
 /// the Co-Simulation solver, CVODE without one if this build has it, else Euler.
-/// Nothing else in it is read.
-fn cs_method(data: *mut DATA) -> String {
+fn cs_method(flags: &[(String, String)]) -> String {
     let default = if openmodelica_sim_meta::CVODE { "cvode" } else { "euler" };
+    let method = flags.iter().find(|(name, _)| name == "s");
+    method.map_or_else(|| default.into(), |(_, value)| value.clone())
+}
+
+/// The simulation flags that the ODE solver of an FMU reads, besides `-s`.
+const FMU_SOLVER_FLAGS: [&str; 5] = [
+    "cvodeLinearMultistepMethod",
+    "cvodeNonlinearSolverIteration",
+    "initialStepSize",
+    "jacobianNominalFactor",
+    "maxIntegrationOrder",
+];
+
+/// These flags as arguments of a simulation executable.
+fn solver_flags(flags: &[(String, String)]) -> String {
+    let mut args = Vec::new();
+    for (name, value) in flags.iter().filter(|(name, _)| name != "s") {
+        if FMU_SOLVER_FLAGS.contains(&name.as_str()) {
+            args.push(format!("-{name}={value}"));
+        } else {
+            openmodelica_fmi3_wasm::log_status_warning(&format!(
+                "The FMU does not support the simulation flag {name}."
+            ));
+        }
+    }
+    args.join(" ")
+}
+
+/// C checks these values when it sets up CVODE.
+fn check_cvode_flags(flags: &str) -> Result<(), String> {
+    use openmodelica_sim_meta::simflags;
+    let argv: Vec<&str> = std::iter::once("model").chain(flags.split_whitespace()).collect();
+    let f = simflags::parse(&argv)?;
+    let max = simflags::cvode_config(&f).0.max_order();
+    if let Some(order) = f.max_order.filter(|q| !(1..=max).contains(q)) {
+        return Err(format!(
+            "maxIntegrationOrder: {order} is not in the range from 1 to {max}"
+        ));
+    }
+    if let Some(h) = f.initial_step_size.filter(|h| h.is_nan() || *h < DASSL_STEP_EPS) {
+        return Err(format!("Selected initial step size {h:e} is too small."));
+    }
+    Ok(())
+}
+
+/// C's `DASSL_STEP_EPS` (`simulation/solver/epsilon.h`).
+const DASSL_STEP_EPS: f64 = 1e-13;
+
+/// The names and values in `resources/<model>_flags.json`.
+fn read_flags(data: *mut DATA) -> Vec<(String, String)> {
     let md = unsafe { &*(*data).modelData };
     let path = format!("{}/{}_flags.json", cstr(md.resourcesDir), cstr(md.modelFilePrefix));
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return default.into();
-    };
-    let value = text.find("\"s\"").and_then(|k| {
-        let rest = &text[k + 3..];
-        let rest = &rest[rest.find(':')? + 1..];
-        let rest = &rest[rest.find('"')? + 1..];
-        Some(rest[..rest.find('"')?].to_string())
-    });
-    value.unwrap_or_else(|| default.into())
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut tokens = Vec::new();
+    let mut rest = text.trim_start_matches('\u{feff}').trim_start_matches(SEPARATORS);
+    while !rest.is_empty() {
+        let (token, tail) = match rest.strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+            None => rest.split_at(rest.find(&SEPARATORS[1..]).unwrap_or(rest.len())),
+        };
+        tokens.push(token.to_string());
+        rest = tail.trim_start_matches(SEPARATORS);
+    }
+    tokens.chunks_exact(2).map(|p| (p[0].clone(), p[1].clone())).collect()
 }
+
+const SEPARATORS: [char; 8] = [':', '{', '}', ',', ' ', '\t', '\r', '\n'];
 
 type Built = (Instance<CEngine>, *mut DATA, *mut threadData_t);
 
@@ -525,7 +578,7 @@ fn build(resources: Option<&CString>, kind: Kind, token: Option<&str>, fmi3: boo
         (*data).simulationInfo = calloc::<SIMULATION_INFO>(1);
         let td = libc::calloc(1, omc_fmu_threadDataSize) as *mut threadData_t;
         (*td).simulationData = data as *mut c_void;
-        #[cfg(any(unix, target_os = "wasi"))]
+        #[cfg(unix)]
         libc::pthread_setspecific(mmc_thread_data_key, td as *const c_void);
         omc_assert = omc_assert_simulation as *const c_void;
         omc_assert_warning = omc_assert_warning_simulation as *const c_void;
@@ -584,11 +637,11 @@ fn setup(
         omc_fmu_init_experiment(init, (*data).simulationInfo);
         crate::fmi::allocModelDataVars((*data).modelData, 0, td);
         crate::fmi::scalarAllocArrayAttributes((*data).modelData);
+        fill(1);
         if let Some(f) = cb.updateStructuralParameters {
             f(data, td);
         }
         crate::fmi::calculateAllScalarLength((*data).modelData);
-        fill(1);
         crate::fmi::initializeDataStruc(data, td);
         crate::fmi::setAllParamsToStart((*data).simulationInfo, (*data).modelData);
         crate::fmi::setAllVarsToStart(*(*data).localData, (*data).simulationInfo, (*data).modelData);
@@ -602,18 +655,26 @@ fn setup(
     let (engine, mut meta) = crate::fmi::engine_and_meta(data, td);
     directional_derivatives(&engine, &mut meta);
     // The FMU of buildModelFMU(version="2.0+3.0") also serves FMI 2.0, which has no arrays.
-    if fmi3 {
+    // omc_fmu3_nArrays is -1 in a wasm FMU for FMI 2.0, whose interface is the one of FMI 3.0.
+    if fmi3 && unsafe { omc_fmu3_nArrays } >= 0 {
         fmi3_arrays(&mut meta.fmi_vrs);
+    } else {
+        meta.fmi_vrs.iter_mut().for_each(|e| e.len = 1);
     }
     let md = unsafe { &*(*data).modelData };
     let path = format!("{}/{}_paramdeps.bin", cstr(md.resourcesDir), cstr(md.modelFilePrefix));
     meta.param_deps = std::fs::read(&path).map_err(|_| format!("Cannot read {path}."))?;
+    let flags = read_flags(data);
+    meta.fmi_solver_flags = solver_flags(&flags);
     let inst = match kind {
         Kind::CoSimulation {
             event_mode_used,
             early_return_allowed,
         } => {
-            meta.cs_method = cs_method(data);
+            meta.cs_method = cs_method(&flags);
+            if meta.cs_method == "cvode" && meta.layout.n_states > 0 {
+                check_cvode_flags(&meta.fmi_solver_flags)?;
+            }
             Instance::new_co_simulation(engine, meta, 0, event_mode_used, early_return_allowed)
         }
         Kind::ModelExchange | Kind::ScheduledExecution => Instance::new(engine, meta, 0),

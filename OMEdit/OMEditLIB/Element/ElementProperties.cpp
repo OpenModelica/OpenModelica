@@ -55,6 +55,7 @@
 #include <QMessageBox>
 #include <QDesktopServices>
 #include <QList>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QSet>
 #include <QStringList>
@@ -1439,6 +1440,44 @@ void Parameter::updateValueBinding(const FlatModelica::Expression& expression)
 }
 
 /*!
+ * \brief Parameter::evaluateBinding
+ * Evaluates the binding of a variable of the parameter's class, using the bindings of the model instance.
+ * \param name
+ * \return the literal value, or an empty string if there is none.
+ */
+QString Parameter::evaluateBinding(const QString &name) const
+{
+  const ModelInstance::Model *pModel = mpModelInstanceElement->getModel();
+  const ModelInstance::Model *pModelInstance = mpElementParameters->getGraphicsView()->getModelWidget()->getModelInstance();
+  const FlatModelica::Expression *pBinding = pModel ? pModel->getVariableValueOrBinding(name, false) : nullptr;
+  if (!pBinding || pBinding->isNull() || !pModelInstance) {
+    return QString();
+  }
+
+  auto getBinding = [&](std::string variable) -> FlatModelica::Expression {
+    const FlatModelica::Expression *pExpression = pModelInstance->getVariableValueOrBinding(QString::fromStdString(variable), false);
+    if (!pExpression || pExpression->isNull()) {
+      throw std::runtime_error(variable + " has no binding");
+    }
+    return *pExpression;
+  };
+
+  FlatModelica::Expression expression = *pBinding;
+  try {
+    const int maxIterations = 100;
+    for (int i = 0; !expression.isLiteral() && i < maxIterations; ++i) {
+      expression = expression.evaluate(getBinding);
+    }
+  } catch (const std::exception &e) {
+    if (MainWindow::instance()->isDebug()) {
+      qDebug() << "Failed to evaluate the binding of" << name << ":" << e.what();
+    }
+    return QString();
+  }
+  return expression.isLiteral() ? expression.toQString() : QString();
+}
+
+/*!
  * \brief Parameter::isValueModifiedHelper
  * \return
  */
@@ -1519,6 +1558,8 @@ void Parameter::editClassButtonClicked()
     value = mpValueTextBox->text();
     defaultValue = mpValueTextBox->placeholderText();
   }
+  const QString currentValue = value.isEmpty() ? defaultValue : value;
+  const bool hasBinding = !currentValue.isEmpty() && !currentValue.startsWith('(');
   value = value.startsWith('(') ? mName % value : value;
   QString modifier = value;
   QString defaultModifier = defaultValue;
@@ -1584,6 +1625,12 @@ void Parameter::editClassButtonClicked()
         if (!parameterValue.isEmpty()) {
           pModifier->setValue(parameterValue);
         }
+      } else {
+        // The value can depend on variables that the dialog does not show, e.g. protected parameters. See issue #16646
+        const QString bindingValue = evaluateBinding(pModifier->getName());
+        if (!bindingValue.isEmpty()) {
+          pModifier->setValue(bindingValue);
+        }
       }
     }
     // qDebug() << "replaceable constrainedby modifier" << pReplaceableConstrainedByModifier->toString();
@@ -1634,9 +1681,10 @@ void Parameter::editClassButtonClicked()
             setValueWidget("", false, mUnit, true);
           } else {
             /*! Issue #15548
-             *  If record then prepend the type. It will become a binding equation.
+             *  If the record has a binding then prepend the type. It will become a new binding equation.
+             *  Without a binding the fields keep the values of the declaration.
              */
-            if (mpModelInstanceElement->getModel() && mpModelInstanceElement->getModel()->isRecord()) {
+            if (hasBinding && mpModelInstanceElement->getModel() && mpModelInstanceElement->getModel()->isRecord()) {
               const QString name = StringHandler::makeClassNameRelative(mpModelInstanceElement->getType(),
                                                                         mpElementParameters->getGraphicsView()->getModelWidget()->getLibraryTreeItem()->getNameStructure());
               setValueWidget(name % modification, false, mUnit, true);
@@ -2798,6 +2846,25 @@ QString modifiersJoin(const QList<Modifier> &list, const QString &sep)
 }
 
 /*!
+ * \brief parseRedeclare
+ * Splits "redeclare Type name(modifiers)" or "redeclare model name = Type(modifiers)".
+ * \return false if value is not a redeclaration of the element name.
+ */
+static bool parseRedeclare(const QString &value, const QString &name, QString *pType, QString *pModifiers)
+{
+  const QString escapedName = QRegularExpression::escape(name);
+  const QRegularExpression regExp("^redeclare\\s+(?:(?:each|final)\\s+)*(?:[\\w\\s]+\\s" % escapedName % "\\s*=\\s*)?((?:'[^']*'|[^\\s('])+)"
+                                  "(?:\\s+" % escapedName % ")?\\s*(\\(.*\\))?$", QRegularExpression::DotMatchesEverythingOption);
+  const QRegularExpressionMatch match = regExp.match(value.trimmed());
+  if (!match.hasMatch()) {
+    return false;
+  }
+  *pType = match.captured(1);
+  *pModifiers = match.captured(2);
+  return true;
+}
+
+/*!
  * \brief ElementParameters::updateElementParameters
  * Slot activated when mpOkButton clicked signal is raised.\n
  * Checks the list of parameters i.e mParametersList and if the value is changed then sets the new value.
@@ -3044,8 +3111,18 @@ void ElementParameters::updateElementParameters()
         for (const auto &modifier : modifiersList) {
           const QString name = modifier.mName;
           QString value = modifier.mValue;
+          QString type, typeModifiers;
           if (modifier.mInherited) {
             pOMCProxy->setExtendsModifierValue(className, modifier.mExtendName, "_", value);
+          } else if (parseRedeclare(value, name, &type, &typeModifiers)) {
+            // an element of this class cannot be redeclared by its own modifier
+            if (pOMCProxy->setElementType(className % "." % name, type)) {
+              // the old modifiers belong to the old type
+              pOMCProxy->setElementModifierValue(className, name, "");
+              if (!typeModifiers.isEmpty()) {
+                pOMCProxy->setElementModifierValue(className, name, typeModifiers);
+              }
+            }
           } else {
             if (value.startsWith(name)) {
               value.remove(0, name.size());

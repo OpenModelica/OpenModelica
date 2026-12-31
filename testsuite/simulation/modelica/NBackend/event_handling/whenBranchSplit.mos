@@ -1,0 +1,68 @@
+// name:     whenBranchSplit
+// keywords: NewBackend, when, elsewhen, reinit
+// status:   correct
+//
+// The branches of a when-equation assign different variables: each branch is
+// active under its own condition only, and the calls run once and in order.
+
+setCommandLineOptions("--newBackend"); getErrorString();
+loadString("
+model whenBranchSplit
+  Real x(start = 1, fixed = true), y(start = 1, fixed = true), z(start = 1, fixed = true);
+  discrete Real a(start = 0, fixed = true), b(start = 0, fixed = true);
+equation
+  der(x) = 0;
+  der(y) = 0;
+  der(z) = 0;
+  when time > 0.3 then
+    reinit(x, 5);
+    reinit(y, 6);
+    reinit(z, 7);
+    assert(false, \"first\", AssertionLevel.warning);
+    assert(false, \"second\", AssertionLevel.warning);
+  elsewhen time > 0.2 then
+    reinit(y, 8);
+    assert(false, \"third\", AssertionLevel.warning);
+  end when;
+  when time > 0.5 then
+    a = 1;
+    b = a + 1;
+    reinit(x, 10);
+  elsewhen time > 0.4 then
+    a = 3;
+    b = 4;
+  end when;
+end whenBranchSplit;"); getErrorString();
+simulate(whenBranchSplit, stopTime = 1); getErrorString();
+{val(x, 0.25), val(y, 0.25), val(z, 0.25)};
+{val(x, 0.35), val(y, 0.35), val(z, 0.35)};
+{val(a, 0.45), val(b, 0.45), val(x, 0.45)};
+{val(a, 0.55), val(b, 0.55), val(x, 0.55)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "whenBranchSplit_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'whenBranchSplit', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_ASSERT        | info    | [<interactive>:17:5-17:51:writable]
+// |                 | |       | The following assertion has been violated at time 0.200000
+// |                 | |       | ((false)) --> \"third\"
+// LOG_ASSERT        | info    | [<interactive>:13:5-13:51:writable]
+// |                 | |       | The following assertion has been violated at time 0.300000
+// |                 | |       | ((false)) --> \"first\"
+// LOG_ASSERT        | info    | [<interactive>:14:5-14:52:writable]
+// |                 | |       | The following assertion has been violated at time 0.300000
+// |                 | |       | ((false)) --> \"second\"
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 8.0, 1.0}
+// {5.0, 6.0, 7.0}
+// {3.0, 4.0, 5.0}
+// {1.0, 2.0, 10.0}
+// endResult

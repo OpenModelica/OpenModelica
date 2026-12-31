@@ -5,6 +5,7 @@
 // A record parameter bound to another record parameter, where the record
 // contains a nested record with array fields. The nested record was assigned
 // as a whole in the generated algorithm and the C code did not compile.
+// The defaults of a nested record with a modifier use the fields of that record.
 
 setCommandLineOptions("--newBackend"); getErrorString();
 
@@ -34,10 +35,33 @@ loadString("
   equation
     z = inn.x;
   end nestedRecordBinding;
+
+  record Loss
+    parameter Real wRef;
+    final parameter Real wMin = 0.5*wRef;
+  end Loss;
+
+  record Data
+    parameter Real wNominal = 8;
+    parameter Loss loss(wRef = wNominal);
+  end Data;
+
+  model Friction
+    parameter Loss loss;
+    Real y = loss.wMin*time;
+  end Friction;
+
+  model nestedRecordModifier
+    parameter Data data(wNominal = 6);
+    Friction friction(loss = data.loss);
+    Real y = friction.y;
+  end nestedRecordModifier;
 "); getErrorString();
 
 simulate(nestedRecordBinding, stopTime=1.0); getErrorString();
 val(z, 1.0);
+simulate(nestedRecordModifier, stopTime=1.0); getErrorString();
+val(y, 1.0);
 
 // Result:
 // true
@@ -53,4 +77,13 @@ val(z, 1.0);
 // end SimulationResult;
 // ""
 // 1.5999999999999999
+// record SimulationResult
+//     resultFile = "nestedRecordModifier_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'nestedRecordModifier', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 3.0
 // endResult

@@ -1,0 +1,56 @@
+// name: variableIndexUnknown
+// keywords: NewBackend, solve, subscript, sparsity pattern
+// status: correct
+// teardown_command: rm -rf variableIndexUnknown_* variableIndexUnknown variableIndexUnknown.exe variableIndexUnknown.c variableIndexUnknown.o variableIndexUnknown.libs variableIndexUnknown.log variableIndexUnknown.makefile output.log
+//
+// The unknowns of the linear systems have an index that changes at events.
+//
+
+loadString("
+model VariableIndexUnknown
+  Boolean x(start = false);
+  Integer y[2];
+  Integer p[3];
+  Real z[2];
+  Real w[3];
+equation
+  when sample(0.0, 0.1) then
+    x = not pre(x);
+  end when;
+  y[1] = if x then 1 else 2;
+  y[2] = if x then 2 else 1;
+  z[y[1]] = sin(time);
+  z[y[2]] = cos(time);
+  p = if x then {3, 1, 2} else {2, 3, 1};
+  for i in 1:3 loop
+    w[p[i]] + w[i] = i*time;
+  end for;
+end VariableIndexUnknown;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(VariableIndexUnknown, stopTime = 0.2, fileNamePrefix = "variableIndexUnknown"); getErrorString();
+{abs(val(z[1], 0.05) - sin(0.05)) < 1e-4, abs(val(z[2], 0.05) - cos(0.05)) < 1e-4};
+{abs(val(z[1], 0.15) - cos(0.15)) < 1e-4, abs(val(z[2], 0.15) - sin(0.15)) < 1e-4};
+// x: w[3] + w[1] = t, w[1] + w[2] = 2*t, w[2] + w[3] = 3*t
+{abs(val(w[1], 0.05)) < 1e-6, abs(val(w[2], 0.05) - 0.1) < 1e-6, abs(val(w[3], 0.05) - 0.05) < 1e-6};
+// not x: w[2] + w[1] = t, w[3] + w[2] = 2*t, w[1] + w[3] = 3*t
+{abs(val(w[1], 0.15) - 0.15) < 1e-6, abs(val(w[2], 0.15)) < 1e-6, abs(val(w[3], 0.15) - 0.3) < 1e-6};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "variableIndexUnknown_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.2, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'variableIndexUnknown', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {true, true}
+// {true, true}
+// {true, true, true}
+// {true, true, true}
+// endResult

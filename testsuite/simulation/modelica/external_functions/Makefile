@@ -2,6 +2,7 @@ TEST = ../../../rtest -v
 
 TESTFILES = \
 CevalModelicaStrings.mos \
+ConstantExternalCall.mos \
 EnvironmentVariable.mos \
 ExternalCFuncInputOnly.mos \
 ExternalInitOrder.mos \
@@ -10,6 +11,7 @@ ExternalLibraries.mos \
 ExternalNlsRecovery.mos \
 ExternalProtectedArg.mos \
 ExternalRecordStruct.mos \
+ExternalRuntimeNames.mos \
 ExternalRecordStructErrors.mos \
 ExternalRecordStructMLS36.mos \
 ExternalRHSFlag.mos \
@@ -22,6 +24,8 @@ ExtObjStringParam.mos \
 GetExternalFunctions.mos \
 ImplicitArray.mos \
 LapackInverse.mos \
+ProcessesMSVC.mos \
+LibraryMSVC.mos \
 Matrix.mos \
 MDD_test.mos \
 ModelicaIOMatrix.mos \
@@ -57,6 +61,7 @@ ExternalFunc2.c \
 ExternalFunc2.h \
 ExternalNlsRecovery-f.c \
 ExternalRecordStruct.c \
+ExternalRuntimeNames-f.c \
 ExternalRecordStructMLS36.c \
 ExternalRHSFlag.c \
 ExternalUncaughtException.c \

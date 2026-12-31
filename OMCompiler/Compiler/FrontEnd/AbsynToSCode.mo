@@ -1582,8 +1582,8 @@ algorithm
     else NONE();
   end match;
 
-  outMod := match (subs, binding, finalPrefix, eachPrefix)
-    case ({}, NONE(), SCode.NOT_FINAL(), SCode.NOT_EACH()) then SCode.NOMOD();
+  outMod := match (subs, binding, finalPrefix, eachPrefix, comment)
+    case ({}, NONE(), SCode.NOT_FINAL(), SCode.NOT_EACH(), NONE()) then SCode.NOMOD();
     else SCode.MOD(finalPrefix, eachPrefix, subs, binding, comment, info);
   end match;
 end translateMod;
@@ -1605,6 +1605,11 @@ algorithm
         algorithm
           smod := translateMod(arg.modification, SCodeUtil.boolFinal(arg.finalPrefix),
             translateEach(arg.eachPrefix), arg.comment, arg.info);
+
+          // Keep x(start), the frontend gives a warning for it.
+          if SCodeUtil.isEmptyMod(smod) and not keepEmpty then
+            smod := SCode.MOD(SCode.NOT_FINAL(), SCode.NOT_EACH(), {}, NONE(), NONE(), arg.info);
+          end if;
 
           if not SCodeUtil.isEmptyMod(smod) or keepEmpty then
             sub := translateSub(arg.path, smod, arg.info);

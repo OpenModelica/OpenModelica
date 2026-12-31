@@ -35,15 +35,15 @@ simulate(implicitEquation); getErrorString();
 //
 // Initial Partition
 // -------------------
-//   (4) $FUN_1 := sin(time)
-//   (3) Nonlinear System (size = 1, homotopy = false, mixed = false, torn = true)
+//   (1) $FUN_1 := sin(time)
+//   (4) Nonlinear System (size = 1, homotopy = false, mixed = false, torn = true)
 //   --Iteration Vars:{x}
-//   --(1) 0 = $FUN_1 - ((x + x^3.0) - x^2.0)
+//   --(2) 0 = $FUN_1 - ((x + x^3.0) - x^2.0)
 //
 // Algebraic Partition 1
 // -----------------------
+//   (5) Alias of 1
 //   (6) Alias of 4
-//   (5) Alias of 3
 //
 // Event Partition
 // -----------------
@@ -64,7 +64,7 @@ simulate(implicitEquation); getErrorString();
 //
 // Column Equations (size = 1)
 // -----------------------------
-//   (2) $pDER_INI_NLS_IMPL_1.$RES_SIM_0 := -(($SEED_INI_NLS_IMPL_1.x + 3.0*x^2.0*$SEED_INI_NLS_IMPL_1.x) - 2.0*x*$SEED_INI_NLS_IMPL_1.x)
+//   (3) $pDER_INI_NLS_IMPL_1.$RES_SIM_0 := -(($SEED_INI_NLS_IMPL_1.x + 3.0*x^2.0*$SEED_INI_NLS_IMPL_1.x) - 2.0*x*$SEED_INI_NLS_IMPL_1.x)
 //
 // Resizable Sparsity Pattern
 // ----------------------------
@@ -120,8 +120,8 @@ simulate(implicitEquation); getErrorString();
 // allEquations:
 // ========================================
 //
+// 5: alias of 1
 // 6: alias of 4
-// 5: alias of 3
 // ========================================
 //
 //
@@ -134,8 +134,8 @@ simulate(implicitEquation); getErrorString();
 //
 // algebraicEquations (1 systems):
 // ========================================
+// 5: alias of 1
 // 6: alias of 4
-// 5: alias of 3
 // ========================================
 //
 //
@@ -147,12 +147,12 @@ simulate(implicitEquation); getErrorString();
 //
 // initialEquations: (2)
 // ========================================
-// 4: $FUN_1=sin(time) [Real]
-// 3:  (NONLINEAR) index:0 jacobian: true
+// 1: $FUN_1=sin(time) [Real]
+// 4:  (NONLINEAR) index:0 jacobian: true
 // crefs: x
-// 	1: $FUN_1 - (x + x ^ 3.0 - x ^ 2.0) (RESIDUAL)
+// 	2: $FUN_1 - (x + x ^ 3.0 - x ^ 2.0) (RESIDUAL)
 // 	Jacobian idx: 0
-// 	2: $pDER_INI_NLS_IMPL_1.$RES_SIM_0=-($SEED_INI_NLS_IMPL_1.x + 3.0 * x ^ 2.0 * $SEED_INI_NLS_IMPL_1.x - 2.0 * x * $SEED_INI_NLS_IMPL_1.x) [Real]
+// 	3: $pDER_INI_NLS_IMPL_1.$RES_SIM_0=-($SEED_INI_NLS_IMPL_1.x + 3.0 * x ^ 2.0 * $SEED_INI_NLS_IMPL_1.x - 2.0 * x * $SEED_INI_NLS_IMPL_1.x) [Real]
 //
 //
 // ========================================
@@ -198,7 +198,7 @@ simulate(implicitEquation); getErrorString();
 // jacobianMatrices:
 // ========================================
 // 	Jacobian idx: 0
-// 	2: $pDER_INI_NLS_IMPL_1.$RES_SIM_0=-($SEED_INI_NLS_IMPL_1.x + 3.0 * x ^ 2.0 * $SEED_INI_NLS_IMPL_1.x - 2.0 * x * $SEED_INI_NLS_IMPL_1.x) [Real]
+// 	3: $pDER_INI_NLS_IMPL_1.$RES_SIM_0=-($SEED_INI_NLS_IMPL_1.x + 3.0 * x ^ 2.0 * $SEED_INI_NLS_IMPL_1.x - 2.0 * x * $SEED_INI_NLS_IMPL_1.x) [Real]
 //
 // 	Jacobian idx: 1
 //

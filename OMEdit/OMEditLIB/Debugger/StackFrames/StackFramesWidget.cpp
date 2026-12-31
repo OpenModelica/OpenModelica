@@ -123,37 +123,10 @@ QString StackFrameItem::cleanupFunction(const QString &function)
   if (Utilities::isModelicaFile(fileInfo.suffix())) {
     /* if the function name starts with omc_ then remove the first 4 characters. */
     if (function.startsWith("omc_")) {
-      cleanFunction = function.mid(4);
-    } else if (function.startsWith("_omcQuot_")) { /* if the names are converted to hex values */
-      char* hexString = omcHexToString(function.toUtf8().constData());
-      cleanFunction = QString(hexString);
-      if (hexString) free(hexString);
+      cleanFunction = StringHandler::decodeCIdentifier(function.mid(4));
     }
   }
   return cleanFunction;
-}
-
-char* StackFrameItem::omcHexToString(const char* str)
-{
-  const char lookupTbl[] = {'0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'};
-  char *res,*cur;
-  int len,i;
-  const int offset = 10;
-  const char _omcQuot[]="_omcQuot_";
-  if (*str != '\'') return NULL;
-  len = strlen(str)-2;
-  res = (char*) malloc(2*len+offset);
-  cur = res;
-  cur += snprintf(cur,offset,"%s",_omcQuot);
-  for (i=0; i<len; i++) {
-    unsigned char c = str[i+1];
-    *cur = lookupTbl[c/16];
-    cur++;
-    *cur = lookupTbl[c%16];
-    cur++;
-  }
-  *cur = '\0';
-  return res;
 }
 
 /*!

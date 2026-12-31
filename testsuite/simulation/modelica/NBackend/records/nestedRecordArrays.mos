@@ -1,0 +1,84 @@
+// name: nestedRecordArrays
+// keywords: NewBackend, records, nested records, arrays, parameters
+// status: correct
+//
+// The unknowns of a record with a binding are all its fields, also those of nested
+// records. A nested record gets no own binding equation if its parent is bound.
+
+loadString("
+package nestedRecordArrays
+  record R
+    parameter Real a = 1;
+    parameter Real b = 2;
+  end R;
+  record N
+    parameter Real c[2] = {3, 4};
+    parameter R r;
+  end N;
+  record D
+    parameter N n[2];
+    parameter Real e = 7;
+  end D;
+  record P
+    Real a;
+    Real b;
+  end P;
+  record V
+    Real u;
+    P p;
+  end V;
+  function f
+    input Real u;
+    output N y;
+  algorithm
+    y := N({u, 2*u}, R(3*u, 4*u));
+  end f;
+  model M
+    parameter Real p[2] = {2, 3};
+    parameter N s;
+    parameter N r[1] = {s};
+    parameter N g[2] = {f(p[1]), f(p[2])};
+    parameter D d(n(r(b = {8, 9})));
+    parameter D h = d;
+    parameter D k[1] = {d};
+    V v[2] = {V(time, P(1, time)), V(2*time, P(2, 3*time))};
+    V w[2] = v;
+    Real x1 = (r[1].c[2] + r[1].r.a)*time;
+    Real x2 = sum(g[i].c[2] + g[i].r.a for i in 1:2)*time;
+    Real x3 = (h.e + h.n[1].r.a + 10*h.n[2].c[2] + 100*h.n[2].r.b)*time;
+    Real x4 = (k[1].e + k[1].n[1].r.a + 10*k[1].n[2].c[2] + 100*k[1].n[2].r.b)*time;
+    Real x5 = w[1].u + 10*w[2].p.a + 100*w[2].p.b;
+  end M;
+end nestedRecordArrays;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+
+simulate(nestedRecordArrays.M); getErrorString();
+val(x1, 1.0);
+val(x2, 1.0);
+val(x3, 1.0);
+val(x4, 1.0);
+val(x5, 1.0);
+getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "nestedRecordArrays.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'nestedRecordArrays.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 5.0
+// 25.0
+// 948.0
+// 948.0
+// 321.0
+// ""
+// endResult

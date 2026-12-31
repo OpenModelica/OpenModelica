@@ -3,6 +3,8 @@ TEST = ../../../rtest -v
 TESTFILES = \
 AssertInIf.mos \
 AssertInWhen.mos \
+AssertOnce.mos \
+AssertNoVariables.mos \
 AssertTest.mos \
 AssertTest1.mos \
 AssertTest2.mos \
@@ -11,10 +13,12 @@ AssertTest4.mos \
 AssertTest5.mos \
 AssertTest6.mos \
 AssertTest7.mos \
+ParameterMinMaxOrder.mos \
 AssertTest8.mos \
 AssertFunction.mos \
 AssertEqualityConstraint.mos \
 AssertSolverFailure.mos \
+AssertStopsCvode.mos \
 AssertValues.mos \
 testAssertSolve.mos \
 TestAssert.mos \

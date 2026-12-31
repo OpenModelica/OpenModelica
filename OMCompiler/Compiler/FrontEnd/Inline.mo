@@ -72,6 +72,7 @@ import Error;
 import Expression;
 import ExpressionSimplify;
 import Flags;
+import HashTable2;
 import List;
 import Pointer;
 import SCodeUtil;
@@ -94,7 +95,7 @@ algorithm
       DAE.ElementSource source;
       DAE.Exp r;
       Option<DAE.Exp> quantity,unit,displayUnit,fixed,nominal,min,max;
-      Option<DAE.StartOrigin> so;
+      Option<DAE.StartOrigin> so, nominalOrigin;
       Option<DAE.StateSelect> stateSelectOption;
       Option<DAE.Uncertainty> uncertainOption;
       Option<DAE.Distribution> distributionOption;
@@ -105,11 +106,11 @@ algorithm
       SOME(DAE.VAR_ATTR_REAL(quantity=quantity,unit=unit,displayUnit=displayUnit,min=min,max=max,start = SOME(r),
           fixed=fixed,nominal=nominal,stateSelectOption=stateSelectOption,uncertainOption=uncertainOption,
           distributionOption=distributionOption,equationBound=equationBound,isProtected=isProtected,finalPrefix=finalPrefix,
-          startOrigin=so))
+          startOrigin=so,nominalOrigin=nominalOrigin))
       algorithm
         (r,source,true,_) := inlineExp(r,fns,isource);
       then (SOME(DAE.VAR_ATTR_REAL(quantity,unit,displayUnit,min,max,SOME(r),fixed,nominal,
-          stateSelectOption,uncertainOption,distributionOption,equationBound,isProtected,finalPrefix,so)),source,true);
+          stateSelectOption,uncertainOption,distributionOption,equationBound,isProtected,finalPrefix,so,nominalOrigin)),source,true);
     case SOME(DAE.VAR_ATTR_INT(quantity=quantity,min=min,max=max,start = SOME(r),
           fixed=fixed,uncertainOption=uncertainOption,distributionOption=distributionOption,equationBound=equationBound,
           isProtected=isProtected,finalPrefix=finalPrefix,startOrigin=so))
@@ -866,6 +867,7 @@ algorithm
 
           // output
           newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
+          newExp := inlineOutputSizes(newExp, lst_cr);
           // compare types
           true := checkExpsTypeEquiv(e1, newExp);
           // input map cref again function args
@@ -886,6 +888,7 @@ algorithm
           DAE.STMT_ASSERT() := assrt;
           //newExp = getReplacementCheckComplex(repl,cr,ty); // the function that replaces the output variable
           newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
+          newExp := inlineOutputSizes(newExp, lst_cr);
           // compare types
           true := checkExpsTypeEquiv(e1, newExp);
           argmap := List.zip(crefs,args);
@@ -1048,6 +1051,7 @@ algorithm
         (repl,_) := mergeFunctionBody(stmts,repl,{});
         //newExp = VarTransform.getReplacement(repl,cr);
         newExp := Expression.makeTuple(list( VarTransform.getReplacement(repl,cr) for cr in lst_cr));
+        newExp := inlineOutputSizes(newExp, lst_cr);
         // compare types
         true := checkExpsTypeEquiv(e1, newExp);
         argmap := List.zip(crefs,args);
@@ -1086,14 +1090,14 @@ algorithm
     case DAE.STMT_ASSIGN(exp1 = DAE.CREF(componentRef = cr), exp = exp)::stmts
       algorithm
         (exp,_) := VarTransform.replaceExp(exp,iRepl,NONE());
-        repl := VarTransform.addReplacementNoTransitive(iRepl,cr,exp);
+        repl := addAssignment(iRepl,cr,exp);
         (repl,assertStmts) := mergeFunctionBody(stmts,repl,assertStmtsIn);
       then
         (repl,assertStmts);
     case DAE.STMT_ASSIGN_ARR(lhs = DAE.CREF(componentRef = cr), exp = exp)::stmts
       algorithm
         (exp,_) := VarTransform.replaceExp(exp,iRepl,NONE());
-        repl := VarTransform.addReplacementNoTransitive(iRepl,cr,exp);
+        repl := addAssignment(iRepl,cr,exp);
         (repl,assertStmts) := mergeFunctionBody(stmts,repl,assertStmtsIn);
       then
         (repl,assertStmts);
@@ -1122,7 +1126,7 @@ algorithm
         (exp,_) := VarTransform.replaceExp(exp,iRepl,NONE());
         (exp1,_) := VarTransform.replaceExp(exp1,iRepl,NONE());
         (exp2,_) := VarTransform.replaceExp(exp2,iRepl,NONE());
-        repl := VarTransform.addReplacementNoTransitive(iRepl,cr1,DAE.IFEXP(exp,exp1,exp2));
+        repl := addAssignment(iRepl,cr1,DAE.IFEXP(exp,exp1,exp2));
         (repl,assertStmts) := mergeFunctionBody(stmts,repl,assertStmtsIn);
       then (repl,assertStmts);
 
@@ -1134,12 +1138,39 @@ algorithm
         (exp,_) := VarTransform.replaceExp(exp,iRepl,NONE());
         (exp1,_) := VarTransform.replaceExp(exp1,iRepl,NONE());
         (exp2,_) := VarTransform.replaceExp(exp2,iRepl,NONE());
-        repl := VarTransform.addReplacementNoTransitive(iRepl,cr1,DAE.IFEXP(exp,exp1,exp2));
+        repl := addAssignment(iRepl,cr1,DAE.IFEXP(exp,exp1,exp2));
         (repl,assertStmts) := mergeFunctionBody(stmts,repl,assertStmtsIn);
       then (repl,assertStmts);
 
   end match;
 end mergeFunctionBody;
+
+protected function addAssignment
+  "Adds the value of an assigned variable. The replacements only know whole
+   names, so this fails if both a variable and a part of it are assigned."
+  input VarTransform.VariableReplacements iRepl;
+  input DAE.ComponentRef cr;
+  input DAE.Exp exp;
+  output VarTransform.VariableReplacements oRepl;
+protected
+  HashTable2.HashTable ht;
+  Boolean scalar;
+algorithm
+  scalar := match cr
+    case DAE.CREF_IDENT(subscriptLst = {}) then not (Expression.isArrayType(cr.identType) or Expression.isRecordType(cr.identType));
+    else false;
+  end match;
+
+  if not scalar then
+    VarTransform.REPLACEMENTS(hashTable = ht) := iRepl;
+    for other in BaseHashTable.hashTableKeyList(ht) loop
+      if ComponentReferenceBasics.crefPrefixOf(other, cr) or ComponentReferenceBasics.crefPrefixOf(cr, other) then
+        true := ComponentReferenceBasics.crefEqual(cr, other);
+      end if;
+    end for;
+  end if;
+  oRepl := VarTransform.addReplacementNoTransitive(iRepl, cr, exp);
+end addAssignment;
 
 protected function addTplAssignToRepl
   input list<DAE.Exp> explst;
@@ -1159,7 +1190,7 @@ algorithm
     case DAE.CREF(componentRef = cr,ty=tp)::rest
       algorithm
         exp := DAE.TSUB(iExp,indx,tp);
-        repl := VarTransform.addReplacementNoTransitive(iRepl,cr,exp);
+        repl := addAssignment(iRepl,cr,exp);
       then
         addTplAssignToRepl(rest,indx+1,iExp,repl);
   end match;
@@ -1226,6 +1257,49 @@ algorithm
   oBody := listReverse(oBody);
 
 end getFunctionInputsOutputBody;
+
+protected function inlineOutputSizes
+  "Replaces size(y, i) of an output y by the declared dimension. Fails if the
+   expression still depends on an output, which exists only in the function."
+  input output DAE.Exp exp;
+  input list<DAE.ComponentRef> outputs;
+algorithm
+  exp := Expression.traverseExpBottomUp(exp, inlineOutputSize, outputs);
+  for cr in Expression.getAllCrefs(exp) loop
+    false := isOutputCref(cr, outputs);
+  end for;
+end inlineOutputSizes;
+
+protected function inlineOutputSize
+  input output DAE.Exp exp;
+  input output list<DAE.ComponentRef> outputs;
+algorithm
+  exp := match exp
+    local
+      DAE.ComponentRef cr;
+      DAE.Type ty;
+      Integer i;
+    case DAE.SIZE(exp = DAE.CREF(componentRef = cr as DAE.CREF_IDENT(subscriptLst = {}), ty = ty), sz = SOME(DAE.ICONST(i)))
+      guard isOutputCref(cr, outputs)
+      then Expression.dimensionSizeExp(listGet(Expression.arrayDimension(ty), i));
+    else exp;
+  end match;
+end inlineOutputSize;
+
+protected function isOutputCref
+  input DAE.ComponentRef cref;
+  input list<DAE.ComponentRef> outputs;
+  output Boolean b = false;
+protected
+  String id = ComponentReferenceBasics.crefFirstIdent(cref);
+algorithm
+  for cr in outputs loop
+    b := stringEq(id, ComponentReferenceBasics.crefFirstIdent(cr));
+    if b then
+      return;
+    end if;
+  end for;
+end isOutputCref;
 
 function makeComplexBinding
   "Creates a record binding from the given type if the given binding is empty."
@@ -1689,6 +1763,7 @@ protected function replaceArgsInExp
   input list<tuple<DAE.ComponentRef,DAE.Exp>> argmap;
   input HashTableCG.HashTable checkcr;
 algorithm
+  exp := Expression.expandLets(exp);
   (exp,(_,_,true,_)) := Expression.traverseExpBottomUp(exp,replaceArgs,(argmap,checkcr,true,newArgMemo()));
   exp := Expression.expandLets(exp);
 end replaceArgsInExp;
@@ -1757,10 +1832,7 @@ algorithm
       DAE.Exp e;
       Absyn.Path path;
       list<DAE.Exp> expLst;
-      Boolean tuple_,b, isImpure, isFunctionPointerCall;
-      DAE.Type ty,ty2;
-      DAE.InlineType inlineType;
-      DAE.TailCall tc;
+      DAE.Type ty;
       DAE.CallAttributes attr;
       DAE.Dimensions dims, dims2;
       HashTableCG.HashTable checkcr;
@@ -1792,15 +1864,25 @@ algorithm
         // We have something like v[i].re and v is in the inputs... So we fail to inline.
       then (inExp,(argmap,checkcr,false,memo));
 
-    case (DAE.UNBOX(DAE.CALL(path,expLst,DAE.CALL_ATTR(_,tuple_,false,isImpure,_,inlineType,tc,_)),ty),(argmap,_,true,_))
+    case (e as DAE.CALL(path=path,attr=DAE.CALL_ATTR(isFunctionPointerCall=true)),(argmap,_,true,_))
       algorithm
-        cref := ComponentReference.pathToCref(path);
-        e as DAE.CREF(componentRef=cref,ty=ty2) := getExpFromArgMap(argmap,cref);
-        path := ComponentReference.crefToPath(cref);
-        expLst := List.map(expLst,Expression.unboxExp);
-        b := Expression.isBuiltinFunctionReference(e);
-        isFunctionPointerCall := Types.isFunctionReferenceVar(ty2);
-        e := DAE.CALL(path,expLst,DAE.CALL_ATTR(ty,tuple_,b,isImpure,isFunctionPointerCall,inlineType,tc,DAE.NoReturn.RETURNS));
+        e := replaceCalledFunction(e, getExpFromArgMap(argmap,ComponentReference.pathToCref(path)), inTuple);
+      then (e,inTuple);
+
+    case (DAE.CALL(path=path,attr=DAE.CALL_ATTR(isFunctionPointerCall=true)),(argmap,checkcr,true,memo))
+      algorithm
+        getExpFromArgMap(argmap,ComponentReference.pathToCref(path));
+      then (inExp,(argmap,checkcr,false,memo));
+
+    // The outputs of a replaced call are not boxed.
+    case (e as DAE.TSUB(exp=DAE.CALL(attr=DAE.CALL_ATTR(isFunctionPointerCall=false)),ty=DAE.T_METABOXED()),_)
+      algorithm
+        e.ty := Types.unboxedType(e.ty);
+      then (e,inTuple);
+
+    case (DAE.UNBOX(exp=e),_)
+      guard not Types.isBoxedType(Expression.typeof(e))
+      algorithm
         (e,_) := ExpressionSimplify.simplify(e);
       then (e,inTuple);
 
@@ -1809,6 +1891,12 @@ algorithm
         cref := ComponentReference.pathToCref(path);
         true := BaseHashTable.hasKey(cref,checkcr);
       then (e,(argmap,checkcr,false,memo));
+
+    // A partial application of an input can't be replaced, so keep the call.
+    case (DAE.PARTEVALFUNCTION(path=path),(argmap,checkcr,true,memo))
+      algorithm
+        getExpFromArgMap(argmap,ComponentReference.pathToCref(path));
+      then (inExp,(argmap,checkcr,false,memo));
 
     // TODO: Use the inlineType of the function reference!
     case (DAE.CALL(path,expLst,attr as DAE.CALL_ATTR(ty=DAE.T_ARRAY(ty,dims))),(_,_,true,_))
@@ -1821,6 +1909,106 @@ algorithm
     else (inExp,inTuple);
   end matchcontinue;
 end replaceArgs;
+
+protected function replaceCalledFunction
+  "Replaces the functional input that a call calls by its value. Fails if the
+   value is not a function reference or a partial application."
+  input output DAE.Exp call;
+  input DAE.Exp value;
+  input ReplaceArgsTuple inTuple;
+protected
+  Absyn.Path path;
+  list<DAE.Exp> args, applied_args;
+  list<DAE.FuncArg> free_args, all_args;
+  DAE.CallAttributes attr;
+  DAE.FunctionAttributes fn_attr;
+algorithm
+  DAE.CALL(expLst = args, attr = attr) := call;
+
+  () := match value
+    case DAE.CREF()
+      algorithm
+        path := ComponentReference.crefToPath(value.componentRef);
+        attr.builtin := Expression.isBuiltinFunctionReference(value);
+        attr.isFunctionPointerCall := match value.ty
+          case DAE.T_FUNCTION_REFERENCE_FUNC() then false;
+          else true;
+        end match;
+      then ();
+
+    case DAE.PARTEVALFUNCTION(path = path, expList = applied_args,
+        ty = DAE.T_FUNCTION_REFERENCE_VAR(functionType = DAE.T_FUNCTION(funcArg = free_args)),
+        origType = DAE.T_FUNCTION_REFERENCE_VAR(functionType = DAE.T_FUNCTION(funcArg = all_args, functionAttributes = fn_attr)))
+      algorithm
+        args := mergeAppliedArgs(args, free_args, applied_args, all_args);
+        attr.builtin := match fn_attr.isBuiltin
+          case DAE.FUNCTION_BUILTIN() then true;
+          else false;
+        end match;
+        attr.isFunctionPointerCall := fn_attr.isFunctionPointer;
+      then ();
+  end match;
+
+  if not attr.isFunctionPointerCall then
+    args := list(Expression.unboxExp(arg) for arg in args);
+    attr.ty := match attr.ty
+      local
+        DAE.Type ty;
+      case ty as DAE.T_TUPLE()
+        algorithm
+          ty.types := list(Types.unboxedType(t) for t in ty.types);
+        then ty;
+      else replaceArgsInDims(Types.unboxedType(attr.ty), inTuple);
+    end match;
+  end if;
+
+  call := DAE.CALL(path, args, attr);
+end replaceCalledFunction;
+
+protected function mergeAppliedArgs
+  "Merges the arguments of a call of a functional input with the arguments of the
+   partial application that is its value."
+  input list<DAE.Exp> callArgs;
+  input list<DAE.FuncArg> freeArgs;
+  input list<DAE.Exp> appliedArgs;
+  input list<DAE.FuncArg> allArgs;
+  output list<DAE.Exp> args = {};
+protected
+  list<DAE.Exp> call_args = callArgs, applied_args = appliedArgs;
+  list<DAE.FuncArg> free_args = freeArgs;
+  DAE.Exp arg;
+algorithm
+  for a in allArgs loop
+    if not listEmpty(free_args) and stringEqual(funcArgName(listHead(free_args)), funcArgName(a)) then
+      free_args := listRest(free_args);
+      arg :: call_args := call_args;
+    else
+      arg :: applied_args := applied_args;
+    end if;
+    args := arg :: args;
+  end for;
+  args := listReverse(args);
+end mergeAppliedArgs;
+
+protected function funcArgName
+  input DAE.FuncArg arg;
+  output String name;
+algorithm
+  DAE.FUNCARG(name = name) := arg;
+end funcArgName;
+
+protected function replaceArgsInDims
+  input output DAE.Type ty;
+  input ReplaceArgsTuple inTuple;
+algorithm
+  () := match ty
+    case DAE.T_ARRAY()
+      algorithm
+        ty.dims := list(replaceArgsInDim(d, inTuple) for d in ty.dims);
+      then ();
+    else ();
+  end match;
+end replaceArgsInDims;
 
 protected function replaceArgsInDim
   "Replaces the function inputs in a dimension expression, or keeps the
@@ -1966,7 +2154,7 @@ algorithm
       algorithm
         crs := List.map1(List.map(vars,TypesDump.getVarName),ComponentReference.appendStringCref,cr);
         exps := List.map1r(crs, VarTransform.getReplacement, repl);
-      then DAE.CALL(path,exps,DAE.CALL_ATTR(ty,false,false,false,false,DAE.NO_INLINE(),DAE.NO_TAIL(),DAE.NoReturn.RETURNS));
+      then DAE.CALL(path,exps,DAE.CALL_ATTR(ty,false,false,false,false,DAE.NO_INLINE()));
   end matchcontinue;
 
 end getReplacementCheckComplex;

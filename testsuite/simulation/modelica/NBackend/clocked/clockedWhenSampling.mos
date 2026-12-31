@@ -1,0 +1,151 @@
+// name:     clockedWhenSampling.mos
+// keywords: synchronous features, superSample, hold, previous, clock inference
+// status:   correct
+// cflags:   --newBackend
+// teardown_command: rm -rf clockedWhenSampling.BaseClock.* clockedWhenSampling.BaseClock_* clockedWhenSampling.Blocks.* clockedWhenSampling.Blocks_* clockedWhenSampling.NoFactor.* clockedWhenSampling.NoFactor_* clockedWhenSampling.StartValues.* clockedWhenSampling.StartValues_* clockedWhenSampling.Types.* clockedWhenSampling.Types_* output.log
+//
+// Sub-clocks that are defined in when Clock(), inferred factors, aliases of
+// clocks, start values of previous() and hold(), and sample() of other types.
+//
+
+loadString("
+package clockedWhenSampling
+  model UpSample
+    parameter Integer factor = 0;
+    input Boolean u;
+    output Boolean y;
+  protected
+    Boolean dummy, b(start = false), bSuper(start = false), uSuper;
+  equation
+    when Clock() then
+      dummy = u;
+      b = not previous(b);
+    end when;
+    when Clock() then
+      bSuper = superSample(b, 0);
+      uSuper = superSample(u, factor);
+      y = if bSuper <> previous(bSuper) then uSuper else false;
+    end when;
+  end UpSample;
+
+  model Blocks
+    Clock c = Clock(1, 5), c1 = c, c2 = c1;
+    Boolean u = sample(time > 0.3, c2);
+    UpSample up1, up2(factor = 2);
+    Boolean y;
+  equation
+    up1.u = u;
+    up2.u = u;
+    y = up1.y and up2.y;
+  end Blocks;
+
+  model NoFactor
+    Real u = sample(time, Clock(1, 5));
+    Real y = subSample(u);
+    Real z = superSample(u);
+  end NoFactor;
+
+  model BaseClock
+    Clock c = Clock(1, 5);
+    Real x(start = 0);
+    Real y = superSample(x, 2);
+  equation
+    when c then
+      x = previous(x) + 1;
+    end when;
+  end BaseClock;
+
+  model StartValues
+    parameter Real p = 7;
+    parameter Real pa[2] = {0.1, 0.2};
+    Clock c = shiftSample(Clock(1, 10), 3);
+    Integer n(start = 5, fixed = true);
+    Real m(start = p), k(start = p, fixed = true);
+    Real a[2](start = pa), b[2](start = pa, each fixed = true);
+    Real yn, ym, yk;
+  equation
+    when c then
+      n = previous(n) + 1;
+      m = previous(m) + 1;
+      k = previous(k) + 1;
+      a = previous(a) + {1, 2};
+      b = previous(b) + {1, 2};
+    end when;
+    yn = hold(n);
+    ym = hold(m);
+    yk = hold(k);
+  end StartValues;
+
+  type E = enumeration(a, b);
+  record R
+    Real a;
+    Real b;
+  end R;
+
+  model Types
+    Clock c = Clock(1, 10);
+    Real u[2] = {time, 2*time};
+    Real y[2] = sample(u, c);
+    E ue = if time > 0.45 then E.b else E.a;
+    E ye = sample(ue, c);
+    R ur(a = time, b = 3*time);
+    R yr;
+  equation
+    yr = sample(ur, c);
+  end Types;
+end clockedWhenSampling;
+"); getErrorString();
+
+echo(false);
+r := simulate(clockedWhenSampling.Blocks, stopTime = 1);
+echo(true);
+getErrorString();
+// y is true at 0.4, 0.6, 0.8 and false between
+{val(up1.y, 0.35), val(up1.y, 0.45), val(up2.y, 0.45), val(up2.y, 0.55), val(up1.y, 0.65), val(up2.y, 0.75)};
+
+echo(false);
+r := simulate(clockedWhenSampling.NoFactor, stopTime = 1);
+echo(true);
+getErrorString();
+{val(y, 0.5), val(z, 0.5)};
+
+echo(false);
+r := simulate(clockedWhenSampling.BaseClock, stopTime = 1);
+echo(true);
+getErrorString();
+{val(x, 0.5), val(y, 0.5)};
+
+echo(false);
+r := simulate(clockedWhenSampling.StartValues, stopTime = 1);
+echo(true);
+getErrorString();
+{val(yn, 0.1), val(ym, 0.1), val(yk, 0.1)};
+{val(yn, 0.35), val(ym, 0.35), val(yk, 0.35)};
+{val(a[1], 0.35), val(a[2], 0.35), val(b[1], 0.35), val(b[2], 0.35)};
+
+echo(false);
+r := simulate(clockedWhenSampling.Types, stopTime = 1);
+echo(true);
+getErrorString();
+{val(y[1], 0.55), val(y[2], 0.55), val(ye, 0.35), val(ye, 0.55), val(yr.a, 0.55), val(yr.b, 0.55)};
+// Result:
+// true
+// ""
+// true
+// ""
+// {0.0, 1.0, 1.0, 0.0, 1.0, 0.0}
+// true
+// ""
+// {0.4, 0.4}
+// true
+// ""
+// {3.0, 3.0}
+// true
+// ""
+// {5.0, 7.0, 7.0}
+// {6.0, 8.0, 8.0}
+// {1.1, 2.2, 1.1, 2.2}
+// true
+// ""
+// {0.5, 1.0, 1.0, 2.0, 0.5, 1.5}
+// endResult

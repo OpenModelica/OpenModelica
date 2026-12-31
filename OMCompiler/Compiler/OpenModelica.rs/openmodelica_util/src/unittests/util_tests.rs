@@ -305,13 +305,7 @@ fn test_is_not_empty_string() {
     assert!(U::isNotEmptyString(&literal!("hello world")));
 }
 
-// ── removeLast3Char / removeLast4Char / removeLastNChar ───────────────────────
-
-#[test]
-fn test_remove_last_3_char() -> Result<()> {
-    assert_eq!(U::removeLast3Char(literal!("hello"))?, literal!("he"));
-    Ok(())
-}
+// ── removeLast4Char / removeLastNChar ─────────────────────────────────────────
 
 #[test]
 fn test_remove_last_4_char() -> Result<()> {
@@ -327,12 +321,12 @@ fn test_remove_last_n_char() -> Result<()> {
 }
 
 #[test]
-fn test_remove_last_3_char_too_short_errors() {
+fn test_remove_last_4_char_too_short_errors() {
     // substring(s, 1, len-3) with len < 3 → stop < start (or stop < 1) → error
-    let result = U::removeLast3Char(literal!("ab"));
+    let result = U::removeLast4Char(literal!("ab"));
     assert!(
         result.is_err(),
-        "removeLast3Char('ab') should error: substring stop < 1"
+        "removeLast4Char('ab') should error: substring stop < 1"
     );
 }
 

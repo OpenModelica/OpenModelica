@@ -324,7 +324,7 @@ val(evaporator_qm_S, 100);
 //     valueReference=\"125\"
 //     description=\"Output signal connector\"
 //     >
-//     <Real/>
+//     <Real unit=\"W\"/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"16\" -->
 //   <ScalarVariable
@@ -1270,7 +1270,7 @@ val(evaporator_qm_S, 100);
 //     valueReference=\"162\"
 //     description=\"Input signal connector\"
 //     >
-//     <Real/>
+//     <Real unit=\"MW\"/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"120\" -->
 //   <ScalarVariable
@@ -1278,7 +1278,7 @@ val(evaporator_qm_S, 100);
 //     valueReference=\"2\"
 //     description=\"Input signal connector\"
 //     >
-//     <Real/>
+//     <Real unit=\"Pa\"/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"121\" -->
 //   <ScalarVariable
@@ -1286,7 +1286,7 @@ val(evaporator_qm_S, 100);
 //     valueReference=\"150\"
 //     description=\"Output signal connector\"
 //     >
-//     <Real/>
+//     <Real unit=\"bar\"/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"122\" -->
 //   <ScalarVariable
@@ -1462,7 +1462,7 @@ val(evaporator_qm_S, 100);
 //     valueReference=\"1\"
 //     description=\"Feedback input\"
 //     >
-//     <Real/>
+//     <Real unit=\"m3\"/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"144\" -->
 //   <ScalarVariable
@@ -1500,7 +1500,7 @@ val(evaporator_qm_S, 100);
 //     valueReference=\"146\"
 //     description=\"Connector of Real output signal\"
 //     >
-//     <Real/>
+//     <Real unit=\"kg/s\"/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"149\" -->
 //   <ScalarVariable

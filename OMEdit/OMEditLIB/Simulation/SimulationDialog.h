@@ -192,6 +192,7 @@ private:
 
   void setUpForm();
   bool validate();
+  QString getResultFileName() const;
   void initializeFields(bool isReSimulate, SimulationOptions simulationOptions);
   void applySimulationOptions(SimulationOptions simulationOptions);
   bool translateModel(QString simulationParameters);

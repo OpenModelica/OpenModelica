@@ -1,0 +1,100 @@
+// name:     ReinitStates
+// keywords: reinit, state selection
+// status:   correct
+// cflags:
+//
+// reinit(x, ...) makes x a state (MLS 3.7, section 8.3.6).
+//
+
+loadString("
+package ReinitStates
+  model Double
+    Real x(start = 1, fixed = true), y;
+  equation
+    y = 2*x;
+    der(y) = 1;
+    when x > 1.5 then
+      reinit(x, 1);
+    end when;
+  end Double;
+  model Negated
+    Real x(start = 1, fixed = true), y;
+  equation
+    y = -x;
+    der(y) = 1;
+    when x < 0.5 then
+      reinit(x, 1);
+    end when;
+  end Negated;
+  model Chain
+    Real x(start = 1, fixed = true), y, z, v(start = 1, fixed = true);
+  equation
+    y = 2*x;
+    z = y;
+    der(z) = v;
+    der(v) = 0;
+    when x > 1.25 then
+      reinit(x, 1);
+    end when;
+  end Chain;
+  model Always
+    Real x(stateSelect = StateSelect.always, start = 1, fixed = true), y, z;
+    Real v(start = 0, fixed = true);
+  equation
+    y = 2*x;
+    z = y;
+    der(z) = v;
+    der(v) = -1;
+  end Always;
+end ReinitStates;
+"); getErrorString();
+
+simulate(ReinitStates.Double, stopTime = 1.8); getErrorString();
+abs(val(x, 0.4) - 1.2) < 1e-5 and abs(val(x, 1.3) - 1.15) < 1e-5 and abs(val(y, 1.8) - 2.8) < 1e-5;
+simulate(ReinitStates.Negated, stopTime = 1.8); getErrorString();
+abs(val(x, 0.4) - 0.6) < 1e-5 and abs(val(x, 1.3) - 0.7) < 1e-5 and abs(val(y, 1.8) + 0.7) < 1e-5;
+simulate(ReinitStates.Chain, stopTime = 1.8); getErrorString();
+abs(val(x, 0.4) - 1.2) < 1e-5 and abs(val(x, 1.3) - 1.15) < 1e-5 and abs(val(y, 1.8) - 2.3) < 1e-5;
+simulate(ReinitStates.Always, stopTime = 1.8); getErrorString();
+abs(val(x, 1.8) - (1 - 1.8^2/4)) < 1e-5;
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ReinitStates.Double_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.8, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ReinitStates.Double', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// record SimulationResult
+//     resultFile = "ReinitStates.Negated_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.8, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ReinitStates.Negated', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// record SimulationResult
+//     resultFile = "ReinitStates.Chain_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.8, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ReinitStates.Chain', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// record SimulationResult
+//     resultFile = "ReinitStates.Always_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.8, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ReinitStates.Always', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// endResult

@@ -4,6 +4,7 @@ TESTFILES= \
 ForceAndTorque.mos \
 ModelicaServicesShapeAnimation.mos \
 ModelicaServicesShapeExtends.mos \
+ProtectedPendulum.mos \
 Surfaces.mos \
 
 

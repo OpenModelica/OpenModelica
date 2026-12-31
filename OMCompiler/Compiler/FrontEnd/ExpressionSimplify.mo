@@ -73,6 +73,7 @@ protected import MetaModelica.Dangerous;
 protected import System;
 protected import Types;
 protected import UnorderedMap;
+protected import UnorderedSet;
 protected import Util;
 protected import Values;
 protected import ValuesUtil;
@@ -393,7 +394,7 @@ algorithm
     case DAE.CALL(path=Absyn.IDENT(name),expLst={e as DAE.REDUCTION(reductionInfo=ri as DAE.REDUCTIONINFO(path=Absyn.IDENT("array")), iterators={_})}, attr=DAE.CALL_ATTR(ty=tp))
       guard listMember(name, {"sum", "product", "min", "max"})
       algorithm
-        e.reductionInfo := DAE.REDUCTIONINFO(Absyn.IDENT(name), Absyn.COMBINE(), tp, SOME(reductionDefaultValue(name, tp)), ri.foldName, ri.resultName, SOME(reductionExpression(name, tp, ri.foldName, ri.resultName)));
+        e.reductionInfo := DAE.REDUCTIONINFO(Absyn.IDENT(name), tp, SOME(reductionDefaultValue(name, tp)), ri.foldName, ri.resultName, SOME(reductionExpression(name, tp, ri.foldName, ri.resultName)));
       then e;
 
     // homotopy(e, e) => e
@@ -505,6 +506,8 @@ algorithm
     case DAE.CALL(path=Absyn.IDENT("mod"),expLst={DAE.ICONST(i1),DAE.ICONST(i2)})
       guard i2 <> 0.0
       then DAE.ICONST(mod(i1,i2));
+    case DAE.CALL(path=Absyn.IDENT("div"),expLst={DAE.ICONST(i1),DAE.ICONST(i2)}) guard i2 <> 0
+      then DAE.ICONST(intDiv(i1,i2));
     // integer call
     case DAE.CALL(path=Absyn.IDENT("integer"),expLst={DAE.RCONST(r1)})
       then DAE.ICONST(realInt(r1));
@@ -886,7 +889,7 @@ algorithm
     // simplify record constructor from one to another
     case (DAE.CALL(p1,exps,DAE.CALL_ATTR(ty=DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(p2)))), DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(p3)))
       guard AbsynUtil.pathEqual(p1,p2) // It is a record constructor since it has the same path called as its output type
-      then DAE.CALL(p3,exps,DAE.CALL_ATTR(tp,false,false,false,false,DAE.NO_INLINE(),DAE.NO_TAIL(),DAE.NoReturn.RETURNS));
+      then DAE.CALL(p3,exps,DAE.CALL_ATTR(tp,false,false,false,false,DAE.NO_INLINE()));
 
     case (DAE.RECORD(_,exps,fieldNames,_), DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(p3)))
       then DAE.RECORD(p3,exps,fieldNames,tp);
@@ -1081,7 +1084,7 @@ algorithm
     case DAE.CALL(path=Absyn.IDENT("max"),expLst={DAE.ARRAY(array=es)},attr=DAE.CALL_ATTR(ty=tp))
       algorithm
         i1 := listLength(es);
-        es := List.union(es,{});
+        es := uniqueExps(es);
         i2 := listLength(es);
         if i1 == i2
         then
@@ -1100,7 +1103,7 @@ algorithm
     case DAE.CALL(path=Absyn.IDENT("min"),expLst={DAE.ARRAY(array=es)},attr=DAE.CALL_ATTR(ty=tp))
       algorithm
         i1 := listLength(es);
-        es := List.union(es,{});
+        es := uniqueExps(es);
         i2 := listLength(es);
         if i1 == i2
         then
@@ -3408,12 +3411,7 @@ algorithm
         e2_1 := simplifyAsub(e2, sub);
       then DAE.IFEXP(cond,e1_1,e2_1);
 
-    case(DAE.REDUCTION(DAE.REDUCTIONINFO(path=Absyn.IDENT("array"),iterType=Absyn.THREAD()),exp,iters), sub)
-      algorithm
-        exp := List.fold1(iters,simplifyAsubArrayReduction,sub,exp);
-      then exp;
-
-    case(DAE.REDUCTION(DAE.REDUCTIONINFO(path=Absyn.IDENT("array"),iterType=Absyn.COMBINE()),exp,{iter}), sub)
+    case(DAE.REDUCTION(DAE.REDUCTIONINFO(path=Absyn.IDENT("array")),exp,{iter}), sub)
       algorithm
         exp := simplifyAsubArrayReduction(iter,sub,exp);
       then exp;
@@ -5674,6 +5672,7 @@ algorithm
     case DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = path, foldName=foldName, resultName=resultName, foldExp=foldExp, exprType = ty, defaultValue = defaultValue), expr = expr, iterators = {DAE.REDUCTIONITER(id = iter_name, guardExp = NONE(), exp = range)})
       algorithm
         values := Expression.getArrayOrRangeContents(range);
+        true := canExpandReduction(path, expr, iter_name, values);
         // TODO: Use foldExp
         //ty = Types.unliftArray(ty);
         ety := Types.simplifyType(ty);
@@ -5681,46 +5680,32 @@ algorithm
         expr := simplifyReductionFoldPhase(path,foldExp,foldName,resultName,ety,values,defaultValue);
       then expr;
 
-    // iterType=THREAD() can handle multiple iterators
-    case DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = path, iterType = Absyn.THREAD(), foldName=foldName, resultName=resultName, exprType = ty, foldExp=foldExp, defaultValue = defaultValue), expr = expr, iterators = iterators)
-      algorithm
-        // Start like for the normal reductions
-        DAE.REDUCTIONITER(id = iter_name, guardExp = NONE(), exp = range)::iterators := iterators;
-        values := Expression.getArrayOrRangeContents(range);
-        ety := Types.simplifyType(ty);
-        values := List.map2(values, replaceIteratorWithExp, expr, iter_name);
-        // Then also fix the rest of the iterators
-        values := List.fold(iterators, getIteratorValues, values);
-        // And fold
-        expr := simplifyReductionFoldPhase(path,foldExp,foldName,resultName,ety,values,defaultValue);
-      then expr;
-
     // array can handle multiple iterators
-    case DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = path as Absyn.IDENT("array"), iterType = Absyn.COMBINE(), foldName=foldName, resultName=resultName, exprType = ty), expr = expr, iterators = iter::(iterators as _::_))
+    case DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = path as Absyn.IDENT("array"), foldName=foldName, resultName=resultName, exprType = ty), expr = expr, iterators = iter::(iterators as _::_))
       algorithm
         foldName2 := Util.getTempVariableIndex();
         resultName2 := Util.getTempVariableIndex();
         ty1 := Expression.unliftArray(ty);
-        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,Absyn.COMBINE(),ty1,NONE(),foldName2,resultName2,NONE()),expr,{iter});
-        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,Absyn.COMBINE(),ty,NONE(),foldName,resultName,NONE()),expr,iterators);
+        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,ty1,NONE(),foldName2,resultName2,NONE()),expr,{iter});
+        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,ty,NONE(),foldName,resultName,NONE()),expr,iterators);
       then expr;
     // rest can also handle multiple iterators
-    case DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = path, iterType = Absyn.COMBINE(), foldName=foldName, resultName=resultName, exprType = ty, foldExp=NONE(), defaultValue = defaultValue), expr = expr, iterators = iter::(iterators as _::_))
+    case DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = path, foldName=foldName, resultName=resultName, exprType = ty, foldExp=NONE(), defaultValue = defaultValue), expr = expr, iterators = iter::(iterators as _::_))
       algorithm
         foldName2 := Util.getTempVariableIndex();
         resultName2 := Util.getTempVariableIndex();
-        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,Absyn.COMBINE(),ty,defaultValue,foldName2,resultName2,NONE()),expr,{iter});
-        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,Absyn.COMBINE(),ty,defaultValue,foldName,resultName,NONE()),expr,iterators);
+        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,ty,defaultValue,foldName2,resultName2,NONE()),expr,{iter});
+        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,ty,defaultValue,foldName,resultName,NONE()),expr,iterators);
       then expr;
 
-    case DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = path, iterType = Absyn.COMBINE(), foldName=foldName, resultName=resultName, exprType = ty, foldExp=SOME(foldExpr), defaultValue = defaultValue), expr = expr, iterators = iter::(iterators as _::_))
+    case DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = path, foldName=foldName, resultName=resultName, exprType = ty, foldExp=SOME(foldExpr), defaultValue = defaultValue), expr = expr, iterators = iter::(iterators as _::_))
       algorithm
         foldName2 := Util.getTempVariableIndex();
         resultName2 := Util.getTempVariableIndex();
         (foldExpr2,_) := Expression.traverseExpBottomUp(foldExpr,Expression.renameExpCrefIdent,(foldName,foldName2));
         (foldExpr2,_) := Expression.traverseExpBottomUp(foldExpr2,Expression.renameExpCrefIdent,(resultName,resultName2));
-        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,Absyn.COMBINE(),ty,defaultValue,foldName2,resultName2,SOME(foldExpr2)),expr,{iter});
-        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,Absyn.COMBINE(),ty,defaultValue,foldName,resultName,SOME(foldExpr)),expr,iterators);
+        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,ty,defaultValue,foldName2,resultName2,SOME(foldExpr2)),expr,{iter});
+        expr := DAE.REDUCTION(DAE.REDUCTIONINFO(path,ty,defaultValue,foldName,resultName,SOME(foldExpr)),expr,iterators);
       then expr;
 
     else inReduction;
@@ -5728,18 +5713,34 @@ algorithm
   end matchcontinue;
 end simplifyReduction;
 
-protected function getIteratorValues
-  input DAE.ReductionIterator iter;
-  input list<DAE.Exp> inValues;
-  output list<DAE.Exp> values;
-protected
-  String iter_name;
-  DAE.Exp range;
+protected function canExpandReduction
+  "min and max stay loops, except for one or two elements and constants"
+  input Absyn.Path path;
+  input DAE.Exp expr;
+  input String iterator;
+  input list<DAE.Exp> values;
+  output Boolean b;
 algorithm
-  DAE.REDUCTIONITER(id = iter_name, guardExp = NONE(), exp = range) := iter;
-  values := Expression.getArrayOrRangeContents(range);
-  values := List.threadMap1(values, inValues, replaceIteratorWithExp, iter_name);
-end getIteratorValues;
+  b := match path
+    local
+      String name;
+    case Absyn.IDENT(name) guard name == "min" or name == "max"
+      then listLength(values) < 3 or not Expression.expHasCrefName(expr, "time") and
+        List.all(Expression.getAllCrefs(expr), function isIterator(name = iterator));
+    else true;
+  end match;
+end canExpandReduction;
+
+protected function isIterator
+  input DAE.ComponentRef cref;
+  input String name;
+  output Boolean b;
+algorithm
+  b := match cref
+    case DAE.CREF_IDENT(subscriptLst = {}) then cref.ident == name;
+    else false;
+  end match;
+end isIterator;
 
 protected function replaceIteratorWithExp
   input DAE.Exp iterExp;
@@ -5982,6 +5983,15 @@ algorithm
   end match;
 end selectedOperator;
 
+protected function uniqueExps
+  input list<DAE.Exp> exps;
+  output list<DAE.Exp> outExps;
+protected
+  UnorderedSet<DAE.Exp> set = UnorderedSet.new(ExpressionBasics.hashExp, ExpressionBasics.expEqual, listLength(exps));
+algorithm
+  outExps := list(e for e guard UnorderedSet.add(e, set) in exps);
+end uniqueExps;
+
 protected function simplifyReductionFoldPhase
   input Absyn.Path path;
   input Option<DAE.Exp> optFoldExp;
@@ -6038,9 +6048,25 @@ algorithm
 
   end match;
   if checkForSimplifications then
-    (exp,true) := simplify1(exp);
+    exp := simplify1(exp);
+    // the loop is simpler than an array with all its elements
+    true := listLength(minMaxElements(exp)) < listLength(inExps);
   end if;
 end simplifyReductionFoldPhase;
+
+protected function minMaxElements
+  input DAE.Exp exp;
+  output list<DAE.Exp> exps;
+algorithm
+  exps := match exp
+    local
+      String name;
+    case DAE.CALL(path = Absyn.IDENT(name), expLst = {DAE.ARRAY(array = exps)})
+      guard name == "min" or name == "max"
+      then exps;
+    else {};
+  end match;
+end minMaxElements;
 
 protected function simplifyReductionFoldPhase2
   input list<DAE.Exp> inExps;

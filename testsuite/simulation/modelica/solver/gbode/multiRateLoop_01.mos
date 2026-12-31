@@ -1,0 +1,71 @@
+// name: multiRateLoop_01
+// status: correct
+// teardown_command: rm -rf FastLoop* output.log
+// suite: gbode
+//
+// The derivative of the fast state x needs an algebraic loop, a record and an
+// algorithm. The inner integrator only evaluates the equations of the fast
+// states and must find all of these.
+
+loadString("
+model FastLoop
+  record R
+    Real a, b;
+  end R;
+  function f
+    input Real u;
+    output R r;
+  algorithm
+    r.a := 2 + sin(u);
+    r.b := cos(u);
+    annotation(Inline = false);
+  end f;
+  parameter Real k = 500;
+  Real x(start = 1, fixed = true);
+  Real s[4](each start = 1, each fixed = true);
+  Real z(start = 1), w;
+  R r;
+equation
+  r = f(3*x);
+  z*exp(z) = r.a;
+  der(x) = k*(z + 0.1*w - x) + 20*cos(20*time);
+  for i in 1:4 loop
+    der(s[i]) = -0.1*i*s[i] + 0.01*x;
+  end for;
+algorithm
+  w := r.b;
+  w := w*w;
+end FastLoop;"); getErrorString();
+
+setCommandLineOptions("--generateDynamicJacobian=symbolic"); getErrorString();
+buildModel(FastLoop, stopTime = 1, tolerance = 1e-8); getErrorString();
+
+simulate(FastLoop, stopTime = 1, simflags = "-s=ida -tolerance=1e-10", resimulateExecutable = "FastLoop");
+xRef := val(x, 1); sRef := val(s[1], 1);
+// The selection is in the log of the implicit methods with an analytic Jacobian.
+for m in {"dopri45 -gbfm=dopri45", "esdirk4 -gbfm=esdirk4 -gbnls=internal", "esdirk4 -gbfm=esdirk4 -gbnls=kinsol"} loop
+  res := simulate(FastLoop, stopTime = 1, simflags = "-s=gbode -gbratio=0.3 -tolerance=1e-8 -lv=LOG_GBODE_V -gbm=" + m, resimulateExecutable = "FastLoop");
+  print(m + ": " + String(abs(val(x, 1) - xRef) < 1e-6 and abs(val(s[1], 1) - sRef) < 1e-6) + ", equations of the Jacobian: "
+        + String(regexBool(res.messages, "Jacobian eqFunctions [^:]*: = [0-9]")) + "\n" + getErrorString());
+end for;
+// Result:
+// true
+// ""
+// true
+// ""
+// {"FastLoop", "FastLoop_init.bin"}
+// ""
+// record SimulationResult
+//     resultFile = "FastLoop_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FastLoop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-s=ida -tolerance=1e-10'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// 0.99971059275526
+// 0.914254171265603
+// dopri45 -gbfm=dopri45: true, equations of the Jacobian: false
+// esdirk4 -gbfm=esdirk4 -gbnls=internal: true, equations of the Jacobian: false
+// esdirk4 -gbfm=esdirk4 -gbnls=kinsol: true, equations of the Jacobian: true
+//
+// endResult

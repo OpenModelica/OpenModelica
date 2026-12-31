@@ -118,40 +118,23 @@ static int simulationStep(DATA* data, threadData_t *threadData, SOLVER_INFO* sol
   return ret;
 }
 
-typedef struct MEASURE_TIME {
-  FILE *fmtReal;
-  FILE *fmtInt;
-  unsigned int stepNo;
-} MEASURE_TIME;
-
 static void fmtInit(DATA* data, MEASURE_TIME* mt)
 {
   mt->fmtReal = NULL;
   mt->fmtInt = NULL;
   if(measure_time_flag)
   {
-    const char* fullFileName;
-    if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
-      if (0 > GC_asprintf(&fullFileName, "%s/%s", omc_flagValue[FLAG_OUTPUT_PATH], data->modelData->modelFilePrefix)) {
-        raiseStreamPrint(NULL, "perform_simulation.c: Error: can not allocate memory.");
-        return;
-      }
-    } else {
-      fullFileName = data->modelData->modelFilePrefix;
-    }
-    size_t len = strlen(fullFileName);
-    char* filename = (char*) malloc((len+15) * sizeof(char));
-    strncpy(filename,fullFileName,len);
-    if (fullFileName != data->modelData->modelFilePrefix) {
-      omc_rc_release((void*) fullFileName);
-    }
-    strncpy(&filename[len],"_prof.realdata",15);
+    /* read the output path from the command line (if any) */
+    const char *path = omc_flag[FLAG_OUTPUT_PATH] ? omc_flagValue[FLAG_OUTPUT_PATH] : "";
+    const char *separator = omc_flag[FLAG_OUTPUT_PATH] ? "/" : "";
+    char *filename = omc_asprintf("%s%s%s_prof.realdata", path, separator, data->modelData->modelFilePrefix);
     mt->fmtReal = omc_fopen(filename, "wb");
     if(!mt->fmtReal)
     {
       warningStreamPrint(OMC_LOG_STDOUT, 0, "Time measurements output file %s could not be opened: %s", filename, strerror(errno));
     }
-    strncpy(&filename[len],"_prof.intdata",14);
+    free(filename);
+    filename = omc_asprintf("%s%s%s_prof.intdata", path, separator, data->modelData->modelFilePrefix);
     mt->fmtInt = omc_fopen(filename, "wb");
     if(!mt->fmtInt)
     {
@@ -296,6 +279,20 @@ static void clear_rt_step(DATA* data)
  */
 #define MAX_STEP_RETRIES 20
 
+/* An event is undone, too, if the state selection after it fails. */
+static void storeEventCheckpoint(DATA *data, threadData_t *threadData, SIMULATION_LOOP *loop)
+{
+  size_t size = eventStateWords(data, NULL);
+
+  if (size > loop->eventCheckpointCapacity) {
+    double *words = (double*) realloc(loop->eventCheckpoint, size * sizeof(double));
+    assertStreamReturn(threadData, words != NULL, , "Out of memory saving the state of the events");
+    loop->eventCheckpoint = words;
+    loop->eventCheckpointCapacity = size;
+  }
+  loop->eventCheckpointSize = eventStateWords(data, loop->eventCheckpoint);
+}
+
 /*! \fn retrySimulationStep
  *
  *  \param [ref] [data]
@@ -320,7 +317,14 @@ static void retrySimulationStep(DATA* data, threadData_t *threadData, SOLVER_INF
   /* restore old values and try another step with smaller step-size by dassl*/
   restoreOldValues(data);
   solverInfo->currentTime = data->localData[0]->timeValue;
+  if (solverInfo->loop.eventCheckpointSize > 0) {
+    setEventStateWords(data, solverInfo->loop.eventCheckpoint, solverInfo->loop.eventCheckpointSize, TRUE);
+  }
   overwriteOldSimulationData(data);
+  /* the rejected event may have set the inputs of a later time */
+  if (0 == externalInputEvent(data)) {
+    updateNextSampleEvent(data, threadData);
+  }
   /* the marks may come from the rejected point */
   discardRelationsOutside(data);
   updateDiscreteSystem(data, threadData);
@@ -351,62 +355,36 @@ static void saveIntegratorStats(SOLVER_INFO* solverInfo)
   }
 }
 
-/*! \fn performSimulation(DATA* data, SOLVER_INFO* solverInfo)
- *
- *  \param [ref] [data]
- *  \param [ref] [solverInfo]
- *
- *  This function performs the simulation controlled by solverInfo.
- *
- *  A step that fails with an error is taken again with half its step size, up
- *  to -maxStepRetries times in a row and not below -minRetryStepSize, before
- *  the simulation is terminated. The step size limit a failed step leaves
- *  behind is doubled by every accepted step until it is back at the output
- *  interval. The output point a failed step was heading for is left out, the
- *  shortened steps go on to the next one.
- */
-int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
+/* The part of performSimulation before the first step. */
+static int startSimulationLoop(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
 {
-  int retValIntegrator=0;
-  int retValue=0;
-  int i, steadStateReached=0;
-  /* Changed in the try block and read in its catch, so they must not live in a register. */
-  int retry = 0;                  /* failed attempts of the current step */
-  int ordinaryRetries = 0;
-  int stepShortened = 0;          /* the current step ends before its output point */
-  double retryStepSize = DBL_MAX; /* upper limit of the step size after a failed step */
-  double triedStepSize = 0;       /* step size of the current attempt */
-  int skipOutputPoint = 0;        /* the step to the current output point failed */
-  double* spatialCheckpoint = NULL;
-  size_t spatialCheckpointSize = 0;
-  size_t spatialCheckpointCapacity = 0;
-  int maxStepRetries = data->modelData->nStates < 1 ? MAX_STEP_RETRIES : 1;
-  double minRetryStepSize = MINIMAL_STEP_SIZE;
-
-  unsigned int __currStepNo = 0;
-
+  SIMULATION_LOOP *loop = &solverInfo->loop;
   SIMULATION_INFO *simInfo = data->simulationInfo;
+
   solverInfo->currentTime = simInfo->startTime;
 
+  loop->retryStepSize = DBL_MAX;
+  loop->maxStepRetries = data->modelData->nStates < 1 ? MAX_STEP_RETRIES : 1;
+  loop->minRetryStepSize = MINIMAL_STEP_SIZE * (simInfo->stopTime - simInfo->startTime);
+
   if (omc_flag[FLAG_MAX_STEP_RETRIES]) {
-    maxStepRetries = atoi(omc_flagValue[FLAG_MAX_STEP_RETRIES]);
-    if (maxStepRetries < 0) {
-      raiseStreamPrint(threadData, "maximum number of step retries %d is not allowed", maxStepRetries);
+    loop->maxStepRetries = atoi(omc_flagValue[FLAG_MAX_STEP_RETRIES]);
+    if (loop->maxStepRetries < 0) {
+      raiseStreamPrint(threadData, "maximum number of step retries %d is not allowed", loop->maxStepRetries);
       OMC_ERROR_RAISE_FATAL();
       return -1;
     }
   }
   if (omc_flag[FLAG_MIN_RETRY_STEP_SIZE]) {
-    minRetryStepSize = atof(omc_flagValue[FLAG_MIN_RETRY_STEP_SIZE]);
-    if (!(minRetryStepSize > 0)) {
-      raiseStreamPrint(threadData, "minimum step size for retries %g is not allowed", minRetryStepSize);
+    loop->minRetryStepSize = atof(omc_flagValue[FLAG_MIN_RETRY_STEP_SIZE]);
+    if (!(loop->minRetryStepSize > 0)) {
+      raiseStreamPrint(threadData, "minimum step size for retries %g is not allowed", loop->minRetryStepSize);
       OMC_ERROR_RAISE_FATAL();
       return -1;
     }
   }
 
-  MEASURE_TIME fmt;
-  fmtInit(data, &fmt);
+  fmtInit(data, &loop->fmt);
   if (OMC_ERROR_RAISED()) {
     OMC_ERROR_RAISE_FATAL();
     return -1;
@@ -434,26 +412,98 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
     fputc('\n', stdout);
     infoStreamPrint(OMC_LOG_STDOUT, 0, "Simulation call terminate() at initialization (time %f)\nMessage : %s", data->localData[0]->timeValue, TermMsg);
     data->simulationInfo->stopTime = solverInfo->currentTime;
-  } else {
-    fire_timer_t syncStep = NO_TIMER_FIRED;
+  }
 
+  return 0;
+}
+
+/* Time since performSimulation was called. A reading of the clock can cost as
+ * much as a small step, so there is one only every interval steps. */
+typedef struct BUDGET_TIMER {
+  rtclock_t start;
+  double elapsed;     /* at the last reading */
+  int interval;
+  int steps;          /* since the last reading, -1 before the first step */
+} BUDGET_TIMER;
+
+static modelica_boolean budgetSpent(BUDGET_TIMER *timer, double budget)
+{
+  double last = timer->elapsed;
+
+  if (++timer->steps < timer->interval) {
+    return FALSE;
+  }
+  timer->steps = 0;
+  timer->elapsed = rt_ext_tp_tock_realtime(&timer->start);
+  if (timer->elapsed - last > budget/16) {
+    timer->interval = 1;
+  } else if (timer->interval < 64) {
+    timer->interval *= 2;
+  }
+  return timer->elapsed >= budget;
+}
+
+/*! \fn performSimulation(DATA* data, SOLVER_INFO* solverInfo)
+ *
+ *  \param [ref] [data]
+ *  \param [ref] [solverInfo]
+ *
+ *  This function performs the simulation controlled by solverInfo. If
+ *  solverInfo->loop.paused is set afterwards, the budget was spent before the
+ *  end, and a further call goes on from there.
+ *
+ *  A step that fails with an error is taken again with half its step size, up
+ *  to -maxStepRetries times in a row and not below -minRetryStepSize, before
+ *  the simulation is terminated. The step size limit a failed step leaves
+ *  behind is doubled by every accepted step until it is back at the output
+ *  interval. The output point a failed step was heading for is left out, the
+ *  shortened steps go on to the next one.
+ */
+int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
+{
+  int retValIntegrator=0;
+  int retValue=0;
+  double triedStepSize = 0;       /* step size of the current attempt */
+
+  SIMULATION_LOOP *loop = &solverInfo->loop;
+  SIMULATION_INFO *simInfo = data->simulationInfo;
+
+  const modelica_boolean hasBudget = isfinite(loop->budget);
+  BUDGET_TIMER timer = {.interval = 1, .steps = -1};
+
+  if (loop->paused) {
+    loop->paused = FALSE;
+  } else if (startSimulationLoop(data, threadData, solverInfo)) {
+    return -1;
+  }
+  if (hasBudget) {
+    rt_ext_tp_tick_realtime(&timer.start);
+  }
+
+  if (!terminationTerminate) {
     /***** Start main simulation loop *****/
     while(solverInfo->currentTime < simInfo->stopTime || !simInfo->useStopTime)
     {
       int success = 0;
-      if (!retry && data->modelData->nSpatialDistributions > 0) {
-        spatialCheckpointSize = spatialDistributionStateWords(data, NULL);
-        if (spatialCheckpointSize > spatialCheckpointCapacity) {
-          spatialCheckpointCapacity = 2 * spatialCheckpointSize;
-          spatialCheckpoint = (double*) realloc(spatialCheckpoint, spatialCheckpointCapacity * sizeof(double));
-          if (spatialCheckpoint == NULL) {
+
+      if (hasBudget && budgetSpent(&timer, loop->budget)) {
+        loop->paused = TRUE;
+        return 0;
+      }
+
+      if (!loop->retry && data->modelData->nSpatialDistributions > 0) {
+        loop->spatialCheckpointSize = spatialDistributionStateWords(data, NULL);
+        if (loop->spatialCheckpointSize > loop->spatialCheckpointCapacity) {
+          loop->spatialCheckpointCapacity = 2 * loop->spatialCheckpointSize;
+          loop->spatialCheckpoint = (double*) realloc(loop->spatialCheckpoint, loop->spatialCheckpointCapacity * sizeof(double));
+          if (loop->spatialCheckpoint == NULL) {
             raiseStreamPrint(threadData, "Out of memory saving spatialDistribution history");
             OMC_ERROR_RAISE_FATAL();
             retValue = -1;
             break;
           }
         }
-        spatialDistributionStateWords(data, spatialCheckpoint);
+        spatialDistributionStateWords(data, loop->spatialCheckpoint);
       }
       threadData->currentErrorStage = ERROR_SIMULATION;
 
@@ -486,7 +536,7 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
               maxDer = currDer;
           }
           if (maxDer < steadyStateTol) {
-            steadStateReached=1;
+            loop->steadyStateReached = TRUE;
             infoStreamPrint(OMC_LOG_STDOUT, 0, "steady state reached at time = %g\n  * max(|d(x_i)/dt|/nominal(x_i)) = %g\n  * relative tolerance = %g", solverInfo->currentTime, maxDer, steadyStateTol);
             break;
           }
@@ -511,28 +561,28 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
           continueSimulationData(data);
         }
 
-        modelica_boolean syncEventStep = solverInfo->didEventStep || syncStep == TIMER_FIRED || syncStep == TIMER_FIRED_EVENT;
+        modelica_boolean syncEventStep = solverInfo->didEventStep || loop->timerFired;
 
         /***** Calculation next step size *****/
         if(syncEventStep) {
           infoStreamPrint(OMC_LOG_SOLVER, 0, "offset value for the next step: %.16g", (solverInfo->currentTime - solverInfo->laststep));
-        } else if (stepShortened && !skipOutputPoint) {
+        } else if (loop->stepShortened && !loop->skipOutputPoint) {
           /* the last step was a shortened one, its output point is still ahead */
         } else {
           /* An output point that can't be evaluated is left out, the shortened
            * steps go on to the one after it. */
-          skipOutputPoint = 0;
+          loop->skipOutputPoint = FALSE;
           if (solverInfo->solverNoEquidistantGrid)
           {
             if (solverInfo->currentTime >= solverInfo->lastdesiredStep)
             {
               do {
-                __currStepNo++;
-                solverInfo->currentStepSize = outputPointTime(simInfo, __currStepNo) - solverInfo->currentTime;
+                loop->currStepNo++;
+                solverInfo->currentStepSize = outputPointTime(simInfo, loop->currStepNo) - solverInfo->currentTime;
               } while(solverInfo->currentStepSize <= 0);
             }
           } else {
-            __currStepNo++;
+            loop->currStepNo++;
           }
         }
 
@@ -549,15 +599,15 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
             break;
           }
         } else {
-          solverInfo->currentStepSize = outputPointTime(simInfo, __currStepNo) - solverInfo->currentTime;
+          solverInfo->currentStepSize = outputPointTime(simInfo, loop->currStepNo) - solverInfo->currentTime;
         }
 
         solverInfo->lastdesiredStep = solverInfo->currentTime + solverInfo->currentStepSize;
 
-        /* after a failed step the step size is limited, see the catch below */
-        stepShortened = solverInfo->currentStepSize > retryStepSize;
-        if (stepShortened) {
-          solverInfo->currentStepSize = retryStepSize;
+        /* after a failed step the step size is limited, see below */
+        loop->stepShortened = solverInfo->currentStepSize > loop->retryStepSize;
+        if (loop->stepShortened) {
+          solverInfo->currentStepSize = loop->retryStepSize;
         }
         triedStepSize = solverInfo->currentStepSize;
         /***** End calculation next step size *****/
@@ -570,11 +620,11 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
         * skip that step and go further, unless the step ends on a time event:
         * a relation on time can switch a few ulp after the last event */
         if (solverInfo->currentStepSize < 1e-15 && syncEventStep && !data->simulationInfo->sampleActivated){
-          __currStepNo++;
+          loop->currStepNo++;
           rotateRingBuffer(data->simulationData, 1);
           lookupRingBuffer(data->simulationData, (void**) data->localData);
           continueSimulationData(data);
-          if (simInfo->useStopTime && (modelica_integer) __currStepNo > simInfo->numSteps) {
+          if (simInfo->useStopTime && (modelica_integer) loop->currStepNo > simInfo->numSteps) {
             /* the event was at stopTime up to rounding */
             solverInfo->currentTime = simInfo->stopTime;
             data->localData[0]->timeValue = simInfo->stopTime;
@@ -587,6 +637,7 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
         * update continuous system
         */
         infoStreamPrint(OMC_LOG_SOLVER, 1, "call solver from %g to %g (stepSize: %.15g)", solverInfo->currentTime, solverInfo->currentTime + solverInfo->currentStepSize, solverInfo->currentStepSize);
+        loop->eventCheckpointSize = 0;
         retValIntegrator = simulationStep(data, threadData, solverInfo);
         if (retValIntegrator && spatialDistributionNeedsHistory(data, 0)) omc_error_raise(threadData);
         infoStreamPrint(OMC_LOG_SOLVER, 0, "finished solver step %g", solverInfo->currentTime);
@@ -600,17 +651,20 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
           break;
         }
         if (data->modelData->nSpatialDistributions == 0 || (!retValIntegrator && !OMC_ERROR_RAISED()))
-          syncStep = simulationUpdate(data, threadData, solverInfo);
+        {
+          if (data->modelData->nStateSets > 0 && !OMC_ERROR_RAISED()) storeEventCheckpoint(data, threadData, loop);
+          loop->timerFired = simulationUpdate(data, threadData, solverInfo) != NO_TIMER_FIRED;
+        }
         /* The step is only over if it came back clean. */
         if (!OMC_ERROR_RAISED()) {
-        retry = 0; /* reset retry */
-        ordinaryRetries = 0;
+        loop->retry = 0;
+        loop->ordinaryRetries = 0;
         /* let the step size grow back to the output interval */
-        if (retryStepSize < DBL_MAX) {
-          retryStepSize = 2*retryStepSize < simInfo->stepSize ? 2*retryStepSize : DBL_MAX;
+        if (loop->retryStepSize < DBL_MAX) {
+          loop->retryStepSize = 2*loop->retryStepSize < simInfo->stepSize ? 2*loop->retryStepSize : DBL_MAX;
         }
 
-        fmtEmitStep(data, threadData, &fmt, solverInfo);
+        fmtEmitStep(data, threadData, &loop->fmt, solverInfo);
         saveIntegratorStats(solverInfo);
         checkSimulationTerminated(data, solverInfo);
 
@@ -649,24 +703,24 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
          * halve for the optimization though */
         modelica_boolean canRetry;
         if (solverInfo->solverMethod == S_OPTIMIZATION)
-          canRetry = retry == 0;
+          canRetry = loop->retry == 0;
         else if (historyFailure)
-          canRetry = triedStepSize/2 >= minRetryStepSize && stepMovesTime(simInfo->timeValueOld, triedStepSize/2);
+          canRetry = triedStepSize/2 >= loop->minRetryStepSize && stepMovesTime(simInfo->timeValueOld, triedStepSize/2);
         else
-          canRetry = ordinaryRetries < maxStepRetries && (ordinaryRetries == 0 || triedStepSize/2 >= minRetryStepSize);
+          canRetry = loop->ordinaryRetries < loop->maxStepRetries && (loop->ordinaryRetries == 0 || triedStepSize/2 >= loop->minRetryStepSize);
         if (canRetry) {
-          retryStepSize = triedStepSize/2;
-          skipOutputPoint = skipOutputPoint || (!stepShortened && !historyFailure);
-          if (spatialCheckpoint) setSpatialDistributionStateWords(data, spatialCheckpoint, spatialCheckpointSize, TRUE);
-          retrySimulationStep(data, threadData, solverInfo, ordinaryRetries, historyFailure);
+          loop->retryStepSize = triedStepSize/2;
+          loop->skipOutputPoint = loop->skipOutputPoint || (!loop->stepShortened && !historyFailure);
+          if (loop->spatialCheckpoint) setSpatialDistributionStateWords(data, loop->spatialCheckpoint, loop->spatialCheckpointSize, TRUE);
+          retrySimulationStep(data, threadData, solverInfo, loop->ordinaryRetries, historyFailure);
           if (OMC_ERROR_RAISED()) {
             OMC_ERROR_RAISE_FATAL();
             retValue = -1;
             break;
           }
-          if (!historyFailure) ordinaryRetries++;
-          retry++;
-          infoStreamPrint(OMC_LOG_SOLVER, 0, "step failed, retry %d with step size %g", (int)retry, (double)retryStepSize);
+          if (!historyFailure) loop->ordinaryRetries++;
+          loop->retry++;
+          infoStreamPrint(OMC_LOG_SOLVER, 0, "step failed, retry %d with step size %g", loop->retry, loop->retryStepSize);
         } else {
           retValue =  -1;
           if (historyFailure)
@@ -677,12 +731,16 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
         }
       }
     } /* end while solver */
-  } /* end else */
+  }
 
-  free(spatialCheckpoint);
-  fmtClose(&fmt);
+  free(loop->spatialCheckpoint);
+  loop->spatialCheckpoint = NULL;
+  free(loop->eventCheckpoint);
+  loop->eventCheckpoint = NULL;
+  loop->eventCheckpointCapacity = 0;
+  fmtClose(&loop->fmt);
 
-  if (omc_flag[FLAG_STEADY_STATE] && !steadStateReached) {
+  if (omc_flag[FLAG_STEADY_STATE] && !loop->steadyStateReached) {
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Steady state has not been reached.\nThis may be due to too restrictive relative tolerance (%g) or short stopTime (%g).", steadyStateTol, simInfo->stopTime);
   }
 

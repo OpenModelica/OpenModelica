@@ -1,0 +1,126 @@
+// name:     ImplicitRecordEquation
+// keywords: record, function, nonlinear system
+// status:   correct
+// teardown_command: rm -rf ImplicitRecordEquation.M* ImplicitRecordEquation_* output.log
+//
+// The unknown record or its fields are also an argument of the function. The
+// records have records and matrices inside.
+// x[i,j] = (10*i + j)*u - 0.1*sin(x[i,j]) with u = 1, and z = i - 0.1*sin(z).
+
+loadString("
+package ImplicitRecordEquation
+  record R
+    Real a[2,2];
+    Real b;
+  end R;
+
+  record V
+    Real a[2];
+    Real b;
+  end V;
+
+  record S
+    V r;
+    Real c;
+  end S;
+
+  function f
+    input Real x[2,2];
+    input Real u;
+    output R r;
+  algorithm
+    for i in 1:2 loop
+      for j in 1:2 loop
+        r.a[i,j] := (10*i + j)*u - 0.1*sin(x[i,j]);
+      end for;
+    end for;
+    r.b := 7*u;
+  end f;
+
+  function g
+    input Real x[2];
+    input Real u;
+    output S r;
+  algorithm
+    for i in 1:2 loop
+      r.r.a[i] := i*u - 0.1*sin(x[i]);
+    end for;
+    r.r.b := 7*u;
+    r.c := 9*u;
+  end g;
+
+  model M1
+    Real x[2,2](each start = 1), b;
+  equation
+    R(x, b) = f(x, time + 1);
+  end M1;
+
+  model M2
+    Real x11(start = 1), x12(start = 1), x21(start = 1), x22(start = 1), b;
+  equation
+    R({{x11, x12}, {x21, x22}}, b) = f({{x11, x12}, {x21, x22}}, time + 1);
+  end M2;
+
+  model M3
+    Real x[2](each start = 1), b, c;
+  equation
+    S(V(x, b), c) = g(x, time + 1);
+  end M3;
+
+  model M4
+    S s(r(a(each start = 1)));
+  equation
+    s = g(s.r.a, time + 1);
+  end M4;
+end ImplicitRecordEquation;
+"); getErrorString();
+
+simulate(ImplicitRecordEquation.M1); getErrorString();
+{val(x[1,1], 0), val(x[1,2], 0), val(x[2,1], 0), val(x[2,2], 0), val(b, 0)};
+simulate(ImplicitRecordEquation.M2); getErrorString();
+{val(x11, 0), val(x12, 0), val(x21, 0), val(x22, 0), val(b, 0)};
+simulate(ImplicitRecordEquation.M3); getErrorString();
+{val(x[1], 0), val(x[2], 0), val(b, 0), val(c, 0)};
+simulate(ImplicitRecordEquation.M4); getErrorString();
+{val(s.r.a[1], 0), val(s.r.a[2], 0), val(s.r.b, 0), val(s.c, 0)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ImplicitRecordEquation.M1_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ImplicitRecordEquation.M1', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {11.099460864104291, 12.049422899572985, 20.911836672152788, 22.00098347403612, 7.0}
+// record SimulationResult
+//     resultFile = "ImplicitRecordEquation.M2_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ImplicitRecordEquation.M2', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {11.099460864104291, 12.049422899572985, 20.911836672152788, 22.00098347403612, 7.0}
+// record SimulationResult
+//     resultFile = "ImplicitRecordEquation.M3_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ImplicitRecordEquation.M3', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.9204147202502759, 1.9055509031068203, 7.0, 9.0}
+// record SimulationResult
+//     resultFile = "ImplicitRecordEquation.M4_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ImplicitRecordEquation.M4', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.9204147202502759, 1.9055509031068203, 7.0, 9.0}
+// endResult

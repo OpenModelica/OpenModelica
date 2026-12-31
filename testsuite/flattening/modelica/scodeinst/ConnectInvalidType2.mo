@@ -22,7 +22,7 @@ end ConnectInvalidType2;
 
 // Result:
 // Error processing file: ConnectInvalidType2.mo
-// [flattening/modelica/scodeinst/ConnectInvalidType2.mo:20:3-20:18:writable] Error: The connectors in connect(c1, c2) are not type compatible.
+// [flattening/modelica/scodeinst/ConnectInvalidType2.mo:20:3-20:18:writable] Error: The connectors in connect(c1, c2) are not type compatible: c1 has 'Real e', 'flow Real f', but c2 has 'Real e2', 'flow Real f2'.
 //
 // # Error encountered! Exiting...
 // # Please check the error message and the flags.

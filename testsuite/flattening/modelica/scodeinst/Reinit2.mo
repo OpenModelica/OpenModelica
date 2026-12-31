@@ -18,7 +18,9 @@ end Reinit2;
 //   Real x[3];
 // equation
 //   when time > 1.0 then
-//     reinit(x, {1.0, 2.0, 3.0});
+//     reinit(x[1], 1.0);
+//     reinit(x[2], 2.0);
+//     reinit(x[3], 3.0);
 //   end when;
 // end Reinit2;
 // endResult

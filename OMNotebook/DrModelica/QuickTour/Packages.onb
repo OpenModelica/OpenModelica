@@ -24,11 +24,11 @@ p, li { white-space: pre-wrap; }
       </TextCell>
       <GraphCell AutoX="true" AutoY="true" style="Graph" MinorX="0.1" Antialiasing="false" MinorY="0.1" Title="Plot by OpenModelica" LogX="false" LogY="false" MajorX="1" MajorY="1" closed="false" YLabel="" Area="wEgAAAAAAADALgAAAAAAAEBYwAAAAAAAQD0AAAAAAAA=" ShowGraph="false" Grid="true" XLabel="" Legend="false" >
         <Input>package MyPack
-  import Modelica.SIunits.*;
+  import Modelica.Units.SI.*;
 
 class Foo
   Voltage v;
-  Modelica.SIunits.Ampere i;
+  Modelica.Units.SI.Current i;
 end Foo;
 
 end MyPack;</Input>
@@ -46,12 +46,12 @@ p, li { white-space: pre-wrap; }
       </TextCell>
       <GraphCell AutoX="true" AutoY="true" style="Graph" MinorX="0.1" Antialiasing="false" MinorY="0.1" Title="Plot by OpenModelica" LogX="false" LogY="false" MajorX="1" MajorY="1" closed="false" YLabel="" Area="wEgAAAAAAADALgAAAAAAAEBYwAAAAAAAQD0AAAAAAAA=" ShowGraph="false" Grid="true" XLabel="" Legend="false" >
         <Input>encapsulated package MyPack
-  import SI = Modelica.SIunits;
+  import SI = Modelica.Units.SI;
   import Modelica;
 
 class Foo
   SI.Voltage v;
-  Modelica.SIunits.Ampere i;
+  Modelica.Units.SI.Current i;
 end Foo;
 
 end MyPack;</Input>

@@ -61,25 +61,29 @@ impl Session {
         let wasi = FunctionEnv::new(&mut store, crate::wasi_shim::Env::new("/"));
         let mut imports = Imports::new();
         crate::wasi_shim::add_to_imports(&mut store, &wasi, &mut imports);
-        // No Ipopt here: `optimize()` reports it.
-        for (name, params, results) in [
-            ("omc_ipopt_available", vec![], vec![Type::I32]),
-            ("CreateIpoptProblem", vec![Type::I32; 14], vec![Type::I32]),
-            ("FreeIpoptProblem", vec![Type::I32], vec![]),
-            ("AddIpoptStrOption", vec![Type::I32; 3], vec![Type::I32]),
+        // No Ipopt and no LAPACK here: `CreateIpoptProblem` and `available` say so.
+        for (module, name, params, results) in [
+            ("omc_ipopt", "CreateIpoptProblem", vec![Type::I32; 14], vec![Type::I32]),
+            ("omc_ipopt", "FreeIpoptProblem", vec![Type::I32], vec![]),
+            ("omc_ipopt", "AddIpoptStrOption", vec![Type::I32; 3], vec![Type::I32]),
             (
+                "omc_ipopt",
                 "AddIpoptNumOption",
                 vec![Type::I32, Type::I32, Type::F64],
                 vec![Type::I32],
             ),
-            ("AddIpoptIntOption", vec![Type::I32; 3], vec![Type::I32]),
-            ("IpoptSolve", vec![Type::I32; 8], vec![Type::I32]),
+            ("omc_ipopt", "AddIpoptIntOption", vec![Type::I32; 3], vec![Type::I32]),
+            ("omc_ipopt", "IpoptSolve", vec![Type::I32; 8], vec![Type::I32]),
+            ("omc_lapack", "available", vec![], vec![Type::I32]),
+            ("omc_lapack", "dgesv", vec![Type::I32; 7], vec![Type::I32]),
+            ("omc_lapack", "dgetrf", vec![Type::I32; 5], vec![Type::I32]),
+            ("omc_lapack", "dgetrs", vec![Type::I32; 8], vec![Type::I32]),
         ] {
             let zero: Vec<Value> = results.iter().map(|_| Value::I32(0)).collect();
             let f = Function::new(&mut store, wasmer::FunctionType::new(params, results), move |_| {
                 Ok(zero.clone())
             });
-            imports.define("omc_ipopt", name, f);
+            imports.define(module, name, f);
         }
         // The runtime module's libm (`host_libm.c`).
         macro_rules! libm {
@@ -90,7 +94,9 @@ impl Session {
         portable_libm!(libm);
         let now_ms = || openmodelica_wasi::monotonic_nanos() as f64 / 1e6;
         imports.define("omc_clock", "now_ms", Function::new_typed(&mut store, now_ms));
-        define_lapack(&mut store, &wasi, &mut imports);
+        crate::c_run::set_alarm(0);
+        let alarm = Function::new_typed(&mut store, crate::c_run::set_alarm);
+        imports.define("omc_clock", "alarm", alarm);
         let instance =
             Instance::new(&mut store, &runtime, &imports).map_err(err("the wasm runtime module failed to load"))?;
         let memory = instance
@@ -161,6 +167,10 @@ impl Session {
             .map_err(err("the wasm runtime module"))?;
         let fflush = instance.exports.get_typed_function::<i32, i32>(&store, "fflush").ok();
 
+        let own = libs.iter().map(|(name, bytes)| (&name[..], &bytes[..]));
+        for name in crate::dylink::replaced_functions(own, |n| funcs.contains_key(n)) {
+            funcs.remove(&name);
+        }
         let mut all: Vec<Library> = libs.iter().map(|(name, bytes)| Library { name, bytes }).collect();
         all.push(Library {
             name: "model",
@@ -217,6 +227,7 @@ impl Session {
         openmodelica_wasi::wasi::start_stdout_capture();
         let ran = self.advance.call(&mut self.store, budget_ms);
         self.ended(ran);
+        crate::c_run::check_alarm(&mut self.status, &mut self.output);
         self.status
     }
 
@@ -257,7 +268,7 @@ impl Session {
 /// Run the side module `model` to its end, as its executable would.
 pub fn run(model: &[u8], libs: Vec<(String, Vec<u8>)>, args: &[String]) -> Result<Outcome> {
     let mut s = Session::start(model, libs, args)?;
-    while s.advance(f64::INFINITY) == 0 {}
+    crate::c_run::run_to_end(|budget_ms| s.advance(budget_ms))?;
     let exit_code = s.exit().unwrap_or(match s.status() {
         1 | 2 => 0,
         _ => 1,
@@ -266,62 +277,4 @@ pub fn run(model: &[u8], libs: Vec<(String, Vec<u8>)>, args: &[String]) -> Resul
         exit_code,
         output: s.take_output(),
     })
-}
-
-/// The runtime module's dense LU (`omc_lapack`), with the port: in a browser
-/// there is no other LAPACK.
-fn define_lapack(store: &mut Store, wasi: &FunctionEnv<crate::wasi_shim::Env>, imports: &mut Imports) {
-    type Env<'a> = FunctionEnvMut<'a, crate::wasi_shim::Env>;
-    fn read<T: Copy, const N: usize>(
-        env: &Env,
-        ptr: i32,
-        count: usize,
-        f: fn([u8; N]) -> T,
-    ) -> std::result::Result<Vec<T>, wasmer::RuntimeError> {
-        let memory = env
-            .data()
-            .memory()
-            .ok_or_else(|| wasmer::RuntimeError::new("omc_lapack: no memory"))?;
-        let mut bytes = vec![0u8; count * N];
-        memory
-            .view(env)
-            .read(ptr as u32 as u64, &mut bytes)
-            .map_err(|_| wasmer::RuntimeError::new("omc_lapack: an array outside the memory"))?;
-        Ok(bytes.chunks_exact(N).map(|c| f(c.try_into().unwrap())).collect())
-    }
-    fn write<T: Copy, const N: usize>(
-        env: &Env,
-        ptr: i32,
-        values: &[T],
-        f: fn(T) -> [u8; N],
-    ) -> std::result::Result<(), wasmer::RuntimeError> {
-        let memory = env
-            .data()
-            .memory()
-            .ok_or_else(|| wasmer::RuntimeError::new("omc_lapack: no memory"))?;
-        let bytes: Vec<u8> = values.iter().flat_map(|v| f(*v)).collect();
-        memory
-            .view(env)
-            .write(ptr as u32 as u64, &bytes)
-            .map_err(|_| wasmer::RuntimeError::new("omc_lapack: an array outside the memory"))
-    }
-    let getrf = |env: Env, n: i32, a: i32, ipiv: i32| -> std::result::Result<i32, wasmer::RuntimeError> {
-        let n = n.max(0) as usize;
-        let mut lu = read(&env, a, n * n, f64::from_le_bytes)?;
-        let mut piv = vec![0i32; n];
-        let info = openmodelica_lapack::dgetrf(n, n, &mut lu, n, &mut piv);
-        write(&env, a, &lu, f64::to_le_bytes)?;
-        write(&env, ipiv, &piv, i32::to_le_bytes)?;
-        Ok(info)
-    };
-    let getrs = |env: Env, n: i32, a: i32, ipiv: i32, b: i32| -> std::result::Result<(), wasmer::RuntimeError> {
-        let n = n.max(0) as usize;
-        let lu = read(&env, a, n * n, f64::from_le_bytes)?;
-        let piv = read(&env, ipiv, n, i32::from_le_bytes)?;
-        let mut x = read(&env, b, n, f64::from_le_bytes)?;
-        openmodelica_lapack::dgetrs("N", n, 1, &lu, n, &piv, &mut x, n);
-        write(&env, b, &x, f64::to_le_bytes)
-    };
-    imports.define("omc_lapack", "dgetrf", Function::new_typed_with_env(store, wasi, getrf));
-    imports.define("omc_lapack", "dgetrs", Function::new_typed_with_env(store, wasi, getrs));
 }

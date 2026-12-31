@@ -847,8 +847,10 @@ void printNonLinearInitialInfo(int logName, DATA* data, NONLINEAR_SYSTEM_DATA *n
  *  \param [in]  [logName] log level in general OMC_LOG_NLS
  *         [ref] [data]
  *         [ref] [nonlinsys] index of corresponding non-linear system
+ *         [in]  [iterations, fEval, jEval] totals of the system before this solving step
  */
-void printNonLinearFinishInfo(int logName, DATA* data, NONLINEAR_SYSTEM_DATA *nonlinsys)
+static void printNonLinearFinishInfo(int logName, DATA* data, NONLINEAR_SYSTEM_DATA *nonlinsys,
+                                     unsigned long iterations, unsigned long fEval, unsigned long jEval)
 {
   long i;
 
@@ -869,9 +871,9 @@ void printNonLinearFinishInfo(int logName, DATA* data, NONLINEAR_SYSTEM_DATA *no
     raiseStreamPrint(NULL, "Unhandled case in printNonLinearFinishInfo");
     return;
   }
-  infoStreamPrint(logName, 0, " number of iterations           : %ld", nonlinsys->numberOfIterations);
-  infoStreamPrint(logName, 0, " number of function evaluations : %ld", nonlinsys->numberOfFEval);
-  infoStreamPrint(logName, 0, " number of jacobian evaluations : %ld", nonlinsys->numberOfJEval);
+  infoStreamPrint(logName, 0, " number of iterations           : %ld", nonlinsys->numberOfIterations - iterations);
+  infoStreamPrint(logName, 0, " number of function evaluations : %ld", nonlinsys->numberOfFEval - fEval);
+  infoStreamPrint(logName, 0, " number of jacobian evaluations : %ld", nonlinsys->numberOfJEval - jEval);
   infoStreamPrint(logName, 0, "solution values:");
   for(i=0; i<nonlinsys->size; i++)
     infoStreamPrint(logName, 0, "[%2ld] %30s  = %16.8g", i+1,
@@ -1176,6 +1178,7 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
   int nlsLs;
   modelica_boolean kinsol = FALSE;
   int res;
+  unsigned long iterations, fEval, jEval;
   struct dataSolver *solverData;
   struct dataMixedSolver *mixedSolverData;
   char buffer[4096];
@@ -1194,6 +1197,9 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
 
   /* performance measurement */
   system_tick(&nonlinsys->totalTimeClock);
+  iterations = nonlinsys->numberOfIterations;
+  fEval = nonlinsys->numberOfFEval;
+  jEval = nonlinsys->numberOfJEval;
 
   infoStreamPrint(OMC_LOG_NLS_EXTRAPOLATE, 1, "Nonlinear system " OMC_INT_FORMAT " dump OMC_LOG_NLS_EXTRAPOLATE", nonlinsys->equationIndex);
   /* grab the initial guess */
@@ -1221,7 +1227,7 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
 
 
   /* Improve start values with newton diagnostics method */
-  if(omc_useStream[OMC_LOG_NLS_NEWTON_DIAGNOSTICS] && data->simulationInfo->initial) {
+  if(OMC_ACTIVE_STREAM(OMC_LOG_NLS_NEWTON_DIAGNOSTICS) && data->simulationInfo->initial) {
     EQUATION_INFO eqInfo = modelInfoGetEquation(&data->modelData->modelDataXml, nonlinsys->equationIndex);
     if (eqInfo.section == EQUATION_SECTION_INIT_LAMBDA0 || (eqInfo.section == EQUATION_SECTION_INITIAL && data->callback->functionInitialEquations_lambda0 == NULL)) {
       newtonDiagnostics(data, threadData, sysNumber);
@@ -1392,7 +1398,7 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
   {
     nonlinsys->lastTimeSolved = data->localData[0]->timeValue;
   }
-  printNonLinearFinishInfo(OMC_LOG_NLS, data, nonlinsys);
+  printNonLinearFinishInfo(OMC_LOG_NLS, data, nonlinsys, iterations, fEval, jEval);
   messageClose(OMC_LOG_NLS);
 
 
@@ -1552,5 +1558,19 @@ void cleanUpOldValueListAfterEvent(DATA *data, double time)
 
   for(i=0; i<data->modelData->nNonLinearSystems; ++i) {
     cleanValueListbyTime(nonlinsys[i].oldValueList->valueList, time);
+  }
+}
+
+/**
+ * @brief Let check_nonlinear_solutions ignore the systems that failed until now.
+ *
+ * @param data    Pointer to data
+ */
+void clearNonlinearFailures(DATA *data)
+{
+  for (long i = 0; i < data->modelData->nNonLinearSystems; ++i) {
+    if (data->simulationInfo->nonlinearSystemData[i].solved == NLS_FAILED) {
+      data->simulationInfo->nonlinearSystemData[i].solved = NLS_SOLVED;
+    }
   }
 }

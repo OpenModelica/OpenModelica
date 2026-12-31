@@ -1,6 +1,7 @@
 # libomc_result: the C ABI (include/omc_result.h, with a header-only C++
-# wrapper) over the result-file readers, for OMEdit and OMPlot, and the result
-# writers for the C simulation runtime. rlib too, so the runtime root can
+# wrapper) over the result-file readers, for OMEdit and OMPlot, and what the C
+# simulation runtime calls: the result writers and the data reconciliation
+# (include/omc_datarecon.h). rlib too, so the runtime root can
 # depend on it and `cargo build -p openmodelica_result_capi` works on stable.
 [package]
 name = "openmodelica_result_capi"
@@ -17,6 +18,7 @@ crate-type = ["rlib", "cdylib"]
 vfs = ["openmodelica_result_files/vfs"]
 
 [dependencies]
+openmodelica_datarecon = { path = "../openmodelica_datarecon" }
 openmodelica_result_files = { path = "../openmodelica_result_files", default-features = false }
 openmodelica_arrow_writer = { path = "../openmodelica_arrow_writer" }
 openmodelica_mat_writer = { path = "../openmodelica_mat_writer" }

@@ -1,0 +1,80 @@
+// name:     RecordNestedModifier
+// keywords: record, function, modifier, default value, #19466
+// status:   correct
+// teardown_command: rm -rf RecordNestedModifier.M* RecordNestedModifier_*
+//
+// The declarations of a record with the same modified fields share one
+// constructor. Its default values use the modified fields.
+//
+
+loadString("
+package RecordNestedModifier
+  record Inner
+    parameter Real a = 0;
+    parameter Real b = 2*a;
+  end Inner;
+
+  record R1
+    parameter Inner i(a = 1);
+  end R1;
+
+  record R2
+    parameter Inner i(a = 10);
+  end R2;
+
+  record R3
+    parameter Real k = 5;
+    parameter Inner i(a = k);
+  end R3;
+
+  function f1
+    input Real u;
+    output Real y;
+  protected
+    R1 r;
+  algorithm
+    y := u + r.i.b;
+  end f1;
+
+  function f2
+    input Real u;
+    output Real y;
+  protected
+    R2 r;
+  algorithm
+    y := u + r.i.b;
+  end f2;
+
+  function f3
+    input Real u;
+    output Real y;
+  protected
+    R3 r;
+    R3 s(k = 7);
+  algorithm
+    y := u + r.i.b + 100*s.i.b;
+  end f3;
+
+  model M
+    Real y1 = f1(time);
+    Real y2 = f2(time);
+    Real y3 = f3(time);
+  end M;
+end RecordNestedModifier;
+"); getErrorString();
+simulate(RecordNestedModifier.M); getErrorString();
+{val(y1, 0), val(y2, 0), val(y3, 0)}; // {2, 20, 1410}
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordNestedModifier.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordNestedModifier.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {2.0, 20.0, 1410.0}
+// endResult

@@ -80,6 +80,7 @@ import InteractiveUtil;
 import JSON;
 import List;
 import NFApi;
+import NFInstContext;
 import NFInteractive;
 import NFScriptVariables;
 import Parser;
@@ -260,12 +261,15 @@ protected function evaluate2
   output String outString;
 protected
   String str, str_1;
+  Option<Boolean> api_mode = getGlobalRoot(Global.nfApiMode);
 algorithm
   try /* Stack overflow */
     outString := NFInteractive.evaluate(inStatement);
   else
     str := "";
     str_1 := "";
+    NFInstContext.restoreApiMode(api_mode);
+    NFApi.releaseScopes(api_mode);
     Memory.collect();
     str := StackOverflow.getReadableMessage();
     if Testsuite.isRunning() then
@@ -343,6 +347,9 @@ algorithm
 
     Absyn.CREF_IDENT(name = old_id, subscripts = {}) := oldName;
     Absyn.CREF_IDENT(name = new_id, subscripts = {}) := newName;
+    if old_id <> new_id then
+      NFApi.checkNameUnused(AbsynUtil.suffixPath(classPath, new_id), program);
+    end if;
     (program, paths) := NFApi.renameComponent(classPath, old_id, new_id, program);
   else
   end try;
@@ -368,6 +375,9 @@ algorithm
     end if;
 
     cl := ProgramUtil.getPathedClassInProgram(classPath, program);
+    if not AbsynUtil.crefEqual(oldName, newName) then
+      NFApi.checkNameUnused(AbsynUtil.suffixPath(classPath, AbsynUtil.crefFirstIdent(newName)), program);
+    end if;
     cl := renameComponentInClass(cl, oldName, newName);
     w := ProgramUtil.buildWithin(AbsynUtil.makeFullyQualified(classPath));
     program := ProgramUtil.updateProgram(Absyn.PROGRAM({cl}, w), program);
@@ -2073,7 +2083,7 @@ algorithm
   try
     SOME(Absyn.EXTENDS(elementArg = ext_mod)) :=
       InteractiveUtil.getPathedExtendsInProgram(classPath, extendsPath, program);
-    result := ValuesMake.makeCodeTypeNameStr(Dump.printExpStr(getModificationValue(ext_mod, modifierPath)));
+    result := ValuesMake.makeCodeTypeNameStr(InteractiveUtil.getModificationValueStr(ext_mod, modifierPath));
   else
     result := ValuesMake.makeCodeTypeNameStr("");
   end try;
@@ -2837,16 +2847,61 @@ algorithm
 end isPartial;
 
 public function isReplaceable
-  "Returns true if the referenced element is replaceable, otherwise false."
+  "Returns true if the referenced element is replaceable, otherwise false.
+   The element can be inherited."
   input Absyn.Path path;
   input Absyn.Program program;
-  output Boolean res;
+  input list<Absyn.Path> visited = {} "the paths of the derived classes";
+  output Boolean res = false;
+protected
+  Absyn.Path cls_path, base_path;
+  String name;
+  list<Absyn.ElementSpec> extends_specs = {};
+  list<Absyn.ElementArg> args;
 algorithm
   try
     res := AbsynUtil.isElementReplaceable(InteractiveUtil.getPathedElementInProgram(path, program));
+    return;
   else
-    res := false;
   end try;
+
+  // Stop at classes that extend themselves.
+  if not AbsynUtil.pathIsQual(path) or List.isMemberOnTrue(path, visited, AbsynUtil.pathEqual) then
+    return;
+  end if;
+
+  cls_path := AbsynUtil.stripLast(path);
+  name := AbsynUtil.pathLastIdent(path);
+
+  try
+    extends_specs := InteractiveUtil.getExtendsElementspecInClass(ProgramUtil.getPathedClassInProgram(cls_path, program));
+  else
+  end try;
+
+  for spec in extends_specs loop
+    Absyn.ElementSpec.EXTENDS(path = base_path, elementArg = args) := spec;
+
+    for arg in args loop
+      () := match arg
+        case Absyn.ElementArg.REDECLARATION()
+          guard AbsynUtil.elementSpecName(arg.elementSpec) == name
+          algorithm
+            res := AbsynUtil.isReplaceableKeyword(arg.redeclareKeywords);
+            return;
+          then
+            ();
+
+        else ();
+      end match;
+    end for;
+
+    base_path := NFApi.mkFullyQual(program, cls_path, base_path);
+    res := isReplaceable(AbsynUtil.suffixPath(base_path, name), program, path :: visited);
+
+    if res then
+      return;
+    end if;
+  end for;
 end isReplaceable;
 
 public function isRedeclare
@@ -3469,6 +3524,7 @@ algorithm
     cdef as Absyn.CLASS(info=SOURCEINFO(fileName=filename)) :=
       ProgramUtil.getPathedClassInProgram(classPath, program);
     info := SOURCEINFO(filename, false, 0, 0, 0, 0, 0.0);
+    NFApi.checkNameUnused(AbsynUtil.suffixPath(classPath, componentName), program);
 
     annotation_ := InteractiveUtil.makeCommentFromArgs(commentExp, annotationExp);
     modification := InteractiveUtil.makeModifierFromArgs(bindingExp, modifier, info);
@@ -5394,7 +5450,7 @@ protected function getUsesAnnotationString2
 algorithm
   strs := match eltArgs
     local
-      list<Absyn.ElementArg> xs;
+      list<Absyn.ElementArg> xs, elts;
       String name,  version;
       list<tuple<Absyn.Path,String,list<String>,Boolean>> ss;
       Absyn.Info info;
@@ -5403,10 +5459,10 @@ algorithm
     case {} then {};
 
     case Absyn.MODIFICATION(path = Absyn.IDENT(name = name),
-      modification=SOME(Absyn.CLASSMOD(elementArgLst={
-        Absyn.MODIFICATION(path = Absyn.IDENT(name="version"),modification = omod)
-      })), info=info)::xs
+      modification=SOME(Absyn.CLASSMOD(elementArgLst=elts)), info=info)::xs
+      guard List.any(elts, isVersionModification)
       algorithm
+        Absyn.MODIFICATION(modification = omod) := List.find(elts, isVersionModification);
         version := match omod
           case SOME(Absyn.CLASSMOD(eqMod=Absyn.EQMOD(exp=Absyn.EXPRESSIONCOMMENT(exp=Absyn.STRING(version))))) then version;
           case SOME(Absyn.CLASSMOD(eqMod=Absyn.EQMOD(exp=Absyn.STRING(version)))) then version;
@@ -5425,6 +5481,16 @@ algorithm
 
     end match;
 end getUsesAnnotationString2;
+
+protected function isVersionModification
+  input Absyn.ElementArg arg;
+  output Boolean isVersion;
+algorithm
+  isVersion := match arg
+    case Absyn.MODIFICATION(path = Absyn.IDENT(name = "version")) then true;
+    else false;
+  end match;
+end isVersionModification;
 
 public function getUsedVersion
   "Returns the version of a library that the given class uses based on its uses-annotation."
@@ -6843,7 +6909,11 @@ algorithm
     /* No package with same filename */
     case Absyn.PROGRAM()
       algorithm
-        p.classes := {ProgramUtil.getPathedClassInProgram(classpath, p)};
+        cdef := ProgramUtil.getPathedClassInProgram(classpath, p);
+        filename1 := AbsynUtil.classFilename(cdef);
+        // A file may contain several top-level classes, MLS 3.7 section 13.5.
+        p.classes := if AbsynUtil.pathIsIdent(classpath) then
+          list(c for c guard AbsynUtil.classFilename(c) == filename1 in p.classes) else {cdef};
         p.within_ := ProgramUtil.buildWithin(classpath);
       then p;
   end matchcontinue;

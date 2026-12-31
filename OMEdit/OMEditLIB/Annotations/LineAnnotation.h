@@ -153,8 +153,9 @@ public:
   void updateTransistion();
   void setProperties(const QString& condition, const bool immediate, const bool rest, const bool synchronize, const int priority);
 
-  static QColor findLineColorForConnection(Element *pComponent);
+  static QColor findLineColorForConnection(ModelInstance::Model *pModel);
   void clearCollidingConnections();
+  void setConnectionSet(const QString &connectionSet) {mConnectionSet = connectionSet;}
   void handleCollidingConnections();
 private:
   ModelInstance::Line *mpLine;
@@ -181,6 +182,7 @@ private:
   QString mAlpha;
   OMSModel::ConnectionType mOMSConnectionType;
   bool mActiveState;
+  QString mConnectionSet;
   QVector<Element*> mCollidingConnectorElements;
   QVector<LineAnnotation*> mCollidingConnections;
 public slots:
@@ -319,6 +321,7 @@ private:
   QList<QSpinBox*> createSpinBoxes(const QStringList &arrayIndexes);
   QSpinBox* createSpinBox(QString arrayIndex, int position, int length);
   static QString createElementNameFromLayout(QHBoxLayout *pLayout);
+  static QString arrayOfUnknownSize(Element *pElement, Element *pRootElement, const QList<QSpinBox*> &elementSpinBoxList, const QList<QSpinBox*> &rootElementSpinBoxList);
   static QString getElementConnectionName(GraphicsView *pGraphicsView, ExpandableConnectorTreeView *pExpandableConnectorTreeView, QHBoxLayout *pConnectionHorizontalLayout,
                                           Element *pElement1, Element *pRootElement1, QList<QSpinBox*> elementSpinBoxList1, QList<QSpinBox*> rootElementSpinBoxList1,
                                           Element *pElement2, Element *pRootElement2, QList<QSpinBox*> elementSpinBoxList2, QList<QSpinBox*> rootElementSpinBoxList2);

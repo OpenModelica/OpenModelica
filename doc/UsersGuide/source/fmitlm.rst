@@ -74,14 +74,14 @@ and, for FMI 3.0, Scheduled Execution).
      - yes
      - yes
    * - Serialize FMU state
-     - no
-     - no
+     - yes
+     - yes
      - yes
      - yes
      - yes
    * - Directional derivatives
      - cond
-     - exp
+     - cond
      - cond
      - cond
      - cond
@@ -132,10 +132,9 @@ Legend:
 
 - ``yes`` / ``no`` — the capability flag is exported as ``true`` / ``false``.
 - ``cond`` — exported as ``true`` only when a symbolic directional-derivative
-  Jacobian is available, i.e. not disabled via
-  :ref:`-d=disableDirectionalDerivatives<omcflag-debug-disableDirectionalDerivatives>`.
-- ``exp`` — only enabled with the experimental flag ``-d=fmuExperimental``
-  (``false`` by default). In FMI 3.0 these state features are always enabled.
+  Jacobian is available. The default is ``false``, because
+  :ref:`-d=disableDirectionalDerivatives<omcflag-debug-disableDirectionalDerivatives>`
+  is on. Use ``-d=-disableDirectionalDerivatives`` to export the derivatives.
 - ``wip`` — in active development; currently exported as ``false``.
 - ``—`` — not applicable to this interface type or FMI version.
 
@@ -215,6 +214,11 @@ root finding, as in the simulation, and Forward Euler by bisection between the
 two ends of the step. The FMU handles the event at that time. An FMI 3.0 FMU
 that is used with Event Mode and early return stops there instead.
 
+The FMU state from ``fmi2GetFMUstate`` or ``fmi3GetFMUState`` has the values of all
+variables, but not the history of CVODE. After the state is set again, CVODE starts as
+after an event. So the results are not identical to the first run, but the difference is
+within the tolerance. Forward Euler has no history and gives identical results.
+
 The FMU carries the SUNDIALS sources in ``sources/3rdParty``. Built for the platform
 OpenModelica runs on, it links the SUNDIALS libraries of the OpenModelica installation
 instead. The sources are listed with the other source files of the FMU, so an importer
@@ -234,6 +238,18 @@ following commands:
 The FMU BouncingBall.fmu will have a new file BouncingBall_flags.json in its resources
 directory. By manually changing its content users can change the solver method without
 recompiling the FMU.
+
+CVODE also uses these simulation flags, for example with
+``--fmiFlags=s:cvode,initialStepSize:1e-6,maxIntegrationOrder:2``:
+
+* :ref:`cvodeLinearMultistepMethod <simflag-cvodeLinearMultistepMethod>`
+* :ref:`cvodeNonlinearSolverIteration <simflag-cvodeNonlinearSolverIteration>`
+* :ref:`initialStepSize <simflag-initialStepSize>`
+* :ref:`jacobianNominalFactor <simflag-jacobianNominalFactor>`
+* :ref:`maxIntegrationOrder <simflag-maxIntegrationOrder>`
+
+The relative tolerance is the one that the importer sets, or the tolerance of the
+experiment annotation.
 
 The BouncingBall_flags.json for this example is displayed in
 :numref:`BouncingBall-FMI-flags`.
@@ -350,12 +366,13 @@ The platforms are:
 
 * ``native``: the exporting system.
 
-* ``x86_64-linux``, ``aarch64-linux``, ``x86_64-windows``, ``x86_64-darwin`` and
-  ``aarch64-darwin``. The installation must have the FMU libraries of the platform, as the nightly
-  builds have.
+* ``x86_64-linux``, ``aarch64-linux``, ``x86_64-windows``, ``x86_64-darwin``, ``aarch64-darwin``
+  and ``x86_64-freebsd`` (FreeBSD 15). The installation must have the FMU libraries of the
+  platform, as the nightly builds have.
 
 If the model uses an external C library, the library must have a version for each platform, in
-``Resources/Library/linux64``, ``aarch64-linux``, ``win64``, ``darwin64`` or ``aarch64-darwin``.
+``Resources/Library/linux64``, ``aarch64-linux``, ``win64``, ``darwin64``, ``aarch64-darwin`` or
+``x86_64-freebsd``.
 A shared library is copied into the FMU, next to the binary of the model, unless
 :ref:`--fmuRuntimeDepends=none<omcflag-fmuRuntimeDepends>` is set. OpenModelica has LAPACK for all
 the platforms.
@@ -455,7 +472,7 @@ Then cross compile the sources with a suitable toolchain file.
   # Optional: Work inside interactive Docker container
   docker run --rm -it \
     -v $PWD:/fmu \
-    -v $OPENMODELICAHOME/include/omc/FMI2:/fmiInclude \
+    -v $OPENMODELICAHOME/include/omc/c/fmi:/fmiInclude \
     -w/fmu \
     ghcr.io/openmodelica/crossbuild:v1.28.0 bash
 
@@ -486,8 +503,8 @@ of several FMUs, the recommended tool to do that is OMSimulator, see the
 :ref:`OMSimulator documentation<omsimulator-documentation>` and
 :ref:`omedit-graphical-modelling` for further information.
 
-FMI Import - Non-Standard Modelica Model
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+FMI Import - Modelica Model
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 FMI Import allows to use an FMU, generated according to the FMI for Model
 Exchange 2.0 standard, as a component in a Modelica model. This can be
@@ -501,23 +518,10 @@ imported as Modelica models. Also, the current implementation of FMU import in
 OpenModelica is still somewhat experimental and not guaranteed to work in all
 cases. However, if the FMU-ME you want to import was exported from a Modelica model
 and only represents continuous time dynamic behavior, it should work without problems
-when imported as a Modelica block.
+when imported as a Modelica block. The imported model calls functions of the
+OpenModelica runtime, so other Modelica tools can not use it.
 
-Please also note that the current implementation of FMI Import in OpenModelica
-is based on a built-in wrapper that uses a `reinit()` statement in an algorithm
-section. This is not allowed by the Modelica Language Specification, so it is
-necessary to set the compiler to accept this non-standard construct by setting
-the :ref:`--allowNonStandardModelica=reinitInAlgorithms<omcflag-allowNonStandardModelica>`
-compiler flag.
-In OMEdit, you can set this option by activating the *Enable FMU Import* checkbox in the
-*Tools | Options | Simulation | Translation Flags* tab. This will generate a warning during
-compilation, as there is no guarantee that the imported model using this feature
-can be ported to other Modelica tools; if you want to use a model that contains
-imported FMUs in another Modelica tool, you should rely on the other tool's import
-feature to generate the Modelica blocks corresponding to the FMUs.
-
-After setting the :ref:`--allowNonStandardModelica<omcflag-allowNonStandardModelica>`
-flag, to import the FMU package use the OpenModelica command importFMU,
+To import the FMU package use the OpenModelica command importFMU,
 
 .. omc-mos ::
   :parsed:

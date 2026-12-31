@@ -46,6 +46,6 @@ system("awk '$2 == \"z[3]\"' init.txt", "bounds.log"); readFile("bounds.log");
 // true
 // true
 // 0
-// "rAlg z[3] Real continuous hideResult=false min=-1.0 max=0.5
+// "rAlg z[3] Real continuous useNominal hideResult=false min=-1.0 max=0.5 nominal=1.0
 // "
 // endResult

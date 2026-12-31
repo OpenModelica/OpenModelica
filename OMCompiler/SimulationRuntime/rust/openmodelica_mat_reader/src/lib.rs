@@ -636,6 +636,11 @@ impl MatReader {
                         && read_exact_vec(&mut file, hdr.namelen as usize).is_ok_and(|n| n == b"enumerations\0")
                     {
                         reader.enumerations = read_enumerations(&mut file, &hdr);
+                    } else if binTrans && reader.nrows == 0 && reader.nvar > 0 {
+                        // The writer stores the number of rows at the end of the simulation.
+                        let end = file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
+                        let row_size = reader.nvar as u64 * reader.elem_size();
+                        reader.nrows = (end.saturating_sub(reader.var_offset) / row_size) as usize;
                     }
                 }
                 _ => unreachable!(),
@@ -1013,6 +1018,25 @@ mod tests {
         let r = MatReader::open(path.to_str().unwrap()).unwrap();
         assert_eq!(r.var_type(r.find_var("m").unwrap()), "enumeration");
         assert_eq!(r.enumeration(r.find_var("m").unwrap()), None);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn unfinished_file() {
+        let path = std::env::temp_dir().join("omc_mat_reader_unfinished.mat");
+        result_file(&path, &[], false);
+        let name = path.to_str().unwrap();
+        let finished = MatReader::open(name).unwrap();
+        let (rows, data) = (finished.nrows, finished.var_offset as usize);
+        assert!(rows > 1);
+        let row_size = finished.nvar * finished.elem_size() as usize;
+        let mut bytes = std::fs::read(&path).unwrap();
+        let ncols = data - b"data_2\0".len() - 12;
+        bytes[ncols..ncols + 4].fill(0);
+        for (cut, expected) in [(0, rows), (4, rows - 1), (rows * row_size, 0)] {
+            std::fs::write(&path, &bytes[..data + rows * row_size - cut]).unwrap();
+            assert_eq!(MatReader::open(name).unwrap().nrows, expected);
+        }
         let _ = std::fs::remove_file(&path);
     }
 

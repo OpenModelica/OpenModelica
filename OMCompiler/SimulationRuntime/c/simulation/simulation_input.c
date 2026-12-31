@@ -430,13 +430,13 @@ static void read_var_dimension(const omc_init_bin *bin, const omc_init_bin_varia
 /**
  * @brief Check if a variable should be filtered from the output.
  *
- * Protected variables and variables with HideResult=true are filtered, unless
- * -emit_protected (not for encrypted variables) or -ignoreHideResult says
- * otherwise.
+ * Protected variables (unless they have HideResult=false) and variables with
+ * HideResult=true are filtered, unless -emit_protected (not for encrypted
+ * variables) or -ignoreHideResult says otherwise.
  */
 static modelica_boolean shouldFilterOutput(const omc_init_bin_variable *v)
 {
-  int isProtected = (v->flags & OMC_INIT_BIN_PROTECTED) != 0;
+  int isProtected = (v->flags & OMC_INIT_BIN_PROTECTED) != 0 && v->hideResult != OMC_INIT_BIN_HIDE_RESULT_FALSE;
   int hideResult = v->hideResult == OMC_INIT_BIN_HIDE_RESULT_TRUE;
   int shouldFilter = isProtected || hideResult;
 
@@ -767,13 +767,49 @@ static hash_string_string* parseOverrides(const char *override, const char *over
   return overrides;
 }
 
+#define OVERRIDE_NUMBER_SIZE 24
+
+/**
+ * @brief The number of an -override value: the value itself, or the position
+ * of an enumeration literal, with or without the name of its type, which is
+ * written to `number`. NULL if the value is not valid.
+ */
+static const char* overrideNumber(const omc_init_bin *bin, const omc_init_bin_variable *v, const char *value, char number[OVERRIDE_NUMBER_SIZE])
+{
+  const size_t n = strlen(value);
+  size_t i, k;
+  char *end;
+
+  if ((v->flags & OMC_INIT_BIN_ARRAY) || (v->baseType != OMC_INIT_BIN_REAL && v->baseType != OMC_INIT_BIN_INTEGER && v->baseType != OMC_INIT_BIN_ENUMERATION)) {
+    return value;
+  }
+  for (i = 0; v->baseType == OMC_INIT_BIN_ENUMERATION && i < bin->numEnumerations; i++) {
+    const omc_init_bin_enumeration *e = &bin->enumerations[i];
+    for (k = 0; 0 == strcmp(e->name, v->declaredType) && k < e->numLiterals; k++) {
+      const char *literal = omc_init_bin_literal(bin, e->firstLiteral + k);
+      const size_t m = strlen(literal);
+      if (n >= m && 0 == strcmp(value + n - m, literal) && (n == m || value[n - m - 1] == '.')) {
+        snprintf(number, OVERRIDE_NUMBER_SIZE, "%zu", k + 1);
+        return number;
+      }
+    }
+  }
+  strtod(value, &end);
+  while (isspace((unsigned char) *end)) end++;
+  if ((end == value || *end) && strcmp(value, "true") && strcmp(value, "false")) {
+    raiseStreamPrint(NULL, "Invalid value in override flag: %s=%s", v->name, value);
+    return NULL;
+  }
+  return value;
+}
+
 /**
  * @brief The start value given with -override for `v`, or NULL.
  *
  * Marks the override as used; a variable that cannot be changed keeps its
- * start value and gets a warning.
+ * start value and gets a warning. The value may be in `number`.
  */
-static const char* overrideValue(hash_string_string *overrides, hash_string_long **uses, const omc_init_bin_variable *v)
+static const char* overrideValue(const omc_init_bin *bin, hash_string_string *overrides, hash_string_long **uses, const omc_init_bin_variable *v, char number[OVERRIDE_NUMBER_SIZE])
 {
   const char *value = findHashStringStringNull(overrides, v->name);
   if (!value) {
@@ -788,6 +824,10 @@ static const char* overrideValue(hash_string_string *overrides, hash_string_long
     return NULL;
   }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "override %s = %s", v->name, value);
+  value = overrideNumber(bin, v, value, number);
+  if (!value) {
+    return NULL;
+  }
   if (v->classType == OMC_INIT_BIN_REAL_PARAMETER || v->classType == OMC_INIT_BIN_INTEGER_PARAMETER) {
     if (fabs(atof(value)) < 1e-6) {
       warningStreamPrint(OMC_LOG_STDOUT, 0,
@@ -797,6 +837,64 @@ static const char* overrideValue(hash_string_string *overrides, hash_string_long
     }
   }
   return value;
+}
+
+static modelica_boolean isAliasClass(const omc_init_bin_variable *v)
+{
+  return v->classType == OMC_INIT_BIN_REAL_ALIAS || v->classType == OMC_INIT_BIN_INTEGER_ALIAS ||
+         v->classType == OMC_INIT_BIN_BOOLEAN_ALIAS || v->classType == OMC_INIT_BIN_STRING_ALIAS;
+}
+
+/**
+ * @brief The start value of the target of a negated alias, or NULL.
+ */
+static const char* negatedStart(const omc_init_bin_variable *v, const char *value, char *buffer, size_t size)
+{
+  char *end;
+  double d;
+
+  if (v->baseType == OMC_INIT_BIN_BOOLEAN) {
+    return strcmp(value, "true") && strcmp(value, "1") ? "true" : "false";
+  }
+  d = strtod(value, &end);
+  while (isspace((unsigned char) *end)) end++;
+  if (end == value || *end) {
+    return NULL;
+  }
+  snprintf(buffer, size, "%.17g", -d);
+  return buffer;
+}
+
+/**
+ * @brief Move the overrides of alias variables to the variables they refer to.
+ *
+ * An alias variable has no start value of its own.
+ */
+static void moveAliasOverrides(const omc_init_bin *bin, hash_string_string **overrides, hash_string_long **uses)
+{
+  size_t i;
+  for (i = 0; i < bin->numVariables; i++) {
+    const omc_init_bin_variable *v = &bin->variables[i];
+    const char *value, *old;
+    char number[OVERRIDE_NUMBER_SIZE], buffer[32];
+    if (!isAliasClass(v) || !(value = overrideValue(bin, *overrides, uses, v, number))) {
+      continue;
+    }
+    if (v->alias == OMC_INIT_BIN_NEGATED_ALIAS && !(value = negatedStart(v, value, buffer, sizeof(buffer)))) {
+      raiseStreamPrint(NULL, "Invalid value in override flag: %s=%s", v->name, findHashStringStringNull(*overrides, v->name));
+      return;
+    }
+    old = findHashStringStringNull(*overrides, v->aliasVariable);
+    if (old) {
+      hash_string_string *res;
+      warningStreamPrint(OMC_LOG_STDOUT, 0, "You are overriding variable: %s=%s again with %s=%s.", v->aliasVariable, old, v->name, findHashStringStringNull(*overrides, v->name));
+      HASH_FIND_STR(*overrides, v->aliasVariable, res);
+      free((void*) res->val);
+      res->val = omc_strdup(value);
+    } else {
+      addHashStringString(overrides, v->aliasVariable, value);
+    }
+  }
 }
 
 static void read_experiment(SIMULATION_INFO* simulationInfo, const omc_init_bin_experiment *de, modelica_boolean useFlags)
@@ -842,6 +940,22 @@ static void read_experiment(SIMULATION_INFO* simulationInfo, const omc_init_bin_
   messageClose(OMC_LOG_SIMULATION);
 }
 
+/**
+ * @brief The name of the init file: -f, else -inputPath, else the resources
+ * directory of an FMU, else the working directory. The caller frees it.
+ */
+static char* getInitFileName(MODEL_DATA *modelData)
+{
+  if (omc_flag[FLAG_F]) {
+    return omc_strdup(omc_flagValue[FLAG_F]);
+  } else if (omc_flag[FLAG_INPUT_PATH]) {
+    return omc_asprintf("%s/%s_init.bin", omc_flagValue[FLAG_INPUT_PATH], modelData->modelFilePrefix);
+  } else if (modelData->resourcesDir) {
+    return omc_asprintf("%s/%s_init.bin", modelData->resourcesDir, modelData->modelFilePrefix);
+  }
+  return omc_asprintf("%s_init.bin", modelData->modelFilePrefix);
+}
+
 void readModelSizes(MODEL_DATA* modelData, const omc_init_bin_model* md)
 {
   modelData->nStatesArray = md->numberOfContinuousStates;
@@ -869,8 +983,9 @@ void readModelSizes(MODEL_DATA* modelData, const omc_init_bin_model* md)
   modelData->nRelations = md->numberOfRelations;
   modelData->nMathEvents = md->numberOfMathEvents;
   modelData->nExtObjs = md->numberOfExternalObjects;
-  modelData->modelDataXml.nFunctions = md->numberOfFunctions;
-  modelData->modelDataXml.nEquations = md->numberOfEquations;
+  modelData->modelDataXml = (MODEL_DATA_XML) {
+    .fileName = getInitFileName(modelData), .nFunctions = md->numberOfFunctions, .nEquations = md->numberOfEquations
+  };
   modelData->nMixedSystems = md->numberOfMixedSystems;
   modelData->nLinearSystems = md->numberOfLinearSystems;
   modelData->nNonLinearSystems = md->numberOfNonLinearSystems;
@@ -1127,35 +1242,16 @@ static void read_alias(const omc_init_bin *bin, const omc_init_bin_variable *v, 
   }
 }
 
-/**
- * @brief The name of the init file: -f, else -inputPath, else the resources
- * directory of an FMU, else the working directory.
- */
-static const char* getInitFileName(MODEL_DATA *modelData)
-{
-  const char *filename;
-  if (omc_flag[FLAG_F]) {
-    return omc_flagValue[FLAG_F];
-  }
-  if (omc_flag[FLAG_INPUT_PATH]) {
-    GC_asprintf(&filename, "%s/%s_init.bin", omc_flagValue[FLAG_INPUT_PATH], modelData->modelFilePrefix);
-  } else if (modelData->resourcesDir) {
-    GC_asprintf(&filename, "%s/%s_init.bin", modelData->resourcesDir, modelData->modelFilePrefix);
-  } else {
-    GC_asprintf(&filename, "%s_init.bin", modelData->modelFilePrefix);
-  }
-  return filename;
-}
-
 static void load_init_bin(omc_init_bin *bin, MODEL_DATA *modelData, threadData_t *threadData)
 {
-  const char *filename = getInitFileName(modelData);
+  char *filename = getInitFileName(modelData);
 
   if (omc_init_bin_load_file(bin, filename)) {
     char msg[sizeof(bin->error)];
     memcpy(msg, bin->error, sizeof(msg));
     omc_init_bin_free(bin);
     raiseStreamPrint(threadData, "Failed to read the init file: %s", msg);
+    free(filename);
     return;
   }
   if (strcmp(modelData->modelGUID, bin->model.guid)) {
@@ -1164,8 +1260,28 @@ static void load_init_bin(omc_init_bin *bin, MODEL_DATA *modelData, threadData_t
     omc_init_bin_free(bin);
     raiseStreamPrint(threadData, "GUID: %s from input data file: %s does not match the GUID compiled in the model: %s",
         guid, filename, modelData->modelGUID);
-    return;
   }
+  free(filename);
+}
+
+char* readOmcVersion(MODEL_DATA* modelData, threadData_t* threadData)
+{
+  static const char compiler[] = "OpenModelica Compiler ";
+  omc_init_bin bin;
+  const char *version;
+  char *res;
+
+  load_init_bin(&bin, modelData, threadData);
+  if (OMC_ERROR_RAISED()) {
+    return NULL;
+  }
+  version = bin.model.generationTool;
+  if (0 == strncmp(version, compiler, sizeof(compiler) - 1)) {
+    version += sizeof(compiler) - 1;
+  }
+  res = omc_strdup(version);
+  omc_init_bin_free(&bin);
+  return res;
 }
 
 static void reset_start(const omc_init_bin *bin, const omc_init_bin_variable *v, base_array_t *start)
@@ -1270,10 +1386,16 @@ void read_input(MODEL_DATA* modelData, SIMULATION_INFO* simulationInfo, modelica
     simulationInfo->sensitivityMatrix = (modelica_real*) calloc(modelData->nSensitivityVars - modelData->nSensitivityParamVars, sizeof(modelica_real));
   }
 
+  if (overrides) {
+    moveAliasOverrides(&bin, &overrides, &overridesUses);
+    gCommandLineOverrides = overrides;
+  }
+
   for (i = 0; i < bin.numVariables; i++) {
     const omc_init_bin_variable *v = &bin.variables[i];
     size_t k = i - bin.classStart[v->classType];
-    const char *start = overrides && v->classType != OMC_INIT_BIN_REAL_SENSITIVITY ? overrideValue(overrides, &overridesUses, v) : NULL;
+    char number[OVERRIDE_NUMBER_SIZE];
+    const char *start = overrides && v->classType != OMC_INIT_BIN_REAL_SENSITIVITY && !isAliasClass(v) ? overrideValue(&bin, overrides, &overridesUses, v, number) : NULL;
     switch (v->classType) {
       case OMC_INIT_BIN_REAL_STATE:
       case OMC_INIT_BIN_REAL_DERIVATIVE:

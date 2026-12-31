@@ -80,7 +80,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.INSTANCE,
   Flags.CACHE,
   Flags.TEARING_COST,
-  Flags.TAIL,
+  Flags.DUMP_BACKEND_CLOCKS,
   Flags.LOOKUP,
   Flags.PATTERNM_SKIP_FILTER_UNUSED_AS_BINDINGS,
   Flags.PATTERNM_ALL_INFO,
@@ -247,8 +247,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.ZMQ_LISTEN_TO_ALL,
   Flags.DUMP_CONVERSION_RULES,
   Flags.PRINT_RECORD_TYPES,
-  Flags.DUMP_SIMPLIFY,
-  Flags.DUMP_BACKEND_CLOCKS
+  Flags.DUMP_SIMPLIFY
 };
 
 protected
@@ -729,13 +728,15 @@ protected function parseFlag
   input String inFlagPrefix = "";
 protected
   String flag;
-  list<String> values;
   String value;
   Boolean missing_value;
+  Integer pos;
 algorithm
-  flag :: values := System.strtok(inFlag, "=");
-  value := stringAppendList(values);
-  missing_value := stringEmpty(value) and not StringUtil.endsWith(inFlag, "=");
+  // Only the first = is the separator, the value can have more of them.
+  pos := System.stringFind(inFlag, "=");
+  missing_value := pos < 1;
+  flag := if missing_value then inFlag else substring(inFlag, 1, pos);
+  value := if missing_value or pos + 1 == stringLength(inFlag) then "" else substring(inFlag, pos + 2, stringLength(inFlag));
   restArgs := parseConfigFlag(flag, value, inFlags, restArgs, inFlagPrefix, missing_value, ignoreUnknown);
 end parseFlag;
 
@@ -1059,7 +1060,9 @@ algorithm
         strs := splitCSV(inValue);
         false := listEmpty(strs);
         for str in strs loop
-          true := listMember(str, flags);
+          (et, i) := splitTargetLevel(str);
+          true := listMember(et, flags);
+          true := i < 0 or not listMember(et, {"None", "Cpp", "wasm-jit"});
         end for;
       then Flags.STRING_LIST_FLAG(strs);
 
@@ -1990,6 +1993,21 @@ public function configFlagName
 algorithm
   Flags.CONFIG_FLAG(name = name) := inFlag;
 end configFlagName;
+
+public function splitTargetLevel
+  "Splits a --simCodeTarget like llvm-O3 into llvm and 3. The level is -1 if it
+   has none."
+  input String target;
+  output String name = target;
+  output Integer level = -1;
+algorithm
+  for i in 0:3 loop
+    if StringUtil.endsWith(target, "-O" + intString(i)) then
+      name := substring(target, 1, stringLength(target) - 3);
+      level := i;
+    end if;
+  end for;
+end splitTargetLevel;
 
 protected function isSomeStringOption
   input Option<Flags.ValidOptions> options;

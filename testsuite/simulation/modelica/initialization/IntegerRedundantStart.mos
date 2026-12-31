@@ -1,0 +1,43 @@
+// name:     IntegerRedundantStart
+// keywords: initialization, Integer, overdetermined
+// status:   correct
+//
+// The redundant initial equation is r = a/b*2*pi. It must not be used for the
+// Integer b, because the rounded value is 365.
+//
+
+loadString("
+model IntegerRedundantStart
+  parameter Integer d = 186, n = 366;
+  Integer a(start = d, fixed = true);
+  Integer b(start = n, fixed = true);
+  Real r(start = d/n*2*3.141592653589793, fixed = true);
+equation
+  when sample(1, 1) then
+    a = pre(a) + 1;
+  end when;
+  when time > 3 then
+    b = 365;
+  end when;
+  r = a/b*2*3.141592653589793;
+end IntegerRedundantStart;
+"); getErrorString();
+simulate(IntegerRedundantStart, stopTime = 3.5); getErrorString();
+{val(a, 0), val(b, 0), val(a, 3.5), val(b, 3.5)};
+abs(val(r, 0) - 186/366*2*3.141592653589793) < 1e-12;
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "IntegerRedundantStart_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 3.5, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'IntegerRedundantStart', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: The initial conditions are over specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// {186.0, 366.0, 189.0, 365.0}
+// true
+// endResult

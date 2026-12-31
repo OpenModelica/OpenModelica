@@ -1,0 +1,36 @@
+// name:     AssertOnce
+// keywords: assert, warning, initialization
+// status:   correct
+//
+// The initial system and the simulation share the assert: one message.
+//
+
+loadString("
+model AssertOnce
+  parameter Real pMax = 100;
+  Real p = 420;
+  Real x(start = 0, fixed = true);
+  Integer n(start = 0, fixed = true);
+equation
+  der(x) = p;
+  when x > 5 then
+    n = pre(n) + 1;
+  end when;
+  assert(p < pMax, \"The pressure is too high\", AssertionLevel.warning);
+end AssertOnce;
+"); getErrorString();
+echo(false);
+r := simulate(AssertOnce);
+msg := r.messages;
+parts := strtok(stringReplace(msg, "The pressure is too high", "#"), "#");
+echo(true);
+getErrorString();
+size(parts, 1) - 1;
+
+// Result:
+// true
+// ""
+// true
+// ""
+// 1
+// endResult

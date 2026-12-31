@@ -129,7 +129,6 @@ uniontype Shared "Data shared for all equation-systems"
     list< .DAE.ClassAttributes> classAttrs  "class attributes (Optimica extension)";
     .AvlTreePathFunction.Tree functionTree          "functions for Backend";
     EventInfo eventInfo                     "eventInfo";
-    ExternalObjectClasses extObjClasses     "classes of external objects, contains constructor & destructor";
     BackendDAEType backendDAEType           "indicate for what the BackendDAE is used";
     SymbolicJacobians symjacs               "Symbolic Jacobians";
     ExtraInfo info                          "contains extra info that we send around like the model name";
@@ -260,7 +259,6 @@ uniontype Var "variables"
     Option<.DAE.Exp> hideResult "expression from the hideResult annotation";
     Option<SCode.Comment> comment "this contains the comment and annotation from Absyn";
     .DAE.ConnectorType connectorType "flow, stream, unspecified or not connector.";
-    .DAE.VarInnerOuter innerOuter "inner, outer, inner outer or unspecified";
     Boolean unreplaceable "indicates if it is allowed to replace this variable";
     Boolean initNonlinear "indicates if the variable is a nonlinear iteration variable during initialization";
     Boolean encrypted "true if the variable belongs to an encrypted class";
@@ -480,18 +478,6 @@ uniontype WhenOperator
   end NORETCALL;
 end WhenOperator;
 
-public
-type ExternalObjectClasses = list<ExternalObjectClass>
-"classes of external objects stored in list";
-
-public
-uniontype ExternalObjectClass "class of external objects"
-  record EXTOBJCLASS
-    Absyn.Path path "className of external object";
-    .DAE.ElementSource source "origin of equation";
-  end EXTOBJCLASS;
-end ExternalObjectClass;
-
 //
 //  Matching, strong components and StateSets
 //
@@ -660,6 +646,7 @@ uniontype ZeroCrossingSet
   record ZERO_CROSSING_SET
     DoubleEnded.MutableList<ZeroCrossing> zc;
     array<ZeroCrossings.Tree> tree;
+    array<Integer> size "number of zero crossings, counting each iteration";
   end ZERO_CROSSING_SET;
 end ZeroCrossingSet;
 

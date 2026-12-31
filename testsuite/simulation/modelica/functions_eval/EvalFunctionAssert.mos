@@ -1,0 +1,79 @@
+// name:     EvalFunctionAssert
+// keywords: function, evaluation, assert
+// status:   correct
+// teardown_command: rm -rf EvalFunctionAssert_*
+//
+// A function is not replaced by its constant result if it can have a failing
+// assertion.
+
+loadString("
+package EvalFunctionAssert
+  function g
+    input Integer n;
+    output Real y;
+  algorithm
+    assert(n > 10, \"nested call\");
+    y := 5;
+  end g;
+
+  function f
+    input Real u;
+    output Real y;
+  protected
+    Integer n = 3;
+  algorithm
+    y := abs(g(n));
+  end f;
+
+  function h
+    input Real u;
+    output Real y;
+  algorithm
+    if u > 0 then
+      assert(u > 10, \"branch\");
+    end if;
+    y := 5;
+  end h;
+
+  model A
+    Real y = f(3 + time);
+  end A;
+
+  model B
+    Real y = h(3 + time);
+  end B;
+end EvalFunctionAssert;
+"); getErrorString();
+a := simulate(EvalFunctionAssert.A, stopTime = 0, fileNamePrefix = "EvalFunctionAssert_A"); getErrorString();
+{a.resultFile == "", regexBool(a.messages, "nested call")};
+b := simulate(EvalFunctionAssert.B, stopTime = 0, fileNamePrefix = "EvalFunctionAssert_B"); getErrorString();
+{b.resultFile == "", regexBool(b.messages, "branch")};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'EvalFunctionAssert_A', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: EvalFunctionAssert.A
+// LOG_ASSERT        | error   | [<interactive>:7:5-7:34:writable]
+// |                 | |       | The following assertion has been violated in function EvalFunctionAssert.g(n=3)
+// |                 | |       | ((n > 10), n=3) --> \"nested call\"
+// LOG_ASSERT        | info    | simulation terminated by an assertion at initialization
+// "
+// end SimulationResult;
+// ""
+// {true, true}
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'EvalFunctionAssert_B', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: EvalFunctionAssert.B
+// LOG_ASSERT        | error   | [<interactive>:25:7-25:31:writable]
+// |                 | |       | The following assertion has been violated in function EvalFunctionAssert.h(u=3)
+// |                 | |       | ((u > 10.0), u=3) --> \"branch\"
+// LOG_ASSERT        | info    | simulation terminated by an assertion at initialization
+// "
+// end SimulationResult;
+// ""
+// {true, true}
+// endResult

@@ -1174,7 +1174,7 @@ mod tests {
     }
 
     /// The runtime then warns and continues without the equations
-    /// (`equation_info.rs`), as C does for an `_info.json` it cannot parse.
+    /// (`equation_info.rs`), as C does.
     #[test]
     fn broken_equations_are_an_error() {
         assert!(equations(&model(&[2])).unwrap_err().contains("out of range"));

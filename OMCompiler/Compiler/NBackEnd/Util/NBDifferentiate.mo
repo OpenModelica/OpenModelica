@@ -895,7 +895,11 @@ public
       // REC(a, b, c, ...)' = REC(a', b', c', ...)
       case Expression.RECORD() algorithm
         for element in exp.elements loop
-          (element, diffArguments) := differentiateExpression(element, diffArguments);
+          if Type.isString(Expression.typeOf(element)) or Type.isEnumeration(Expression.typeOf(element)) then
+            element := makeZero(Expression.typeOf(element));
+          else
+            (element, diffArguments) := differentiateExpression(element, diffArguments);
+          end if;
           new_elements := element :: new_elements;
         end for;
       then (Expression.RECORD(exp.path, exp.ty, listReverse(new_elements)), diffArguments);
@@ -1058,12 +1062,16 @@ public
     end match;
 
     // Debug entry summary
-    dbg("[dCREF] exp=" + Expression.toString(exp)
-        + " | diffType=" + DifferentiationArguments.diffTypeStr(diffArguments.diffType)
-        + " | scalarized=" + boolString(diffArguments.scalarized)
-        + " | collectAdjoints=" + boolString(diffArguments.collectAdjoints));
+    if Flags.isSet(Flags.DEBUG_ADJOINT) then
+      dbg("[dCREF] exp=" + Expression.toString(exp)
+          + " | diffType=" + DifferentiationArguments.diffTypeStr(diffArguments.diffType)
+          + " | scalarized=" + boolString(diffArguments.scalarized)
+          + " | collectAdjoints=" + boolString(diffArguments.collectAdjoints));
+    end if;
     if isSome(diffArguments.adjoint_map) then
-      dbg("[dCREF] current_grad=" + Expression.toString(diffArguments.current_grad));
+      if Flags.isSet(Flags.DEBUG_ADJOINT) then
+        dbg("[dCREF] current_grad=" + Expression.toString(diffArguments.current_grad));
+      end if;
     end if;
 
     (exp, diffArguments) := match (exp, diffArguments.diffType, diffArguments.diff_map)
@@ -1286,9 +1294,11 @@ public
       algorithm
         strippedCref := ComponentRef.stripSubscriptsAll(exp.cref);
         expCrefSubscripts := ComponentRef.subscriptsAllFlat(exp.cref);
-        dbg("[dCREF:JAC] cref=" + ComponentRef.toString(exp.cref)
-            + " | stripped=" + ComponentRef.toString(strippedCref)
-            + " | subs=" + Subscript.toStringList(expCrefSubscripts));
+        if Flags.isSet(Flags.DEBUG_ADJOINT) then
+          dbg("[dCREF:JAC] cref=" + ComponentRef.toString(exp.cref)
+              + " | stripped=" + ComponentRef.toString(strippedCref)
+              + " | subs=" + Subscript.toStringList(expCrefSubscripts));
+        end if;
         if Type.isRecord(exp.ty) and isMixedRecordDerivative(strippedCref, diff_map) then
           (res, diffArguments) := differentiateRecordCref(exp, diffArguments);
         elseif UnorderedMap.contains(exp.cref, diff_map) then
@@ -1296,7 +1306,9 @@ public
           // use it directly rather than falling through to the base-cref template,
           // which may belong to an unrelated element sharing the same base cref.
           derCref := UnorderedMap.getOrFail(exp.cref, diff_map);
-          dbg("[dCREF:JAC] exact match -> " + ComponentRef.toString(derCref));
+          if Flags.isSet(Flags.DEBUG_ADJOINT) then
+            dbg("[dCREF:JAC] exact match -> " + ComponentRef.toString(derCref));
+          end if;
           res := Expression.fromCref(derCref);
           if diffArguments.collectAdjoints then
             // Accumulate into the derivative (pDER/SEED) cref's own adjoint slot, not
@@ -1310,12 +1322,16 @@ public
         elseif UnorderedMap.contains(strippedCref, diff_map) then
           // get the derivative and reapply subscripts
           derCref := UnorderedMap.getOrFail(strippedCref, diff_map);
-          dbg("[dCREF:JAC] mapped -> " + ComponentRef.toString(derCref));
+          if Flags.isSet(Flags.DEBUG_ADJOINT) then
+            dbg("[dCREF:JAC] mapped -> " + ComponentRef.toString(derCref));
+          end if;
           // Strip subscripts from derCref before copying: diff_map[base] may store a
           // subscripted element seed (partial-slice NLS iter vars). Stripping ensures
           // exp.cref subscripts (including iterators) merge onto an unsubscripted template.
           res     := Expression.fromCref(ComponentRef.copySubscripts(exp.cref, ComponentRef.stripSubscriptsAll(derCref)));
-          dbg("[dCREF:JAC] get variable for derivative cref: " + NBVariable.pointerToString(NBVariable.getVarPointer(derCref, sourceInfo())));
+          if Flags.isSet(Flags.DEBUG_ADJOINT) then
+            dbg("[dCREF:JAC] get variable for derivative cref: " + NBVariable.pointerToString(NBVariable.getVarPointer(derCref, sourceInfo())));
+          end if;
           if diffArguments.collectAdjoints then // if derCref is on the rhs then collect adjoint (collectAdjoints is false when differentiating lhs)
             adjointKey := ComponentRef.copySubscripts(exp.cref, ComponentRef.stripSubscriptsAll(derCref));
             if not UnorderedMap.contains(adjointKey, Util.getOption(diffArguments.adjoint_map)) then
@@ -1323,7 +1339,9 @@ public
             end if;
             UnorderedMap.tryAddUpdate(adjointKey, function updateAdjointList(current_grad = diffArguments.current_grad), Util.getOption(diffArguments.adjoint_map));
           else
-            dbg("[dCREF:JAC] collectAdjoints=false, skip append");
+            if Flags.isSet(Flags.DEBUG_ADJOINT) then
+              dbg("[dCREF:JAC] collectAdjoints=false, skip append");
+            end if;
           end if;
         else
           // a cref with a set/array-valued subscript whose individual scalar elements
@@ -1554,8 +1572,8 @@ public
       children := BVariable.getRecordChildrenCref(cref);
       if List.compareLength(children, Type.recordFields(ty)) == 0 then
         for child in children loop
-          // strings have no derivative, keep them
-          if Type.isString(ComponentRef.getSubscriptedType(child)) then
+          // strings and enumerations have no derivative, keep them
+          if Type.isString(ComponentRef.getSubscriptedType(child)) or Type.isEnumeration(ComponentRef.getSubscriptedType(child)) then
             elem := Expression.fromCref(child);
           else
             (elem, diffArguments) := differentiateComponentRef(Expression.fromCref(child), diffArguments);
@@ -1768,7 +1786,7 @@ public
 
             // input type has to be real value or a function pointer, skip if its in the interface diff info
             // records are differentiated fieldwise
-            isReal    := Type.isReal(Type.arrayElementType(Expression.typeOf(arg))) or Type.isRecord(Type.arrayElementType(Expression.typeOf(arg)));
+            isReal    := isRealOrRecord(arg);
             isFunc    := InstNode.isFunction(inp);
             isSkipped := Util.applyOptionOrDefault(func.interfaceDiffInfo, function UnorderedSet.contains(key = inp), false);
             // an input that an earlier derivative differentiated has a derivative input.
@@ -1789,10 +1807,12 @@ public
 
           // try to get a fitting function from derivatives -> if none is found, differentiate
           fit_func := func;
-          if not listEmpty(zero_inputs) then
-            // a derivative that uses $fDER_x as the derivative of x does not fit a zero derivative of x
-            fit_func.derivatives := List.filterOnTrue(func.derivatives, function hasZeroDerivatives(names = zero_inputs));
-          end if;
+          // a derivative that uses $fDER_x as the derivative of x does not fit a zero derivative of x.
+          // A generated one with more derivative inputs would evaluate terms that vanish, e.g. log(x) in x^a.
+          fit_func.derivatives := list(fn_der for fn_der guard(
+            hasZeroDerivatives(fn_der, if isGeneratedDerivative(fn_der) then UnorderedMap.keyList(interface_map) else zero_inputs)
+            and (diffArguments.diffType == DifferentiationType.TIME or Function.isExternal(func) or isGeneratedDerivative(fn_der)
+              or isHomogeneousDerivative(fn_der, func))) in func.derivatives);
           der_func_opt := Function.getDerivative(fit_func, interface_map);
           if isSome(der_func_opt) then
             SOME(der_func) := der_func_opt;
@@ -1813,8 +1833,9 @@ public
             // only keep the arguments which are not in the map or have value false
             if not (isSkipped or UnorderedMap.getOrDefault(InstNode.name(inp), interface_map, false)) then
               arguments := arg :: arguments;
-            elseif isSkipped and diffArguments.diffType <> DifferentiationType.FUNCTION and BackendUtil.containsContinuousVar(arg) then
-              // inputs of a derivative function are not differentiated again, but it still depends on them
+            elseif (isSkipped or isRealOrRecord(arg)) and diffArguments.diffType <> DifferentiationType.FUNCTION and BackendUtil.containsContinuousVar(arg) then
+              // inputs of a derivative function are not differentiated again, and noDerivative
+              // excludes an input, but the derivative still depends on them
               skippedVarying := true;
             end if;
           end for;
@@ -2220,9 +2241,10 @@ public
         end match;
       then Expression.CALL(Call.makeTypedCall(
           fn          = NFBuiltinFuncs.FILL_FUNC,
-          args        = {Expression.INTEGER(0), arg1, arg1},
+          args        = {makeZero(Type.arrayElementType(Expression.typeOf(exp))), arg1, arg1},
           variability = Variability.CONSTANT,
-          purity      = NFPrefixes.Purity.PURE
+          purity      = NFPrefixes.Purity.PURE,
+          returnType  = Expression.typeOf(exp)
         ));
 
       // d/dz fill(x, n1, n2, ...) = fill(dx/dz, n1, n2, ...)
@@ -2392,6 +2414,10 @@ public
           then fail();
         end match;
       then ret;
+
+      // only depends on the clock
+      case Expression.CALL() guard(name == "interval")
+      then Expression.makeZero(Expression.typeOf(exp));
 
       // Builtin function call with one argument
       // df(x)/dz = df/dx * dx/dz
@@ -3035,6 +3061,102 @@ public
     end match;
   end isDerivativeOf;
 
+  function isGeneratedDerivative
+    input FunctionDerivative fnDer;
+    output Boolean b = StringUtil.startsWith(InstNode.name(InstNode.borrow(fnDer.derivativeFn)), NBVariable.FUNCTION_DERIVATIVE_STR);
+  end isGeneratedDerivative;
+
+  function isHomogeneousDerivative
+    "Returns false if the derivative function is not zero for zero derivative inputs. It then has the
+    time derivative of a noDerivative input, e.g. cross(R.w, v) in Frames.Internal.resolve1_der,
+    and is not a partial derivative."
+    input FunctionDerivative fnDer;
+    input Function func "the differentiated function";
+    output Boolean b;
+  protected
+    Function der_func = listHead(Function.getCachedFuncs(InstNode.borrow(fnDer.derivativeFn)));
+    Integer numInputs = listLength(func.inputs);
+    UnorderedSet<String> zeros, nonzeros;
+  algorithm
+    if Function.isExternal(der_func) or listLength(der_func.inputs) < numInputs or not hasRealNoDerivativeInput(fnDer, func) then
+      b := true;
+      return;
+    end if;
+    zeros := UnorderedSet.fromList(list(InstNode.name(inp) for inp in List.stripN(der_func.inputs, numInputs)), stringHashDjb2, stringEqual);
+    nonzeros := UnorderedSet.new(stringHashDjb2, stringEqual);
+    collectZeroAssignments(Function.getBody(der_func), zeros, nonzeros);
+    b := not List.any(list(InstNode.name(InstNode.fromHandle(o)) for o in der_func.outputs), function UnorderedSet.contains(set = nonzeros));
+  end isHomogeneousDerivative;
+
+  function hasRealNoDerivativeInput
+    input FunctionDerivative fnDer;
+    input Function func;
+    output Boolean b = false;
+  protected
+    String name;
+    NFFunctionDerivative.Condition cond;
+  algorithm
+    for condition in fnDer.conditions loop
+      (_, name, cond) := condition;
+      if cond == NFFunctionDerivative.Condition.NO_DERIVATIVE then
+        for inp in func.inputs loop
+          if InstNode.name(inp) == name and isRealOrRecordType(InstNode.getType(inp)) then
+            b := true;
+            return;
+          end if;
+        end for;
+      end if;
+    end for;
+  end hasRealNoDerivativeInput;
+
+  function collectZeroAssignments
+    "Sorts the assigned variables into the ones that are zero if the variables in zeros are zero, and the other ones."
+    input list<Statement> stmts;
+    input UnorderedSet<String> zeros;
+    input UnorderedSet<String> nonzeros;
+  algorithm
+    for stmt in stmts loop
+      () := match stmt
+        case Statement.ASSIGNMENT() algorithm
+          if not isZeroDerivative(Expression.map(stmt.rhs, function replaceZero(zeros = zeros, nonzeros = nonzeros))) then
+            for cref in UnorderedSet.toList(Expression.extractCrefs(stmt.lhs)) loop
+              UnorderedSet.add(ComponentRef.firstName(ComponentRef.last(cref)), nonzeros);
+            end for;
+          elseif Expression.isCref(stmt.lhs) then
+            UnorderedSet.add(ComponentRef.firstName(ComponentRef.last(Expression.toCref(stmt.lhs))), zeros);
+          end if;
+        then ();
+        case Statement.IF() algorithm
+          for branch in stmt.branches loop
+            collectZeroAssignments(Util.tuple22(branch), zeros, nonzeros);
+          end for;
+        then ();
+        case Statement.FOR() algorithm
+          collectZeroAssignments(stmt.body, zeros, nonzeros);
+        then ();
+        case Statement.WHILE() algorithm
+          collectZeroAssignments(stmt.body, zeros, nonzeros);
+        then ();
+        else ();
+      end match;
+    end for;
+  end collectZeroAssignments;
+
+  function replaceZero
+    input output Expression exp;
+    input UnorderedSet<String> zeros;
+    input UnorderedSet<String> nonzeros;
+  algorithm
+    exp := match exp
+      local
+        String name;
+      case Expression.CREF() algorithm
+        name := ComponentRef.firstName(ComponentRef.last(exp.cref));
+      then if UnorderedSet.contains(name, zeros) and not UnorderedSet.contains(name, nonzeros) then makeZero(exp.ty) else exp;
+      else exp;
+    end match;
+  end replaceZero;
+
   function hasZeroDerivatives
     "Returns true if fnDer has a zero derivative condition for each name."
     input FunctionDerivative fnDer;
@@ -3307,14 +3429,14 @@ public
         diff_stmt.rhs := SimplifyExp.simplifyDump(rhs, true, getInstanceName());
       then if isReverse then {diff_stmt} else {diff_stmt, stmt};
 
-      // I-b. differentiate record-type assignment from a function call
-      // e.g. f := Helmholtz(d, T) where f is a record — propagate seeds through
+      // I-b. differentiate record-type assignment from a function call or of a record
+      // e.g. f := Helmholtz(d, T) or r := R(x^2, i) where f and r are records — propagate seeds through
       // the called function so the derivative record gets populated correctly.
       // Without this, the derivative variable is left zero-initialised and the
       // analytical Jacobian for any NLS that calls the outer function is wrong.
       case diff_stmt as Statement.ASSIGNMENT() guard(
         Type.isComplex(Expression.typeOf(diff_stmt.lhs)) and
-        Expression.isCall(diff_stmt.rhs)
+        (Expression.isCall(diff_stmt.rhs) or Type.isRecord(Expression.typeOf(diff_stmt.lhs)))
       ) algorithm
         (lhs, diffArguments) := differentiateExpression(diff_stmt.lhs, diffArguments);
         (rhs, diffArguments) := differentiateExpression(diff_stmt.rhs, diffArguments);
@@ -3424,6 +3546,20 @@ public
     output Boolean b = isZeroDerivative(diffExp1) and isZeroDerivative(diffExp2)
                        and (not Type.isArray(Operator.typeOf(operator)) or Type.hasKnownSize(Operator.typeOf(operator)));
   end bothZero;
+
+  function isRealOrRecord
+    input Expression exp;
+    output Boolean b = isRealOrRecordType(Expression.typeOf(exp));
+  end isRealOrRecord;
+
+  function isRealOrRecordType
+    input Type ty;
+    output Boolean b;
+  protected
+    Type el_ty = Type.arrayElementType(ty);
+  algorithm
+    b := Type.isReal(el_ty) or Type.isRecord(el_ty);
+  end isRealOrRecordType;
 
   function isZeroDerivative
     "zero after simplification, e.g. a subscripted array of zeros"

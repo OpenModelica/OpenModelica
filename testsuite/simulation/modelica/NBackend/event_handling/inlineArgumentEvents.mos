@@ -1,0 +1,75 @@
+// name: inlineArgumentEvents
+// keywords: NewBackend, inline, function, event, noEvent
+// status: correct
+//
+// The relations of a function body trigger no events, but those of the
+// arguments do. Without the events the solver steps over the short pulses.
+
+loadString("
+package inlineArgumentEvents
+  function count
+    input Boolean b[:];
+    output Integer n;
+  algorithm
+    n := sum(if b[i] then 1 else 0 for i in 1:size(b, 1));
+  end count;
+  function one
+    input Boolean b[:];
+    output Boolean r;
+  algorithm
+    r := count(b) == 1;
+  end one;
+  function select
+    input Boolean b;
+    input Real u;
+    output Real y;
+  algorithm
+    y := if b and u > -1 then 1 else 0;
+  end select;
+  function positive
+    input Real u;
+    output Real y;
+  algorithm
+    y := if u > 0.5 then 1 else 0;
+  end positive;
+  model M
+    parameter Real T[2] = {1, 3};
+    Boolean on;
+    Real x(start = 0, fixed = true);
+    Real c[4](each start = 0, each fixed = true);
+  equation
+    der(x) = 1;
+    on = one({time >= T[k] and time < T[k] + 0.1 for k in 1:2});
+    der(c[1]) = if on then 10 else 0;
+    der(c[2]) = 10*select(time > 1.5 and time < 1.6, time);
+    der(c[3]) = 10*positive(if time > 2.5 and time < 2.6 then 1 else 0);
+    der(c[4]) = 10*select(x > 2 and x < 3.3, time);
+  end M;
+end inlineArgumentEvents;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(inlineArgumentEvents.M, stopTime = 5, numberOfIntervals = 5); getErrorString();
+val(c[1], 5.0);
+val(c[2], 5.0);
+val(c[3], 5.0);
+val(c[4], 5.0);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "inlineArgumentEvents.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 5.0, numberOfIntervals = 5, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'inlineArgumentEvents.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.000000006400249
+// 0.9999999999999979
+// 0.9999999999999958
+// 13.00000000260026
+// endResult

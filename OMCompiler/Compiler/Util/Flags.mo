@@ -216,8 +216,8 @@ constant DebugFlag CACHE = DEBUG_FLAG(17, "Cache", EXTERNAL(), true,
   "Turns off the instantiation cache.");
 constant DebugFlag TEARING_COST = DEBUG_FLAG(18, "tearingCost", EXTERNAL(), false,
   "Dumps the estimated cost of every torn system against solving it untorn.");
-constant DebugFlag TAIL = DEBUG_FLAG(19, "tail", EXTERNAL(), false,
-  "Prints out a notification if tail recursion optimization has been applied.");
+constant DebugFlag DUMP_BACKEND_CLOCKS = DEBUG_FLAG(19, "dumpBackendClocks", EXTERNAL(), false,
+  "Dumps times for each backend module (only new backend).");
 constant DebugFlag LOOKUP = DEBUG_FLAG(20, "lookup", EXTERNAL(), false,
   "Print extra failtrace from lookup.");
 constant DebugFlag PATTERNM_SKIP_FILTER_UNUSED_AS_BINDINGS = DEBUG_FLAG(21, "patternmSkipFilterUnusedBindings", EXTERNAL(), false,
@@ -363,7 +363,7 @@ constant DebugFlag DUMP_DISCRETEVARS_INFO = DEBUG_FLAG(90, "discreteinfo", EXTER
 constant DebugFlag ADDITIONAL_GRAPHVIZ_DUMP = DEBUG_FLAG(91, "graphvizDump", EXTERNAL(), false,
   "Activates additional graphviz dumps (as .dot files). It can be used in addition to one of the following flags: {dumpdaelow|dumpinitialsystems|dumpindxdae}.");
 constant DebugFlag INFO_XML_OPERATIONS = DEBUG_FLAG(92, "infoXmlOperations", EXTERNAL(), false,
-  "Enables output of the operations in the _info.xml file when translating models.");
+  "Writes the _info.json file of the transformational debugger, with the operations, when translating models.");
 constant DebugFlag DUMP_EVENTS = DEBUG_FLAG(93, "dumpEvents", EXTERNAL(), false,
   "Dumps information about the detected event functions.");
 constant DebugFlag RESOLVE_LOOPS_DUMP = DEBUG_FLAG(94, "resolveLoopsDump", EXTERNAL(), false,
@@ -552,8 +552,6 @@ constant DebugFlag PRINT_RECORD_TYPES = DEBUG_FLAG(185, "printRecordTypes", EXTE
   "Prints out record types as part of the flat code.");
 constant DebugFlag DUMP_SIMPLIFY = DEBUG_FLAG(186, "dumpSimplify", EXTERNAL(), false,
   "Dumps expressions before and after simplification.");
-constant DebugFlag DUMP_BACKEND_CLOCKS = DEBUG_FLAG(187, "dumpBackendClocks", EXTERNAL(), false,
-  "Dumps times for each backend module (only new backend).");
 
 public
 // CONFIGURATION FLAGS
@@ -595,6 +593,7 @@ constant ConfigFlag NO_SIMPLIFY = CONFIG_FLAG(11, "noSimplify",
   NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
   "Do not simplify expressions if set.");
 
+constant String removeEqualRHSDesc = "For each equation a=<exp>, replaces <exp> by a in all other equations. For example, a=f(x); b=2*f(x)+1; becomes a=f(x); b=2*a+1;";
 constant String removeSimpleEquationDesc = "Performs alias elimination and removes constant variables from the DAE, replacing all occurrences of the old variable reference with the new value (constants) or variable reference (alias elimination).";
 
 constant ConfigFlag PRE_OPT_MODULES = CONFIG_FLAG(12, "preOptModules",
@@ -629,7 +628,7 @@ constant ConfigFlag PRE_OPT_MODULES = CONFIG_FLAG(12, "preOptModules",
     ("normalInlineFunction", "Perform function inlining for function with annotation Inline=true."),
     ("inputDerivativesForDynOpt", "Allowed derivatives of inputs in dyn. optimization."),
     ("introduceDerAlias", "Adds for every der-call an alias equation e.g. dx = der(x)."),
-    ("removeEqualRHS", "Detects equal expressions of the form a=<exp> and b=<exp> and substitutes them to get speed up."),
+    ("removeEqualRHS", removeEqualRHSDesc),
     ("removeProtectedParameters", "Replace all parameters with protected=true in the system."),
     ("removeSimpleEquations", removeSimpleEquationDesc),
     ("removeUnusedParameter", "Strips all parameter not present in the equations from the system."),
@@ -730,7 +729,7 @@ constant ConfigFlag POST_OPT_MODULES = CONFIG_FLAG(16, "postOptModules",
     ("reduceDynamicOptimization", "Removes equations which are not needed for the calculations of cost and constraints. This module requires --postOptModules+=reduceDynamicOptimization."),
     ("relaxSystem", "relaxation from gausian elemination"),
     ("removeConstants", "Remove all constants in the system."),
-    ("removeEqualRHS", "Detects equal function calls of the form a=f(b) and c=f(b) and substitutes them to get speed up."),
+    ("removeEqualRHS", removeEqualRHSDesc),
     ("removeSimpleEquations", removeSimpleEquationDesc),
     ("removeUnusedParameter", "Strips all parameter not present in the equations from the system to get speed up for compilation of target code."),
     ("removeUnusedVariables", "Strips all variables not present in the equations from the system to get speed up for compilation of target code."),
@@ -751,7 +750,7 @@ constant ConfigFlag POST_OPT_MODULES = CONFIG_FLAG(16, "postOptModules",
 constant ConfigFlag SIMCODE_TARGET = CONFIG_FLAG(17, "simCodeTarget",
   NONE(), EXTERNAL(), STRING_LIST_FLAG({"C"}),
   SOME(STRING_OPTION({"None", "C", "C+Rust", "C.new", "cranelift", "llvm", "Cpp", "wasm-jit"})),
-  "Sets the target language for the code generation. Each further target of a list also gets its files, named <fileNamePrefix>_<target>.");
+  "Sets the target language for the code generation. Each further target of a list also gets its files, named <fileNamePrefix>_<target>. A target that compiles code can end in its own optimization level, e.g. llvm-O3.");
 constant ConfigFlag ORDER_CONNECTIONS = CONFIG_FLAG(18, "orderConnections",
   NONE(), EXTERNAL(), BOOL_FLAG(true), NONE(),
   "Orders connect equations alphabetically if set.");
@@ -1288,7 +1287,9 @@ constant ConfigFlag ALLOW_NON_STANDARD_MODELICA = CONFIG_FLAG(141, "allowNonStan
     ("implicitParameterStartAttribute", "Allow fixed parameters with no binding or start attribute"),
     ("initialSimplified", "Allow use of experimental operator `initialSimplified()`"),
     ("illegalConditionalContext", "Allow use of components with false conditions in illegal contexts"),
-    ("realEquality", "Allow == and <> with Real operands")
+    ("realEquality", "Allow == and <> with Real operands"),
+    ("negativeBaseRealExponent", "Allow a negative base with a Real exponent that has an integer value"),
+    ("stateSelectNever", "Allow states with StateSelect.never")
     })),
   "Flags to allow non-standard Modelica.");
 constant ConfigFlag EXPORT_CLOCKS_IN_MODELDESCRIPTION = CONFIG_FLAG(142, "exportClocksInModelDescription",

@@ -25,7 +25,9 @@ ArrayConnect4.mo \
 ArrayConnect5.mo \
 ArrayConnect6.mo \
 ArrayConnect7.mo \
+ArrayConnectChain.mo \
 ArrayConnectSliceUnconnected.mo \
+AttributeNoValue1.mo \
 VectorizePartialSubscript.mo \
 ArrayConstructorComplex1.mo \
 ArrayConstructorRecord1.mo \
@@ -183,6 +185,9 @@ CevalFuncRecord4.mo \
 CevalFuncRecord5.mo \
 CevalFuncRecord6.mo \
 CevalFuncRecord7.mo \
+CevalFuncRecord8.mo \
+CevalFuncRecord9.mo \
+CevalFuncRecord10.mo \
 CevalFuncRecursive1.mo \
 CevalFuncRecursive2.mo \
 CevalFuncSubscript1.mo \
@@ -292,6 +297,7 @@ CombineSubscripts2.mo \
 CombineSubscripts3.mo \
 Comment1.mo \
 CompAsFunc.mo \
+ComponentArraySizes1.mo \
 ComponentAsTypeError.mo \
 ComponentAttributes1.mo \
 ComponentAttributes2.mo \
@@ -328,16 +334,21 @@ ConnectArrays2.mo \
 ConnectArrays3.mo \
 ConnectArrays4.mo \
 ConnectArraysInvalidSubscript1.mo \
+ConnectArraysInvalidSubscript2.mo \
 ConnectComplex1.mo \
 ConnectComplexFlow1.mo \
 ConnectDiffOrder1.mo \
 ConnectDiffOrder2.mo \
+ConnectDimensions1.mo \
+ConnectDimensions2.mo \
 ConnectExtendsBuiltin1.mo \
 ConnectExternalObject1.mo \
 ConnectInitial.mo \
 ConnectInvalidForm1.mo \
 ConnectInvalidType1.mo \
 ConnectInvalidType2.mo \
+ConnectInvalidType3.mo \
+ConnectInvalidType4.mo \
 ConnectNonConnector1.mo \
 ConnectNonConnector2.mo \
 ConnectNonConnector3.mo \
@@ -345,6 +356,9 @@ ConnectNonConnector4.mo \
 ConnectNonConnector5.mo \
 ConnectNonConnector6.mo \
 ConnectStream1.mo \
+ConnectTwoSources1.mo \
+ConnectTwoSources2.mo \
+ConnectTwoSources3.mo \
 ConstantConnector1.mo \
 ConstantConnector2.mo \
 ConstantConnector3.mo \
@@ -371,6 +385,7 @@ ConstrainingClass2.mo \
 ConstrainingClass3.mo \
 ConstrainingClassFunc1.mo \
 ConstrainingClassFunc2.mo \
+ConstrainingComment1.mo \
 DimCyclic1.mo \
 DimCyclic2.mo \
 DimCyclic3.mo \
@@ -390,6 +405,7 @@ DimSize2.mo \
 DimSize3.mo \
 DimSize4.mo \
 DimSize5.mo \
+DialogEnable1.mo \
 DimUnknown1.mo \
 DimUnknown2.mo \
 DimUnknown3.mo \
@@ -427,6 +443,8 @@ DuplicateElements5.mo \
 DuplicateElements9.mo \
 DuplicateElements10.mo \
 DuplicateElements11.mo \
+DuplicateElements12.mo \
+DuplicateElements13.mo \
 DuplicateElementsValid1.mo \
 DuplicateElementsValid2.mo \
 DuplicateMod1.mo \
@@ -443,6 +461,7 @@ Each6.mo \
 EmptyArray1.mo \
 EmptyArray2.mo \
 EmptyArray3.mo \
+EmptyArraySlice1.mo \
 Encapsulated1.mo \
 Encapsulated2.mo \
 EncapsulatingInst1.mo \
@@ -492,6 +511,8 @@ ExtendConnector1.mo \
 ExtendImport1.mo \
 ExtendImport2.mo \
 ExtendInherited1.mo \
+ExtendsKind1.mo \
+ExtendsKind2.mo \
 ExtendsLoop1.mo \
 ExtendReplaceable1.mo \
 ExtendReplaceable2.mo \
@@ -507,6 +528,7 @@ ExtendsShort1.mo \
 ExtendsShort2.mo \
 ExtendsShort3.mo \
 ExtendsShort4.mo \
+ExtendsShort5.mo \
 ExtendsVisibility1.mo \
 ExtendsVisibility2.mo \
 ExtendsVisibility3.mo \
@@ -677,6 +699,8 @@ FuncOverloadExactPrefer.mo \
 FuncOverloadMulti.mo \
 FuncOverloadNoMatch.mo \
 FuncOverloadSimple.mo \
+FuncRecordModifier.mo \
+FuncRecordModifierSize.mo \
 FuncSimple.mo \
 FuncString.mo \
 FuncStringInvalid1.mo \
@@ -718,12 +742,18 @@ FunctionCompOrder1.mo \
 FunctionCompOrder2.mo \
 FunctionCompOrder3.mo \
 FunctionCompOrder4.mo \
+FunctionCompOrder5.mo \
+FunctionCompOrder6.mo \
+FunctionCompOrder7.mo \
 FunctionDerivative1.mo \
 FunctionDerivativeInvalidInput1.mo \
 FunctionDerivativeInvalidOrder1.mo \
 FunctionDerivativeInvalidOrder2.mo \
 FunctionDerivativeMissingName1.mo \
 FunctionExtends1.mo \
+FunctionInputSize1.mo \
+FunctionInputSize2.mo \
+FunctionInputSize3.mo \
 FunctionInverse1.mo \
 FunctionInverse2.mo \
 FunctionInverseInvalid1.mo \
@@ -846,11 +876,14 @@ ImportUnqualified2.mo \
 ImportUnqualified3.mo \
 ImportUnqualified4.mo \
 ImpureCall1.mo \
+ImpureRecordConstructor.mo \
 Inline1.mo \
 Inline2.mo \
 Inline3.mo \
 Inline4.mo \
 Inline5.mo \
+Inline6.mo \
+InlineRecordField1.mo \
 InnerOuter1.mo \
 InnerOuter2.mo \
 InnerOuter3.mo \
@@ -875,6 +908,8 @@ InnerOuterInvalidMod4.mo \
 InnerOuterInvalidMod5.mo \
 InnerOuterInvalidType1.mo \
 InnerOuterInvalidType2.mo \
+InnerOuterEnclosing1.mos \
+InnerOuterEnclosing2.mo \
 InnerOuterMissing1.mo \
 InnerOuterMissing2.mo \
 InnerOuterMissing3.mo \
@@ -916,6 +951,7 @@ lookup1.mo \
 lookup2.mo \
 lookup3.mo \
 lookup4.mo \
+LookupLaterComponent1.mo \
 LookupLibrary1.mo \
 LookupLibrary2.mo \
 loop1.mo \
@@ -951,6 +987,9 @@ mod5.mo \
 mod6.mo \
 mod8.mo \
 mod9.mo \
+ModArrayElements1.mo \
+ModArrayElements2.mo \
+ModArrayElements3.mo \
 ModClass1.mo \
 ModClass2.mo \
 ModClass3.mo \
@@ -958,11 +997,16 @@ ModClass4.mo \
 ModClass5.mo \
 ModClass6.mo \
 ModelBinding1.mo \
+ModComment1.mo \
 ModScope1.mo \
 MultiInheritanceRedeclare1.mo \
 MultiInheritanceRedeclare2.mo \
 NoEvent1.mo \
 NoEvent2.mo \
+NoEvent3.mo \
+NoEvent4.mo \
+NoEvent5.mo \
+NoEvent6.mo \
 NonConnectorFlow1.mo \
 NonLiteralRange1.mo \
 NonexistentRedeclareModifier1.mo \
@@ -973,6 +1017,7 @@ NoScalarize2.mo \
 NoScalarizeConnect1.mo \
 NoScalarizeConnect2.mo \
 NoScalarizeConnect3.mo \
+NonScalarizedEachBinding.mo \
 OperationAdd1.mo \
 OperationAddEW1.mo \
 OperationDiv1.mo \
@@ -1020,6 +1065,7 @@ OperatorOverloadConstructorInvalidOutput2.mo \
 OperatorOverloadConstructorSimple.mo \
 OperatorOverloadError1.mo \
 OperatorOverloadSum1.mo \
+OverloadedConstructor1.mos \
 PackageBinding1.mo \
 PackageConstant1.mo \
 PackageConstant3.mo \
@@ -1063,7 +1109,10 @@ RangeTypeError1.mo \
 RangeTypeError2.mo \
 RangeTypeError3.mo \
 RealRangeBinding1.mo \
+RecordOutputSize.mos \
 RealRangeBinding2.mo \
+RecordArraySizes.mos \
+RecordMemberModifier.mos \
 RecordBinding1.mo \
 RecordBinding2.mo \
 RecordBinding3.mo \
@@ -1085,6 +1134,7 @@ RecordBinding18.mo \
 RecordBinding19.mo \
 RecordBinding20.mo \
 RecordBinding21.mo \
+RecordBinding22.mo \
 RecordConstructor1.mo \
 RecordConstructor2.mo \
 RecordConstructor3.mo \
@@ -1121,6 +1171,7 @@ RedeclareElementComp2.mo \
 RedeclareElementComp3.mo \
 RedeclareElementComp4.mo \
 RedeclareElementComp5.mo \
+RedeclareElementComp6.mo \
 RedeclareElementCondition1.mo \
 RedeclareElementCondition2.mo \
 RedeclareElementCondition3.mo \
@@ -1133,6 +1184,7 @@ RedeclareEnum4.mo \
 RedeclareEnum5.mo \
 RedeclareEnum6.mo \
 RedeclareFunction1.mo \
+RedeclareInnerClass1.mos \
 RedeclareInvalidConnectorType1.mo \
 RedeclareInvalidVariability1.mo \
 RedeclareMod1.mo \
@@ -1148,6 +1200,8 @@ RedeclareMod10.mo \
 RedeclareMod11.mo \
 RedeclareMod12.mo \
 RedeclareMod13.mo \
+RedeclareMod14.mo \
+RedeclareMod15.mo \
 RedeclareNonReplaceable1.mo \
 redeclare10.mo \
 redeclare11.mo \
@@ -1220,6 +1274,7 @@ SubscriptCevalIndexRange1.mo \
 SubscriptCevalSlice1.mo \
 SubscriptCevalSlice2.mo \
 SubscriptCevalWhole1.mo \
+StreamTwoConnectors1.mo \
 SubscriptedExp1.mo \
 SubscriptedExp2.mo \
 SubscriptedExp3.mo \
@@ -1231,6 +1286,8 @@ SubscriptTooMany1.mo \
 SubscriptTypename1.mo \
 SubscriptWrongType1.mo \
 SubscriptWrongType2.mo \
+SubscriptWrongType3.mo \
+SubscriptWrongType4.mo \
 Terminate1.mo \
 TerminateInvalid1.mo \
 TerminateInvalid2.mo \
@@ -1274,6 +1331,8 @@ UnboundParameter4.mo \
 UnboundParameter5.mo \
 UnboundParameter6.mo \
 UnboundParameter7.mo \
+UnboundParameter8.mo \
+UnboundParameter9.mo \
 usertype1.mo \
 usertype2.mo \
 usertype3.mo \
@@ -1321,8 +1380,10 @@ WhenInitial3.mo \
 WhenInvalidEquation1.mo \
 WhenNested1.mo \
 WhenNested2.mo \
+WhenNested3.mo \
 WhenVariability1.mo \
 WhenVariability2.mo \
+WhenVariability3.mo \
 WhenVariableMismatch1.mo \
 WhenVariableMismatch2.mo \
 WhenVariableMismatch3.mo \

@@ -70,6 +70,7 @@ typedef struct DATA_HOMOTOPY
   double error_f_sqrd;
 
   double* resScaling; /* residual scaling */
+  double* fSolution; /* residual of the last solution outside of a Jacobian evaluation, starts with NaN if not known */
   double* fvecScaled; /* function values scaled */
   double* hvecScaled; /* function values scaled */
   double* dxScaled;   /* scaled solution vector */
@@ -87,8 +88,8 @@ typedef struct DATA_HOMOTOPY
 
   /* return value, if success info == 1 */
   int info;
-  int numberOfIterations; /* over the whole simulation time */
-  int numberOfFunctionEvaluations; /* over the whole simulation time */
+  int numberOfIterations; /* of the current solution */
+  int numberOfFunctionEvaluations; /* of the current solution */
   int maxNumberOfIterations; /* number of Newton steps */
 
   /* strict tearing set or casual tearing set */
@@ -184,6 +185,8 @@ DATA_HOMOTOPY* allocateHomotopyData(size_t size, NLS_USERDATA* userData)
   homotopyData->numberOfFunctionEvaluations = 0;
 
   homotopyData->resScaling = (double*) calloc(size,sizeof(double));
+  homotopyData->fSolution = (double*) malloc(size*sizeof(double));
+  homotopyData->fSolution[0] = NAN;
   homotopyData->fvecScaled = (double*) calloc(size,sizeof(double));
   homotopyData->hvecScaled = (double*) calloc(size,sizeof(double));
   homotopyData->dxScaled = (double*) calloc(size,sizeof(double));
@@ -243,6 +246,7 @@ DATA_HOMOTOPY* allocateHomotopyData(size_t size, NLS_USERDATA* userData)
 void freeHomotopyData(DATA_HOMOTOPY* homotopyData)
 {
   free(homotopyData->resScaling);
+  free(homotopyData->fSolution);
   free(homotopyData->fvecScaled);
   free(homotopyData->hvecScaled);
   free(homotopyData->x);
@@ -1650,7 +1654,7 @@ static int newtonAlgorithm(DATA_HOMOTOPY* solverData, double* x)
 
 
     /* debug information */
-    if (omc_useStream[OMC_LOG_NLS_V]) {
+    if (OMC_ACTIVE_STREAM(OMC_LOG_NLS_V)) {
       debugString(OMC_LOG_NLS_V, "error measurements:");
       debugDouble(OMC_LOG_NLS_V, "delta_x        =", sqrt(delta_x_sqrd));
       debugDouble(OMC_LOG_NLS_V, "delta_x_scaled =", sqrt(delta_x_sqrd_scaled));
@@ -1801,7 +1805,7 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
   double error_h, error_h_scaled, delta_x;
   double vecScalarProduct;
 
-  int pos, rank;
+  int pos, tangentPos, rank;
   int iter = 0;
   int maxiter = homMaxNewtonSteps;
   int maxTries = homMaxTries;
@@ -1945,6 +1949,7 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
         /* update statistics */
         return -1;
       }
+      tangentPos = pos;
       /* Scaling back to original variables */
       vecMultScaling(solverData->m, solverData->dy0, solverData->xScaling, solverData->dy0);
       debugVectorDouble(OMC_LOG_NLS_HOMOTOPY, "tangent vector with original scaling:", solverData->dy0, solverData->m);
@@ -2012,6 +2017,7 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
     solverData->tau = tau;
     printHomotopyPredictorStep(OMC_LOG_NLS_HOMOTOPY, solverData);
 
+corrector_step:
     /****************************************************************************
      * Corrector step: Newton iteration!                                        *
      ****************************************************************************/
@@ -2025,6 +2031,12 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
       correctorStrategy = 1;
       pos = solverData->n;
       hEps = newtonFTol;
+    }
+    else
+    {
+      correctorStrategy = homBacktraceStrategy;
+      pos = tangentPos;
+      hEps = homHEps;
     }
 
     if (correctorStrategy==1)
@@ -2133,6 +2145,26 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
     }
     debugString(OMC_LOG_NLS_HOMOTOPY, "Newton iteration for corrector step finished!");
 
+    if (stepAccept && solverData->y1[n] > 1)
+    {
+      /* The solution is at lambda = 1, so go back on the line between the last two points. */
+      double factor = (1 - solverData->y0[n])/(solverData->y1[n] - solverData->y0[n]);
+      debugDouble(OMC_LOG_NLS_HOMOTOPY, "Go back to lambda = 1 from lambda =", solverData->y1[n]);
+      for (i=0; i<n; ++i)
+        solverData->y1[i] = solverData->y0[i] + factor*(solverData->y1[i] - solverData->y0[i]);
+      solverData->y1[n] = 1;
+      vecCopy(m, solverData->y1, solverData->yt);
+      stepAccept = 0;
+      solverData->h_function(solverData, solverData->y1, solverData->hvec);
+      if (!OMC_ERROR_RAISED())
+      {
+        vecCopy(n, solverData->hvec, solverData->hvecScaled);
+        goto corrector_step;
+      }
+      OMC_ERROR_CLEAR();
+      correctorFailed = 1;
+    }
+
     if (!assert)
     {
       vecDiff(solverData->m, solverData->y1, solverData->yt, solverData->dy1);
@@ -2221,6 +2253,32 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
 }
 
 /**
+ * @brief Solution for a residual that changed by less than the tolerance since the last solution.
+ *
+ * `dy0` is one linear step for this change alone. The residual of the last solution can be much
+ * larger. A solution without it differs by the error of the last solution and not by the change.
+ *
+ * @param homotopyData    Solver data.
+ * @param regular         Whether `dy0` is valid. If not, take the last solution.
+ */
+static void solveSmallChange(DATA_HOMOTOPY* homotopyData, int regular)
+{
+  threadData_t *threadData = homotopyData->userData->threadData;
+
+  vecCopy(homotopyData->n, homotopyData->x0, homotopyData->x);
+  if (regular) {
+    vecMultScaling(homotopyData->n, homotopyData->dy0, homotopyData->xScaling, homotopyData->dy0);
+    vecAdd(homotopyData->n, homotopyData->x0, homotopyData->dy0, homotopyData->x);
+    homotopyData->f(homotopyData, homotopyData->x, homotopyData->f1);
+    if (!OMC_ERROR_RAISED())
+      return;
+    vecCopy(homotopyData->n, homotopyData->x0, homotopyData->x);
+  }
+  OMC_ERROR_CLEAR();
+  homotopyData->f(homotopyData, homotopyData->x, homotopyData->f1);
+}
+
+/**
  * @brief Solve non-linear system with damped Newton method, combined with homotopy approach.
  *
  * @param data                Pointer to data struct.
@@ -2252,6 +2310,7 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
   int tries = 0;
   int runHomotopy = 0;
   int skipNewton = 0;
+  int converged, smallChange;
   homotopyData->casualTearingSet = nlsData->strictTearingFunctionCall != NULL;
   int constraintViolated;
   homotopyData->initHomotopy = nlsData->initHomotopy;
@@ -2349,7 +2408,17 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
       vecDivScaling(homotopyData->n, homotopyData->f1, homotopyData->resScaling, homotopyData->fvecScaled);
       error_f_sqrd_scaled = vec2NormSqrd(homotopyData->n, homotopyData->fvecScaled);
 
-      if (error_f_sqrd < homotopyData->ftol_sqrd*1e-4 || error_f_sqrd_scaled < homotopyData->ftol_sqrd*1e-4)
+      converged = error_f_sqrd < homotopyData->ftol_sqrd*1e-4 || error_f_sqrd_scaled < homotopyData->ftol_sqrd*1e-4;
+      smallChange = FALSE;
+      if (data->simulationInfo->currentContext == CONTEXT_JACOBIAN && !isnan(homotopyData->fSolution[0]))
+      {
+        /* A finite difference needs the change of the solution, also if the change of the residual is below the tolerance. */
+        if (memcmp(homotopyData->f1, homotopyData->fSolution, homotopyData->n*sizeof(double)) == 0)
+          converged = TRUE;
+        else
+          smallChange = converged;
+      }
+      if (converged && !smallChange)
       {
         success = NLS_SOLVED;
         /* take the solution */
@@ -2364,6 +2433,8 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
           memcpy(relationsPreBackup, data->simulationInfo->relations, sizeof(modelica_boolean)*data->modelData->nRelations);
         *omc_solveContinuous(data, threadData) = 1;
         homotopyData->fJac_f(homotopyData, homotopyData->x0, homotopyData->fJac);
+        if (smallChange)
+          vecDiff(homotopyData->n, homotopyData->f1, homotopyData->fSolution, homotopyData->f1);
         vecCopy(homotopyData->n, homotopyData->f1, homotopyData->fJac + homotopyData->n*homotopyData->n);
         vecCopy(homotopyData->n*homotopyData->m, homotopyData->fJac, homotopyData->fJacx0);
         /* calculate scaling factor of residuals */
@@ -2374,6 +2445,13 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
 
         pos = homotopyData->n;
         assert = (solveSystemWithTotalPivotSearch(data, homotopyData->n, homotopyData->dy0, homotopyData->fJac, homotopyData->indRow, homotopyData->indCol, &pos, &rank, homotopyData->casualTearingSet) == -1);
+        if (smallChange) {
+          solveSmallChange(homotopyData, !assert && !OMC_ERROR_RAISED());
+          vecCopy(homotopyData->n, homotopyData->x, nlsData->nlsx);
+          *omc_solveContinuous(data, threadData) = 0;
+          success = NLS_SOLVED;
+          assert = 0;
+        }
       }
       if (!assert)
         debugString(OMC_LOG_NLS_V, "regular initial point!!!");
@@ -2441,6 +2519,8 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
         nlsData->solverData = solverDataHybrid;
 
         homotopyData->info = solveHybrd(data, threadData, nlsData);
+        if (homotopyData->info == 1)
+          vecCopy(homotopyData->n, solverDataHybrid->fvec, homotopyData->f1);
 
         memcpy(homotopyData->x, nlsData->nlsx, homotopyData->n*(sizeof(double)));
         nlsData->solverData = homotopyData;
@@ -2620,10 +2700,18 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
   if (success != NLS_SOLVED) {
     memset(homotopyData->resScaling, 0, homotopyData->n*sizeof(double));
   }
+  if (data->simulationInfo->currentContext != CONTEXT_JACOBIAN) {
+    if (success == NLS_SOLVED && !homotopyData->initHomotopy)
+      vecCopy(homotopyData->n, homotopyData->f1, homotopyData->fSolution);
+    else
+      homotopyData->fSolution[0] = NAN;
+  }
 
   /* write statistics */
-  nlsData->numberOfFEval = homotopyData->numberOfFunctionEvaluations;
-  nlsData->numberOfIterations = homotopyData->numberOfIterations;
+  nlsData->numberOfFEval += homotopyData->numberOfFunctionEvaluations;
+  nlsData->numberOfIterations += homotopyData->numberOfIterations;
+  homotopyData->numberOfFunctionEvaluations = 0;
+  homotopyData->numberOfIterations = 0;
 
   return success;
 }

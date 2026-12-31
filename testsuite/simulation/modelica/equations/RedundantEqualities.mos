@@ -1,0 +1,59 @@
+// name: RedundantEqualities
+// keywords: structurally singular, ground
+// status: correct
+// teardown_command: rm -rf RedundantEqualities_* RedundantEqualities RedundantEqualities.exe RedundantEqualities.c RedundantEqualities.o RedundantEqualities.makefile RedundantEqualities.libs RedundantEqualities.log
+//
+// A circuit without a ground: the sum of the currents is given twice, and
+// no equation determines the potential.
+
+loadString("
+model RedundantEqualities
+  connector Pin
+    Real v;
+    flow Real i;
+  end Pin;
+
+  model OnePort
+    Pin p, n;
+    Real v = p.v - n.v;
+  equation
+    p.i + n.i = 0;
+  end OnePort;
+
+  model Resistor
+    extends OnePort;
+  equation
+    v = 2*p.i;
+  end Resistor;
+
+  model Source
+    extends OnePort;
+  equation
+    v = 1;
+  end Source;
+
+  Resistor r;
+  Source s;
+equation
+  connect(s.p, r.p);
+  connect(r.n, s.n);
+end RedundantEqualities;
+"); getErrorString();
+translateModel(RedundantEqualities); getErrorString();
+
+// Result:
+// true
+// ""
+// false
+// "Error: The model is structurally singular. These equations are redundant, or they contradict each other:
+//   s.p.i = -r.p.i
+//   r.p.i = -r.n.i
+//   s.n.i = -r.n.i
+// Thus, there are not enough equations for other variables. In an electrical circuit, the usual reason is a missing ground.
+// Error: Model is structurally singular, error found sorting equations
+//   4: 0.0 = 0.0
+// for variables
+//   8: r.n.v:VARIABLE(flow=false )  type: Real
+// Error: Internal error Transformation Module PFPlusExt index Reduction Method Pantelides failed!
+// "
+// endResult

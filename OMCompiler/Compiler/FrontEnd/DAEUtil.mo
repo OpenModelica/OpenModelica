@@ -272,11 +272,11 @@ algorithm
       Option<DAE.Distribution> distOpt;
       Option<DAE.Exp> eb;
       Option<Boolean> ip,fn;
-      Option<DAE.StartOrigin> so;
+      Option<DAE.StartOrigin> so, nominalOrigin;
       Option<DAE.Exp> min,max;
 
-    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,fn,so))
-      then if referenceEq(min,inMin) and referenceEq(max,inMax) then inAttr else SOME(DAE.VAR_ATTR_REAL(q,u,du,inMin,inMax,i,f,n,ss,unc,distOpt,eb,ip,fn,so));
+    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,fn,so,nominalOrigin))
+      then if referenceEq(min,inMin) and referenceEq(max,inMax) then inAttr else SOME(DAE.VAR_ATTR_REAL(q,u,du,inMin,inMax,i,f,n,ss,unc,distOpt,eb,ip,fn,so,nominalOrigin));
 
     case SOME(DAE.VAR_ATTR_INT(q,min,max,i,f,unc,distOpt,eb,ip,fn,so))
       then if referenceEq(min,inMin) and referenceEq(max,inMax) then inAttr else SOME(DAE.VAR_ATTR_INT(q,inMin,inMax,i,f,unc,distOpt,eb,ip,fn,so));
@@ -285,7 +285,7 @@ algorithm
       then if referenceEq(min,inMin) and referenceEq(max,inMax) then inAttr else SOME(DAE.VAR_ATTR_ENUMERATION(q,inMin,inMax,u,du,eb,ip,fn,so));
 
     case NONE()
-      then SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),inMin,inMax,NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE()));
+      then SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),inMin,inMax,NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE()));
   end match;
 end setMinMax;
 
@@ -329,6 +329,17 @@ algorithm startOrigin:= match inVariableAttributesOption
     case NONE() then NONE();
   end match;
 end getStartOrigin;
+
+public function getNominalOrigin
+  "Returns the origin of the nominal attribute."
+  input Option<DAE.VariableAttributes> attr;
+  output Option<DAE.StartOrigin> origin;
+algorithm
+  origin := match attr
+    case SOME(DAE.VAR_ATTR_REAL(nominalOrigin = origin)) then origin;
+    else NONE();
+  end match;
+end getNominalOrigin;
 
 public function getStartAttrFail "
   Return the start attribute. or fails"
@@ -386,7 +397,7 @@ algorithm
         va.stateSelectOption := SOME(s);
       then SOME(va);
     case NONE()
-      then SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),SOME(s),NONE(),NONE(),NONE(),NONE(),NONE(),NONE()));
+      then SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),SOME(s),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE()));
   end match;
 end setStateSelect;
 
@@ -455,7 +466,7 @@ algorithm
         end if;
       then at;
     case NONE()
-      then if isNone(start) then NONE() else SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),start,NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE()));
+      then if isNone(start) then NONE() else SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),start,NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE()));
   end match;
 end setStartAttrOption;
 
@@ -489,7 +500,7 @@ algorithm
         va.startOrigin := startOrigin;
       then SOME(va);
     case NONE()
-      then if isNone(startOrigin) then NONE() else SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),startOrigin));
+      then if isNone(startOrigin) then NONE() else SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),startOrigin,NONE()));
   end match;
 end setStartOrigin;
 
@@ -520,9 +531,25 @@ algorithm
         va.nominal := SOME(nominal);
       then SOME(va);
     case NONE()
-      then SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),SOME(nominal),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE()));
+      then SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),SOME(nominal),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE()));
   end match;
 end setNominalAttr;
+
+public function setNominalOrigin
+  "Sets the origin of the nominal attribute of a Real variable."
+  input output Option<DAE.VariableAttributes> attr;
+  input Option<DAE.StartOrigin> origin;
+algorithm
+  attr := match attr
+    local
+      DAE.VariableAttributes va;
+    case SOME(va as DAE.VAR_ATTR_REAL())
+      algorithm
+        va.nominalOrigin := origin;
+      then SOME(va);
+    else attr;
+  end match;
+end setNominalOrigin;
 
 public function setElementVarVisibility "
   This function takes a VAR elemets and sets var visibility."
@@ -564,15 +591,15 @@ algorithm
   match attr
     local
       Option<DAE.Exp> q,u,du,i,f,n,min,max;
-      Option<DAE.StartOrigin> so;
+      Option<DAE.StartOrigin> so, nominalOrigin;
       Option<DAE.StateSelect> ss;
       Option<DAE.Uncertainty> unc;
       Option<DAE.Distribution> distOpt;
       Option<DAE.Exp> eb;
       Option<Boolean> fn;
 
-    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,_,fn,so))
-      then SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,SOME(isProtected),fn,so));
+    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,_,fn,so,nominalOrigin))
+      then SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,SOME(isProtected),fn,so,nominalOrigin));
     case SOME(DAE.VAR_ATTR_INT(q,min,max,i,f,unc,distOpt,eb,_,fn,so))
       then SOME(DAE.VAR_ATTR_INT(q,min,max,i,f,unc,distOpt,eb,SOME(isProtected),fn,so));
     case SOME(DAE.VAR_ATTR_BOOL(q,i,f,eb,_,fn,so))
@@ -615,15 +642,15 @@ algorithm
   match attr
     local
       Option<DAE.Exp> q,u,du,n,ini,min,max;
-      Option<DAE.StartOrigin> so;
+      Option<DAE.StartOrigin> so, nominalOrigin;
       Option<DAE.StateSelect> ss;
       Option<DAE.Uncertainty> unc;
       Option<DAE.Distribution> distOpt;
       Option<DAE.Exp> eb;
       Option<Boolean> ip,fn;
 
-    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,ini,_,n,ss,unc,distOpt,eb,ip,fn,so))
-      then SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,ini,fixed,n,ss,unc,distOpt,eb,ip,fn,so));
+    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,ini,_,n,ss,unc,distOpt,eb,ip,fn,so,nominalOrigin))
+      then SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,ini,fixed,n,ss,unc,distOpt,eb,ip,fn,so,nominalOrigin));
     case SOME(DAE.VAR_ATTR_INT(q,min,max,ini,_,unc,distOpt,eb,ip,fn,so))
       then SOME(DAE.VAR_ATTR_INT(q,min,max,ini,fixed,unc,distOpt,eb,ip,fn,so));
     case SOME(DAE.VAR_ATTR_BOOL(q,ini,_,eb,ip,fn,so))
@@ -659,15 +686,15 @@ algorithm
   outAttr := match attr
     local
       Option<DAE.Exp> q,u,du,i,f,n,min,max;
-      Option<DAE.StartOrigin> so;
+      Option<DAE.StartOrigin> so, nominalOrigin;
       Option<DAE.StateSelect> ss;
       Option<DAE.Uncertainty> unc;
       Option<DAE.Distribution> distOpt;
       Option<DAE.Exp> eb;
       Option<Boolean> ip;
 
-    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,_,so))
-      then SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,SOME(finalPrefix),so));
+    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,_,so,nominalOrigin))
+      then SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,SOME(finalPrefix),so,nominalOrigin));
     case SOME(DAE.VAR_ATTR_INT(q,min,max,i,f,unc,distOpt,eb,ip,_,so))
       then SOME(DAE.VAR_ATTR_INT(q,min,max,i,f,unc,distOpt,eb,ip,SOME(finalPrefix),so));
     case SOME(DAE.VAR_ATTR_BOOL(q,i,f,eb,ip,_,so))
@@ -680,7 +707,7 @@ algorithm
     case SOME(DAE.VAR_ATTR_ENUMERATION(q,min,max,u,du,eb,ip,_,so))
       then SOME(DAE.VAR_ATTR_ENUMERATION(q,min,max,u,du,eb,ip,SOME(finalPrefix),so));
     case NONE()
-      then SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),SOME(finalPrefix),NONE()));
+      then SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),SOME(finalPrefix),NONE(),NONE()));
   end match;
 end setFinalAttr;
 
@@ -1682,7 +1709,7 @@ algorithm
               algorithm
                 (e2,arg) := func(daebinding.exp, arg);
                 if not referenceEq(daebinding.exp, e2) then
-                  daebinding := DAE.EQBOUND(e2,NONE(),daebinding.constant_,daebinding.source);
+                  daebinding := DAE.EQBOUND(e2,daebinding.constant_,daebinding.source);
                   v.binding := daebinding;
                   changed := true;
                 end if;
@@ -1692,7 +1719,7 @@ algorithm
                 e1 := ValuesUtil.valueExp(daebinding.valBound);
                 (e2,arg) := func(e1, arg);
                 if not referenceEq(e1, e2) then
-                  new_daebinding := DAE.EQBOUND(e2,NONE(),DAE.C_CONST(),daebinding.source);
+                  new_daebinding := DAE.EQBOUND(e2,DAE.C_CONST(),daebinding.source);
                   v.binding := new_daebinding;
                   changed := true;
                 end if;
@@ -1847,8 +1874,6 @@ algorithm
       then
         ();
 
-    case DAE.EXTOBJECTCLASS() then ();
-
     case DAE.ASSERT(condition = e1, message = e2, level = e3)
       algorithm
         (new_e1, arg) := func(e1, arg);
@@ -1959,8 +1984,6 @@ algorithm
       then
         ();
 
-    case DAE.COMMENT()
-      then ();
     else
       algorithm
         Error.addMessage(Error.INTERNAL_ERROR,
@@ -2195,9 +2218,6 @@ algorithm
     case (x as DAE.STMT_BREAK(), extraArg)
       then (x::{},extraArg);
 
-    case (x as DAE.STMT_CONTINUE(), extraArg)
-      then (x::{},extraArg);
-
     // MetaModelica extension. KS
     case (x, _)
       algorithm
@@ -2393,12 +2413,6 @@ algorithm
         then
           stmt::outStmts;
 
-      case DAE.STMT_CONTINUE()
-        algorithm
-          (, extraArg) := func(DAE.ICONST(-1), stmt, extraArg); // Dummy argument, so we can traverse over statements without expressions
-        then
-          stmt::outStmts;
-
       else
         algorithm
           str := DAEDump.ppStatementStr(stmt);
@@ -2502,14 +2516,14 @@ algorithm
   (traversedDaeList,oextraArg) := match(attr, iextraArg)
     local
       Option<DAE.Exp> quantity,unit,displayUnit,min,max,start,fixed,nominal,eb;
-      Option<DAE.StartOrigin> so;
+      Option<DAE.StartOrigin> so, nominalOrigin;
       Option<DAE.StateSelect> stateSelect;
       Option<DAE.Uncertainty> uncertainty;
       Option<DAE.Distribution> distribution;
       Option<Boolean> ip,fn;
       Type_a extraArg;
 
-    case(SOME(DAE.VAR_ATTR_REAL(quantity,unit,displayUnit,min,max,start,fixed,nominal,stateSelect,uncertainty,distribution,eb,ip,fn,so)), extraArg)
+    case(SOME(DAE.VAR_ATTR_REAL(quantity,unit,displayUnit,min,max,start,fixed,nominal,stateSelect,uncertainty,distribution,eb,ip,fn,so,nominalOrigin)), extraArg)
       algorithm
         (quantity,extraArg) := traverseDAEOptExp(quantity,func,extraArg);
         (unit,extraArg) := traverseDAEOptExp(unit,func,extraArg);
@@ -2519,7 +2533,7 @@ algorithm
         (start,extraArg) := traverseDAEOptExp(start,func,extraArg);
         (fixed,extraArg) := traverseDAEOptExp(fixed,func,extraArg);
         (nominal,extraArg) := traverseDAEOptExp(nominal,func,extraArg);
-      then (SOME(DAE.VAR_ATTR_REAL(quantity,unit,displayUnit,min,max,start,fixed,nominal,stateSelect,uncertainty,distribution,eb,ip,fn,so)),extraArg);
+      then (SOME(DAE.VAR_ATTR_REAL(quantity,unit,displayUnit,min,max,start,fixed,nominal,stateSelect,uncertainty,distribution,eb,ip,fn,so,nominalOrigin)),extraArg);
 
     case(SOME(DAE.VAR_ATTR_INT(quantity,min,max,start,fixed,uncertainty,distribution,eb,ip,fn,so)), extraArg)
       algorithm
@@ -2614,8 +2628,6 @@ public function splitElements
   output list<DAE.Element> algorithms = {};
   output list<DAE.Element> classAttributes = {};
   output list<DAE.Element> constraints = {};
-  output list<DAE.Element> externalObjects = {};
-  output list<SCode.Comment> comments = {};
 algorithm
   for e in elements loop
     () := match e
@@ -2674,12 +2686,8 @@ algorithm
         algorithm constraints := e :: constraints; then ();
       case DAE.CLASS_ATTRIBUTES()
         algorithm classAttributes := e :: classAttributes; then ();
-      case DAE.EXTOBJECTCLASS()
-        algorithm externalObjects := e :: externalObjects; then ();
       case DAE.COMP()
         algorithm variables := listAppend(e.dAElist, variables); then ();
-      case DAE.COMMENT()
-        algorithm comments := e.cmt :: comments; then ();
 
       else
         algorithm
@@ -2696,7 +2704,6 @@ algorithm
   algorithms := listReverse(algorithms);
   classAttributes := listReverse(classAttributes);
   constraints := listReverse(constraints);
-  externalObjects := listReverse(externalObjects);
 end splitElements;
 
 public function splitComponent
@@ -2704,15 +2711,15 @@ public function splitComponent
   input DAE.Element component;
   output DAEDumpTypes.compWithSplitElements splitComponent;
 protected
-  list<DAE.Element> v, ie, ia, e, a, co, o, ca;
+  list<DAE.Element> v, ie, ia, e, a, co, o;
 protected
   DAEDumpTypes.splitElements split_el;
 algorithm
   splitComponent := match component
     case DAE.COMP()
       algorithm
-        (v, ie, ia, e, a, co, o, ca) := splitElements(component.dAElist);
-        split_el := DAEDumpTypes.SPLIT_ELEMENTS(v, ie, ia, e, a, co, o, ca);
+        (v, ie, ia, e, a, co, o) := splitElements(component.dAElist);
+        split_el := DAEDumpTypes.SPLIT_ELEMENTS(v, ie, ia, e, a, co, o);
       then
         DAEDumpTypes.COMP_WITH_SPLIT(component.ident, split_el, component.comment);
   end match;
@@ -2856,11 +2863,6 @@ algorithm
   exp := match bind
   local DAE.Exp e; Values.Value v;
     case DAE.UNBOUND() then NONE();
-    case DAE.EQBOUND(evaluatedExp = SOME(v))
-      algorithm
-        e := ValuesUtil.valueExp(v);
-      then
-        SOME(e);
     case DAE.EQBOUND(exp = e) then SOME(e);
     case DAE.VALBOUND(valBound=v)
       algorithm
@@ -2920,18 +2922,6 @@ algorithm
       then false;
    end match;
 end funcIsRecord;
-
-public function toDAEInnerOuter
-  input Absyn.InnerOuter ioIn;
-  output DAE.VarInnerOuter ioOut;
-algorithm
-  ioOut := match ioIn
-    case Absyn.INNER() then DAE.INNER();
-    case Absyn.OUTER() then DAE.OUTER();
-    case Absyn.INNER_OUTER() then DAE.INNER_OUTER();
-    case Absyn.NOT_INNER_OUTER() then DAE.NOT_INNER_OUTER();
-  end match;
-end toDAEInnerOuter;
 
 public function getAssertConditionCrefs"gets the crefs of the assert condition.
 author:Waurich 2015-04"

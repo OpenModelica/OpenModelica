@@ -220,6 +220,34 @@ void DeleteShapeCommand::undo()
   mpShapeAnnotation->getGraphicsView()->reOrderShapes();
 }
 
+ReorderShapesCommand::ReorderShapesCommand(GraphicsView *pGraphicsView, const QList<ShapeAnnotation*> &oldOrder,
+                                           const QList<ShapeAnnotation*> &newOrder, UndoCommand *pParent)
+  : UndoCommand(pParent),
+    mpGraphicsView(pGraphicsView),
+    mOldOrder(oldOrder),
+    mNewOrder(newOrder)
+{
+  setText("Reorder Shapes");
+}
+
+/*!
+ * \brief ReorderShapesCommand::redoInternal
+ * redoInternal the ReorderShapesCommand.
+ */
+void ReorderShapesCommand::redoInternal()
+{
+  mpGraphicsView->setShapesOrder(mNewOrder);
+}
+
+/*!
+ * \brief ReorderShapesCommand::undo
+ * Undo the ReorderShapesCommand.
+ */
+void ReorderShapesCommand::undo()
+{
+  mpGraphicsView->setShapesOrder(mOldOrder);
+}
+
 UpdateComponentTransformationsCommand::UpdateComponentTransformationsCommand(Element *pComponent, Transformation oldTransformation, Transformation newTransformation,
                                                                              const bool positionChanged, const bool moveConnectorsTogether, UndoCommand *pParent)
   : UndoCommand(pParent),
@@ -721,10 +749,7 @@ void OMSimulatorUndoCommand::redoInternal()
   // save the opened ModelWidgets that belong to this model and save the selected elements
   MainWindow::instance()->getModelWidgetContainer()->getOpenedModelWidgetsAndSelectedElementsOfClass(pModelLibraryTreeItem, &mOpenedModelWidgetsAndSelectedElements);
   // load the new snapshot
-  if (mDoSnapShot) {
-    QString rootCref = "";
-    OMSProxy::instance()->importSnapshot(mModelName, mNewSnapshot, mModelName, rootCref);
-  }
+  loadSnapshot(mNewSnapshot);
   // reload/redraw the OMSimulator model
   MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel()->reLoadOMSimulatorModel(mModelName, mEditedCref, mNewSnapshot, mOldEditedCref, mNewEditedCref);
   // Get the new model LibraryTreeItem
@@ -745,10 +770,7 @@ void OMSimulatorUndoCommand::redoInternal()
 void OMSimulatorUndoCommand::undo()
 {
   // load the old snapshot
-  if (mDoSnapShot) {
-    QString rootCref = "";
-    OMSProxy::instance()->importSnapshot(mModelName, mOldSnapshot, mModelName, rootCref);
-  }
+  loadSnapshot(mOldSnapshot);
   MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel()->reLoadOMSimulatorModel(mModelName, mEditedCref, mOldSnapshot, mNewEditedCref, mOldEditedCref);
   // Get the new model LibraryTreeItem
   LibraryTreeModel *pLibraryTreeModel = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel();
@@ -760,6 +782,25 @@ void OMSimulatorUndoCommand::undo()
   MainWindow::instance()->getModelWidgetContainer()->openModelWidgetsAndSelectElement(mOpenedModelWidgetsAndSelectedElements, true);
   // switch to the ModelWidget where the change happened
   switchToEditedModelWidget();
+}
+
+/*!
+ * \brief OMSimulatorUndoCommand::loadSnapshot
+ * Loads the snapshot. The model can have another name in it.
+ * \param snapshot
+ */
+void OMSimulatorUndoCommand::loadSnapshot(const QString &snapshot)
+{
+  if (mDoSnapShot) {
+    const QString oldModelName = mModelName;
+    QString rootCref;
+    OMSProxy::instance()->importSnapshot(oldModelName, snapshot, mModelName, rootCref);
+    LibraryTreeModel *pLibraryTreeModel = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel();
+    LibraryTreeItem *pModelLibraryTreeItem = pLibraryTreeModel->findLibraryTreeItemOneLevel(oldModelName);
+    if (pModelLibraryTreeItem && mModelName != oldModelName) {
+      pLibraryTreeModel->renameOMSimulatorModel(pModelLibraryTreeItem, mModelName);
+    }
+  }
 }
 
 /*!

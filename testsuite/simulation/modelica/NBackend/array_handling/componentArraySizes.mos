@@ -1,0 +1,67 @@
+// name:     componentArraySizes
+// keywords: NewBackend, connect, for loop, component array
+// status:   correct
+// teardown_command: rm -rf componentArraySizes componentArraySizes.exe componentArraySizes.libs componentArraySizes.log componentArraySizes.makefile componentArraySizes_* componentArraySizes.c componentArraySizes.o
+//
+// The range of the loop with the connections is a size that comes from the
+// modifier of a component array.
+// Expected: s[1].p[2].v = 2, s[2].p[2].v = 1, s[3].p[4].i = 1
+//
+
+loadString("
+model componentArraySizes
+  connector Pin
+    Real v;
+    flow Real i;
+  end Pin;
+  model R
+    Pin p, n;
+  equation
+    p.i + n.i = 0;
+    p.v - n.v = p.i;
+  end R;
+  model Seg
+    parameter Integer lines = 3;
+    Pin p[lines], n[lines];
+    R r[lines];
+  equation
+    for j in 1:lines loop
+      connect(p[j], r[j].p);
+      connect(r[j].n, n[j]);
+    end for;
+  end Seg;
+  model Source
+    parameter Real k = 1;
+    Pin p;
+  equation
+    p.v = k*time;
+  end Source;
+  parameter Integer lines = 4;
+  Seg s[3](lines = fill(lines, 3));
+  Source a[4](each k = 2), b[4](each k = -1);
+equation
+  connect(a.p, s[1].p);
+  connect(s[3].n, b.p);
+  connect(s[1].n, s[2].p);
+  connect(s[2].n, s[3].p);
+end componentArraySizes;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(componentArraySizes); getErrorString();
+{val(s[1].p[2].v, 1), val(s[2].p[2].v, 1), val(s[3].p[4].i, 1)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "componentArraySizes_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'componentArraySizes', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {2.0, 1.0, 1.0}
+// endResult

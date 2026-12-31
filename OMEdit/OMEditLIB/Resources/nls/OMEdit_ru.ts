@@ -967,6 +967,10 @@ The local copy and its synchronisation state are removed. Nothing in the cloud i
         <source>Specify the indexes below to connect to the parts of the connectors.</source>
         <translation>Укажите внизу индексы для соединения с частями соединителей.</translation>
     </message>
+    <message>
+        <source>The size of &lt;b&gt;%1&lt;/b&gt; is not known, so the number of connections can not be set. Select one element or declare &lt;b&gt;%1&lt;/b&gt; with a size.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>CreateModelDialog</name>
@@ -3415,6 +3419,12 @@ Select the models for which you want to discard the local translation flag and a
         <translation>Платформы</translation>
     </message>
     <message>
+        <source>Note: With the target language cranelift, the FMU contains only the native binaries of the selected platforms.
+With wasm-jit, it also contains the WebAssembly binary, and a platform is optional.
+With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Comma separated list of additional platforms</source>
         <translation>Разделённый запятыми список дополнительных платформ</translation>
     </message>
@@ -3457,12 +3467,6 @@ Select the models for which you want to discard the local translation flag and a
     <message>
         <source>Note: No native platform is available here, the FMU only contains the WebAssembly binary
 and is exported as FMI 3.0 (fmi-ls-wasm).</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Note: The FMU always contains the WebAssembly binary.
-The listed platforms have a precompiled FMU driver and are added as native binaries.
-With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6664,10 +6668,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation>экспорта в изображение</translation>
     </message>
     <message>
-        <source>OMSens is not supported on macOS</source>
-        <translation>OMSens не поддерживается на macOS</translation>
-    </message>
-    <message>
         <source>Failed to load OMSens plugin. %1</source>
         <translation>Не удалось загрузить подключаемый модуль OMSens. %1</translation>
     </message>
@@ -8283,6 +8283,13 @@ Set the Python executable that has omuq installed in Tools &gt; Options &gt; OMS
     </message>
 </context>
 <context>
+    <name>OutputPlainTextEdit</name>
+    <message>
+        <source>Wrap Lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>Parameter</name>
     <message>
         <source>Edit</source>
@@ -9065,10 +9072,6 @@ Set the value to 0 if you don&apos;t want any delay.</source>
         <translation>Определение корней</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>Перезапускать после события</translation>
     </message>
@@ -9099,6 +9102,14 @@ Set the value to 0 if you don&apos;t want any delay.</source>
     <message>
         <source>Interval:</source>
         <translation>Интервал:</translation>
+    </message>
+    <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida, cvode and gbode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, gbode</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>C/C++ Compiler Flags (Optional):</source>
@@ -9170,10 +9181,6 @@ Can cause high overhead but values will not be missed.</source>
     <message>
         <source>Specifies the embedded server port.</source>
         <translation>Указывает встроенный порт сервера.</translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation>Активирует перезапуск метода интегрирования после возникновения события, применяется в методах: dassl, ida</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -10179,6 +10186,14 @@ Variability: %4</source>
     <message>
         <source>Open debugger for the equation</source>
         <translation>Открыть отладчик для уравнения</translation>
+    </message>
+    <message>
+        <source>Show all variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removes the filter of the variables</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>No plot window is active for plotting. Please select a plot window or open a new one.</source>

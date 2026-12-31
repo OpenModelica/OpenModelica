@@ -1,0 +1,39 @@
+// name: ListOptimization
+// keywords: list, Optimica, optimization
+// status: correct
+//
+// list writes the attributes of an optimization class.
+//
+
+setCommandLineOptions("-g=Optimica"); getErrorString();
+loadString("
+optimization BatchReactor(objective = -x2, objectiveIntegrand = u^2, finalTime = 1) \"Maximize x2\"
+  extends Reactor;
+end BatchReactor;
+
+model Reactor
+  Real x2(start = 0, fixed = true);
+  input Real u;
+equation
+  der(x2) = u;
+end Reactor;"); getErrorString();
+list(BatchReactor); getErrorString();
+loadString(list(BatchReactor)); getErrorString();
+list(BatchReactor); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "optimization BatchReactor(objective = -x2, objectiveIntegrand = u^2, finalTime = 1) \"Maximize x2\"
+//   extends Reactor;
+// end BatchReactor;"
+// ""
+// true
+// ""
+// "optimization BatchReactor(objective = -x2, objectiveIntegrand = u^2, finalTime = 1) \"Maximize x2\"
+//   extends Reactor;
+// end BatchReactor;"
+// ""
+// endResult

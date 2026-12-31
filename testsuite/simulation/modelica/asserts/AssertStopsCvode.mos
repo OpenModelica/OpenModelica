@@ -1,0 +1,41 @@
+// name:     AssertStopsCvode
+// keywords: assert, cvode, #7734
+// status:   correct
+// teardown_command: rm -rf RangeOfFunction* output.log
+//
+// The integrator cannot pass x = 1. The log tells that an assertion is the reason.
+//
+
+loadString("
+model RangeOfFunction
+  function f
+    input Real u;
+    output Real y;
+  algorithm
+    assert(u < 1, \"u is not less than 1\");
+    y := 1;
+  end f;
+  Real x(start = 0, fixed = true);
+equation
+  der(x) = f(x);
+end RangeOfFunction;
+"); getErrorString();
+
+echo(false);
+r := simulate(RangeOfFunction, stopTime=2, method="cvode");
+msg := r.messages;
+echo(true);
+regexBool(msg, "A Modelica assert prevents the integrator to continue");
+regexBool(msg, "CVODE");
+regexBool(msg, "The simulation finished successfully");
+getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// true
+// true
+// false
+// ""
+// endResult

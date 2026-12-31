@@ -316,6 +316,7 @@ protected
   Integer numCheckpoints;
   NSimCode.SimCode simCode;
   SimCode.SimCode oldSimCode;
+  SimCode.ModelInfo modelInfo;
 algorithm
   numCheckpoints := ErrorExt.getNumCheckpoints();
   StackOverflow.clearStacktraceMessages();
@@ -330,6 +331,12 @@ algorithm
     setGlobalRoot(Global.timeAliasVars, NONE());
     setGlobalRoot(Global.jacobianOffsets, {});
     oldSimCode := NSimCode.SimCode.convert(simCode);
+    oldSimCode.modelInfo := SimCodeUtil.addDerivativeUnits(oldSimCode.modelInfo);
+    if Flags.getConfigBool(Flags.BUILDING_FMU) then
+      modelInfo := oldSimCode.modelInfo;
+      modelInfo.resourcePaths := SimCodeUtil.getSimCodeResources(oldSimCode, oldFunctionTree, modelInfo.sortedClasses);
+      oldSimCode.modelInfo := modelInfo;
+    end if;
     if Flags.isSet(Flags.DUMP_SIMCODE) then
       SimCodeUtil.dumpSimCodeDebug(oldSimCode);
     end if;
@@ -350,6 +357,8 @@ algorithm
         // sources directory; mirror the old backend (see createSimCode).
         oldSimCode.fmuTargetName := fmuTarget;
         oldSimCode.fullPathPrefix := Util.hashFileNamePrefix(fileNamePrefix) + ".fmutmp/sources/";
+        oldSimCode := SimCodeUtil.numberFMIVariables(oldSimCode);
+        oldSimCode.modelInfo := SimCodeUtil.addUnitDefinitions(oldSimCode.modelInfo);
         // cref -> value reference map used by the FMU model interface templates (lookupVR).
         oldSimCode.valueReferences := SimCodeUtil.getValueReferenceMapping(oldSimCode.modelInfo);
         // Minimal ModelStructure (state derivatives + outputs) so an FMI master
@@ -578,7 +587,7 @@ algorithm
         lowered := Config.simCodeLowered();
         objects := {};
         if lowered then
-          objects := Codegen.nativeEquations(simCode, guid, linearModelCode(simCode), Config.simCodeTargetName());
+          objects := Codegen.nativeEquations(simCode, guid, Config.simCodeTargetName());
           writeExternalFunctionsFile(simCode);
           for str in objects loop
             generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
@@ -588,7 +597,7 @@ algorithm
           end for;
         end if;
         codegenFuncs := {};
-        codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid, equationsOf=if Config.simCodeRustRuntime() then SOME(infoSimCode) else NONE()))) :: codegenFuncs;
+        codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid, equationsOf=SOME(infoSimCode)))) :: codegenFuncs;
         if Flags.getConfigBool(Flags.TUNABLE_PARAMETERS) then
           SerializeFmuInit.writeParamDeps(simCode.paramDeps, simCode.fileNamePrefix + "_paramdeps.bin");
         elseif System.regularFileExists(simCode.fileNamePrefix + "_paramdeps.bin") then
@@ -610,7 +619,7 @@ algorithm
           generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str);
         end for;
 
-        codegenFuncs := (function runToStr(func=function SerializeModelInfo.serialize(code=infoSimCode, withOperations=Flags.isSet(Flags.INFO_XML_OPERATIONS)))) :: codegenFuncs;
+        codegenFuncs := (function runToStr(func=function serializeModelInfo(code=infoSimCode))) :: codegenFuncs;
 
         if Flags.getConfigBool(Flags.PARMODAUTO) then
           codegenFuncs := (function runToStr(func=function SerializeTaskSystemInfo.serializeParMod(code=simCode, withOperations=Flags.isSet(Flags.INFO_XML_OPERATIONS)))) :: codegenFuncs;
@@ -651,21 +660,9 @@ algorithm
       _ := SerializeInitBin.writeReturnBool(simCode, guid, equationsOf = SOME(infoSimCode));
       // translateModel records the lowering error and fails, so the message
       // surfaces (getErrorString / OMEdit) instead of a later "no prepared model".
-      CodegenWasmJit.translateModel(simCode, guid, linearModelCode(simCode));
+      CodegenWasmJit.translateModel(simCode, guid);
       writeExternalFunctionsFile(simCode);
-      // The task graph the runtime's PM_Model_load_ODE_system reads.
-      if Flags.getConfigBool(Flags.PARMODAUTO) then
-        _ := SerializeTaskSystemInfo.serializeParMod(simCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
-      end if;
-      // The runtime reads the equations from _init.bin; *_info.json is only read
-      // by the transformational debugger, so it is written only when debugging is
-      // asked for (OMEdit passes -d=infoXmlOperations when Generate Operations is on).
-      if Flags.isSet(Flags.INFO_XML_OPERATIONS) then
-        SerializeModelInfo.serialize(infoSimCode, true);
-      elseif System.regularFileExists(simCode.fileNamePrefix + "_info.json") then
-        // a previous run's, which would describe another translation
-        System.removeFile(simCode.fileNamePrefix + "_info.json");
-      end if;
+      serializeModelInfo(infoSimCode);
     then ();
 
     case "None"
@@ -681,15 +678,6 @@ algorithm
   end if;
   setGlobalRoot(Global.optionSimCode, NONE());
 end callTargetTemplates;
-
-protected function linearModelCode
-  "The C code of simulationFile_lnz, which the native glue takes the linear
-   model frames from. Empty in the web build, which has no C code generator."
-  input SimCode.SimCode simCode;
-  output String code;
-algorithm
-  code := if Autoconf.isWasm then "" else CCodegen.linearModelCode(simCode);
-end linearModelCode;
 
 protected function writeExternalFunctionsFile
   "Writes <prefix>_external_functions.json, the names of the external functions
@@ -886,7 +874,7 @@ protected
   String guid, modelDescriptionStr, simulationFlagsJson;
   String lsDaeManifestStr = "";
   String fmutmp, terminalsDir = "", documentationDir = "", modelIcon = "";
-  String resourcesDir, infoFile;
+  String resourcesDir;
   list<SimCode.FmiTerminal> terminals;
   // `--fmuDirectory`: an export for an OpenModelica importer, which reads the
   // model description and the artifact and nothing else.
@@ -946,17 +934,10 @@ algorithm
   // What the runtime reads, as the C export has it.
   resourcesDir := fmutmp + "/resources/";
   Util.createDirectoryTree(resourcesDir);
-  SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin", equationsOf = SOME(simCode));
-  SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
-  if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
-    infoFile := SerializeModelInfo.serialize(simCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
-    if not System.copyFile(infoFile, resourcesDir + infoFile) then
-      Error.addInternalError("Failed to copy " + infoFile + " to " + resourcesDir, sourceInfo());
-    end if;
-  end if;
+  writeFMUResources(simCode, simCode, resourcesDir);
   // simulate(resimulateExecutable=) of the export in this session runs the model.
   SerializeInitBin.write(simCode, guid, equationsOf = SOME(simCode));
-  CodegenWasmJit.emitFmu(simCode, simCode.fmuTargetName + ".fmu", guid, modelDescriptionStr, lsDaeManifestStr, documentationDir, terminalsDir, modelIcon, simulationFlagsJson, resourcesDir, linearModelCode(simCode));
+  CodegenWasmJit.emitFmu(simCode, simCode.fmuTargetName + ".fmu", guid, modelDescriptionStr, lsDaeManifestStr, documentationDir, terminalsDir, modelIcon, simulationFlagsJson, resourcesDir);
   setGlobalRoot(Global.optionSimCode, NONE());
 end emitWasmFMU;
 
@@ -969,7 +950,7 @@ protected function stageFMUResources
   output String fmutmp;
   output String fileNamePrefixHash;
 protected
-  String resourcesDir, dirname, newpath, newdir, fileName;
+  String resourcesDir, dirname, newpath, newdir;
 algorithm
   fileNamePrefixHash := Util.hashFileNamePrefix(simCode.fileNamePrefix);
   fmutmp := fileNamePrefixHash + ".fmutmp";
@@ -1031,19 +1012,41 @@ algorithm
     end for;
   end if;
 
-  SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin",
-                         equationsOf = if Config.simCodeRustRuntime() then SOME(infoSimCode) else NONE());
-  SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
-
-  SerializeModelInfo.serialize(infoSimCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
-  // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used
-  if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
-    fileName := simCode.fileNamePrefix + "_info.json";
-    if not System.rename(fileName, resourcesDir + fileName) then
-      Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_info.json file", sourceInfo());
-    end if;
-  end if;
+  writeFMUResources(simCode, infoSimCode, resourcesDir);
 end stageFMUResources;
+
+protected function writeFMUResources
+  "_init.bin and _paramdeps.bin of an FMU, and with -d=infoXmlOperations its
+   _info.json. The equations are left out if --fmiFilter hides variables."
+  input SimCode.SimCode simCode;
+  input SimCode.SimCode infoSimCode;
+  input String resourcesDir;
+protected
+  Integer fmiFilter = Flags.getConfigEnum(Flags.FMI_FILTER);
+  Boolean withEquations = fmiFilter <> Flags.FMI_BLACKBOX and fmiFilter <> Flags.FMI_PROTECTED;
+  String infoFile;
+algorithm
+  SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin",
+                         equationsOf = if withEquations then SOME(infoSimCode) else NONE());
+  SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
+  infoFile := serializeModelInfo(infoSimCode);
+  if withEquations and infoFile <> "" and not System.rename(infoFile, resourcesDir + infoFile) then
+    Error.addInternalError("Failed to move " + infoFile + " to " + resourcesDir, sourceInfo());
+  end if;
+end writeFMUResources;
+
+protected function serializeModelInfo
+  "Writes <prefix>_info.json for the transformational debugger, with
+   -d=infoXmlOperations. Else removes one that describes another translation."
+  input SimCode.SimCode code;
+  output String fileName = "" "empty if it is not written";
+algorithm
+  if Flags.isSet(Flags.INFO_XML_OPERATIONS) then
+    fileName := SerializeModelInfo.serialize(code, withOperations = true);
+  elseif System.regularFileExists(code.fileNamePrefix + "_info.json") then
+    System.removeFile(code.fileNamePrefix + "_info.json");
+  end if;
+end serializeModelInfo;
 
 protected function finishFMUDirectory
   "Adds the icons of terminalsAndIcons/ and documentation/ to the directory of
@@ -1120,7 +1123,7 @@ algorithm
           // The model that omc_sim_start and resimulateExecutable run.
           guid := System.getUUIDStr();
           SerializeInitBin.write(simCode, guid, equationsOf = SOME(simCode));
-          CodegenWasmJit.translateModel(simCode, guid, linearModelCode(simCode));
+          CodegenWasmJit.translateModel(simCode, guid);
         else
           emitWasmFMU(simCode, FMUVersion, FMUType, program);
         end if;
@@ -1142,7 +1145,7 @@ algorithm
         guid := System.getUUIDStr();
         FMUExport.translateModelDescription(simCode, guid, FMUVersion, FMUType, {});
         if not stringEmpty(Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS)) then
-          Codegen.nativeFmu(simCode, guid, linearModelCode(simCode), FMUType, fmutmp);
+          Codegen.nativeFmu(simCode, guid, FMUType, fmutmp);
           ExecStat.execStat("FMU binaries of " + Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS));
         end if;
         finishFMUDirectory(simCode, program, fmutmp, FMUVersion);
@@ -1643,7 +1646,9 @@ protected
   UnorderedMap<Absyn.Path, NFFunction.Function> funcMap;
   Boolean dumpValidFlatModelicaNF;
   String flatString = "", NFFlatString = "";
-  Boolean restart;
+  Boolean restart, evaluateZero;
+  list<String> evaluated;
+  list<ErrorTypes.TotalMessage> messages;
 
 algorithm
   // BUILD_MODEL starts only once the translation is through, so clear it too:
@@ -1703,57 +1708,73 @@ algorithm
   // old backend
   else
     // The frontend runs again if the backend asks to evaluate parameters that
-    // make a coefficient it solved an equation with zero.
+    // make a coefficient it solved an equation with zero. If the model has no
+    // solution then, it runs a last time without the evaluation.
     setGlobalRoot(Global.structuralParameters, {});
     ErrorExt.setCheckpoint(getInstanceName());
     try
       restart := true;
+      evaluateZero := true;
       while restart loop
-        // calculate stuff that we need to create SimCode data structure
-        System.realtimeTick(ClockIndexes.RT_CLOCK_FRONTEND);
-        ExecStat.execStatReset();
-        (funcs, odae, NFFlatString) := CevalScriptBackend.runFrontEnd(className, false, dumpValidFlatModelicaNF);
-        ExecStat.execStat("FrontEnd");
-        SOME(dae) := odae;
+        try
+          // calculate stuff that we need to create SimCode data structure
+          System.realtimeTick(ClockIndexes.RT_CLOCK_FRONTEND);
+          ExecStat.execStatReset();
+          (funcs, odae, NFFlatString) := CevalScriptBackend.runFrontEnd(className, false, dumpValidFlatModelicaNF);
+          ExecStat.execStat("FrontEnd");
+          SOME(dae) := odae;
 
-        if dumpValidFlatModelicaNF then
-          flatString := NFFlatString;
-        elseif not runSilent then
-          flatString := DAEDump.dumpStr(dae, funcs);
-        end if;
+          if dumpValidFlatModelicaNF then
+            flatString := NFFlatString;
+          elseif not runSilent then
+            flatString := DAEDump.dumpStr(dae, funcs);
+          end if;
 
 
-        if Flags.isSet(Flags.SERIALIZED_SIZE) then
-          allRoots := {};
-          for i in 1:300 loop
-            try
-              allRoots := getGlobalRoot(i)::allRoots;
+          if Flags.isSet(Flags.SERIALIZED_SIZE) then
+            allRoots := {};
+            for i in 1:300 loop
+              try
+                allRoots := getGlobalRoot(i)::allRoots;
+              else
+              end try;
+            end for;
+            serializeNotify(allRoots, "All local+global roots (1:300)");
+            serializeNotify(dae, "FrontEnd DAE");
+            serializeNotify(funcs, "Function tree");
+            serializeNotify((SymbolTable.get(),dae,funcs), "Symbol Table, DAE, Function tree");
+            ExecStat.execStat("Serialize FrontEnd");
+          end if;
+
+          timeFrontend := System.realtimeTock(ClockIndexes.RT_CLOCK_FRONTEND);
+          if runBackend then
+            if useDAEMode then
+              (outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args, kind);
+              restart := false;
             else
-            end try;
-          end for;
-          serializeNotify(allRoots, "All local+global roots (1:300)");
-          serializeNotify(dae, "FrontEnd DAE");
-          serializeNotify(funcs, "Function tree");
-          serializeNotify((SymbolTable.get(),dae,funcs), "Symbol Table, DAE, Function tree");
-          ExecStat.execStat("Serialize FrontEnd");
-        end if;
-
-        timeFrontend := System.realtimeTock(ClockIndexes.RT_CLOCK_FRONTEND);
-        if runBackend then
-          if useDAEMode then
-            (outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args, kind);
-            restart := false;
+              (outLibs, outFileDir, resultValues, restart) := translateModelCallBackendOB(kind, funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args, evaluateZero);
+            end if;
           else
-            (outLibs, outFileDir, resultValues, restart) := translateModelCallBackendOB(kind, funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args);
+            restart := false;
+          end if;
+          if restart then
+            ErrorExt.rollBack(getInstanceName());
+            ErrorExt.setCheckpoint(getInstanceName());
           end if;
         else
-          restart := false;
-        end if;
-
-        if restart then
+          evaluated := getGlobalRoot(Global.structuralParameters);
+          messages := ErrorExt.getCheckpointMessages();
+          if listEmpty(evaluated) or not evaluateZero or List.any(messages, isAssertionMessage) then
+            Error.addTotalMessages(messages);
+            fail();
+          end if;
+          evaluateZero := false;
+          setGlobalRoot(Global.structuralParameters, {});
           ErrorExt.rollBack(getInstanceName());
           ErrorExt.setCheckpoint(getInstanceName());
-        end if;
+          Error.addCompilerWarning("The equations have no solution if the parameters " + stringDelimitList(listReverse(evaluated), ", ")
+            + " are evaluated, although an equation is solved by dividing by zero otherwise. Thus the parameters are not evaluated.");
+        end try;
       end while;
     else
       ErrorExt.delCheckpoint(getInstanceName());
@@ -1867,6 +1888,7 @@ protected function translateModelCallBackendOB
   input String inFileNamePrefix;
   input Option<SimCode.SimulationSettings> inSimSettingsOpt;
   input Absyn.FunctionArgs args = Absyn.emptyFunctionArgs "labels for remove terms";
+  input Boolean evaluateZero = true "false if the model has no solution with the parameters evaluated";
   output list<String> outLibs;
   output String outFileDir;
   output list<tuple<String, Values.Value>> resultValues;
@@ -1926,7 +1948,12 @@ algorithm
       else
         (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEPipeline.getSolvedSystem(dlow,inFileNamePrefix,strPreOptModules=strPreOptModules);
       end if;
-      restart := listLength(getGlobalRoot(Global.structuralParameters)) > numStructuralParameters;
+      if evaluateZero then
+        restart := listLength(getGlobalRoot(Global.structuralParameters)) > numStructuralParameters;
+      else
+        dlow := removeParameterAsserts(dlow);
+        initDAE := removeParameterAsserts(initDAE);
+      end if;
 
       // generate derivatives
       if (isFMI2) and not restart and not Flags.isSet(Flags.FMI20_DEPENDENCIES) then
@@ -1940,6 +1967,8 @@ algorithm
         fmiDer := {};
       end if;
       timeBackend := System.realtimeTock(ClockIndexes.RT_CLOCK_BACKEND);
+      System.reportProgressMessage("Compiling model: code generation");
+      Error.checkCancel();
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
         serializeNotify(dlow, "BackendDAE (simulation)");
@@ -1973,6 +2002,20 @@ algorithm
                   ("timeSimCode", Values.REAL(timeSimCode)),
                   ("timeBackend", Values.REAL(timeBackend))};
 end translateModelCallBackendOB;
+
+protected function isAssertionMessage
+  input ErrorTypes.TotalMessage message;
+  output Boolean b = message.msg.id == Error.ASSERT_CONSTANT_FALSE_ERROR.id;
+end isAssertionMessage;
+
+protected function removeParameterAsserts
+  input output BackendDAE.BackendDAE dae;
+protected
+  BackendDAE.Shared shared = dae.shared;
+algorithm
+  shared.parameterAsserts := {};
+  dae := BackendDAE.DAE(dae.eqs, shared);
+end removeParameterAsserts;
 
 public function translateModelCallBackendOBDAEMode
 " Entry point to translate a Modelica model for simulation in DAE mode
@@ -2081,6 +2124,8 @@ algorithm
   timeBackend := System.realtimeTock(ClockIndexes.RT_CLOCK_BACKEND);
   ExecStat.execStat("backend");
   NFInstContext.restoreApiMode(api_mode);
+  System.reportProgressMessage("Compiling model: code generation");
+  Error.checkCancel();
 
   (outLibs, outFileDir, timeSimCode, timeTemplates, oldFunctionTree) := generateModelCodeNewBackend(bdae, inClassName, inFileNamePrefix, inSimSettingsOpt, kind);
 
@@ -2169,6 +2214,7 @@ protected
   list<SimCode.SimEqSystem> minValueEquations = {};          // --> updateBoundMinValues
   list<SimCode.SimEqSystem> nominalValueEquations = {};      // --> updateBoundNominalValues
   list<SimCode.SimEqSystem> parameterEquations = {};         // --> updateBoundParameters
+  list<SimCode.SimEqSystem> algorithmAndEquationAsserts;
   list<SimCode.SimEqSystem> jacobianEquations = {};
 
   Boolean isFMU = false, translateOnly = false;
@@ -2215,6 +2261,10 @@ algorithm
       case BackendDAE.EVENT_INFO(zeroCrossings=zeroCrossingsSet, relations=de_relations, samples=sampleZCSet)
       then (ZeroCrossings.toList(zeroCrossingsSet), ZeroCrossings.toList(de_relations), ZeroCrossings.toList(sampleZCSet));
     end match;
+    // The C++ runtime needs relations.
+    if Config.simCodeTarget() == "Cpp" then
+      zeroCrossings := listAppend(relations, sampleZC);
+    end if;
 
     // initialization stuff
     // ********************
@@ -2262,6 +2312,9 @@ algorithm
 
     (uniqueEqIndex, parameterEquations, _) := SimCodeUtil.createParameterEquations(uniqueEqIndex, parameterEquations, inBackendDAE.shared.globalKnownVars);
     if debug then ExecStat.execStat("simCode: createParameterEquations"); end if;
+
+    (uniqueEqIndex, algorithmAndEquationAsserts) := BackendDAEUtil.foldEqSystem(emptyBDAE, SimCodeUtil.createAlgorithmAndEquationAsserts, (uniqueEqIndex, {}));
+    if debug then ExecStat.execStat("simCode: createAlgorithmAndEquationAsserts"); end if;
 
     discreteModelVars := BackendDAEUtil.foldEqSystem(inBackendDAE, SimCodeUtil.extractDiscreteModelVars, {});
 
@@ -2439,7 +2492,7 @@ algorithm
       maxValueEquations           = maxValueEquations,
       parameterEquations          = parameterEquations,
       removedEquations            = {},
-      algorithmAndEquationAsserts = {},
+      algorithmAndEquationAsserts = algorithmAndEquationAsserts,
       equationsForZeroCrossings   = {},
       jacobianEquations           = jacobianEquations,
       stateSets                   = {},

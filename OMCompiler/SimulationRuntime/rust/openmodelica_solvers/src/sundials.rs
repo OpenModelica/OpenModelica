@@ -46,10 +46,19 @@ const CV_ONE_STEP: c_int = 2;
 
 const SUN_SUCCESS: c_int = 0;
 const SUN_COMM_NULL: c_int = 0;
+const SUN_ERR_EXT_FAIL: c_int = -9987;
+/// The package failed, but another matrix might work.
+const SUNLS_PACKAGE_FAIL_REC: c_int = 806;
 
 const CV_SUCCESS: c_int = 0;
 const CV_TSTOP_RETURN: c_int = 1;
 const CV_ROOT_RETURN: c_int = 2;
+const CV_CONV_FAILURE: c_int = -4;
+
+// As cvode_solver.c.
+const NEWTON_COEF: f64 = 0.01;
+const NEWTON_COEF_RELAXED: f64 = 0.1;
+const NEWTON_RELAXED_STEPS: u64 = 100;
 
 /// A fresh `SUNContext`, or null. One per solver: they carry the last error and
 /// the logger, so sharing one across solvers would share that state too.
@@ -108,6 +117,7 @@ unsafe extern "C" fn err_handler(
 }
 /// `mxstep` internal steps taken without reaching `tout`; resuming continues.
 pub const CV_TOO_MUCH_WORK: c_int = -1;
+pub const CV_RHSFUNC_FAIL: c_int = -8;
 pub const CV_RTFUNC_FAIL: c_int = -12;
 
 unsafe extern "C" {
@@ -135,7 +145,32 @@ unsafe extern "C" {
     fn SUNSparseMatrix_Data(a: SunMatrix) -> *mut f64;
     fn SUNSparseMatrix_IndexPointers(a: SunMatrix) -> *mut SunIndex;
     fn SUNSparseMatrix_IndexValues(a: SunMatrix) -> *mut SunIndex;
+    fn SUNSparseMatrix_Columns(a: SunMatrix) -> SunIndex;
     fn SUNLinSol_KLU(y: NVector, a: SunMatrix, ctx: SunContext) -> SunLinearSolver;
+    fn SUNLinSol_KLUGetCommon(s: SunLinearSolver) -> *mut c_void;
+    fn SUNLinSolSetup_KLU(s: SunLinearSolver, a: SunMatrix) -> c_int;
+    #[cfg_attr(sundials_i64, link_name = "klu_l_factor")]
+    #[cfg_attr(not(sundials_i64), link_name = "klu_factor")]
+    fn sun_klu_factor(
+        ap: *mut SunIndex,
+        ai: *mut SunIndex,
+        ax: *mut f64,
+        symbolic: *mut KluSymbolic,
+        common: *mut c_void,
+    ) -> *mut c_void;
+    #[cfg_attr(sundials_i64, link_name = "klu_l_rgrowth")]
+    #[cfg_attr(not(sundials_i64), link_name = "klu_rgrowth")]
+    fn sun_klu_rgrowth(
+        ap: *mut SunIndex,
+        ai: *mut SunIndex,
+        ax: *mut f64,
+        symbolic: *mut KluSymbolic,
+        numeric: *mut c_void,
+        common: *mut c_void,
+    ) -> c_int;
+    #[cfg_attr(sundials_i64, link_name = "klu_l_free_numeric")]
+    #[cfg_attr(not(sundials_i64), link_name = "klu_free_numeric")]
+    fn sun_klu_free_numeric(numeric: *mut *mut c_void, common: *mut c_void) -> c_int;
 
     fn SUNLinSol_SPGMR(y: NVector, pretype: c_int, maxl: c_int, ctx: SunContext) -> SunLinearSolver;
     fn SUNLinSol_SPBCGS(y: NVector, pretype: c_int, maxl: c_int, ctx: SunContext) -> SunLinearSolver;
@@ -163,6 +198,7 @@ unsafe extern "C" {
     fn CVodeSetMaxConvFails(mem: *mut c_void, maxncf: c_int) -> c_int;
     fn CVodeSetMaxNonlinIters(mem: *mut c_void, maxcor: c_int) -> c_int;
     fn CVodeSetMaxErrTestFails(mem: *mut c_void, maxnef: c_int) -> c_int;
+    fn CVodeSetNonlinConvCoef(mem: *mut c_void, nlscoef: f64) -> c_int;
     fn CVodeSetMaxNumSteps(mem: *mut c_void, mxsteps: c_long) -> c_int;
     fn CVodeSetStabLimDet(mem: *mut c_void, stldet: c_int) -> c_int;
     fn CVode(mem: *mut c_void, tout: f64, yout: NVector, tret: *mut f64, itask: c_int) -> c_int;
@@ -174,6 +210,152 @@ unsafe extern "C" {
     fn CVodeGetNumErrTestFails(mem: *mut c_void, n: *mut c_long) -> c_int;
     fn CVodeGetNumNonlinSolvConvFails(mem: *mut c_void, n: *mut c_long) -> c_int;
     fn CVodeGetNumStepSolveFails(mem: *mut c_void, n: *mut c_long) -> c_int;
+}
+
+type SetupFn = unsafe extern "C" fn(SunLinearSolver, SunMatrix) -> c_int;
+
+/// The start of `_generic_SUNLinearSolver`.
+#[repr(C)]
+struct LinearSolver {
+    content: *mut KluContent,
+    python: *mut c_void,
+    ops: *mut LinearSolverOps,
+}
+
+/// The start of `_generic_SUNLinearSolver_Ops`.
+#[repr(C)]
+struct LinearSolverOps {
+    before_setup: [*mut c_void; 8],
+    setup: SetupFn,
+}
+
+/// The start of `_SUNLinearSolverContent_KLU`.
+#[repr(C)]
+struct KluContent {
+    last_flag: c_int,
+    first_factorize: c_int,
+    symbolic: *mut KluSymbolic,
+    numeric: *mut c_void,
+    common: [f64; 0],
+}
+
+/// The start of `klu_symbolic` and `klu_l_symbolic`.
+#[repr(C)]
+struct KluSymbolic {
+    estimates: [f64; 4],
+    lnz: *mut f64,
+    n: SunIndex,
+    nz: SunIndex,
+}
+
+/// The start of `klu_common` and `klu_l_common`.
+#[repr(C)]
+struct KluCommon {
+    parameters: [f64; 5],
+    flags: [c_int; 3],
+    user: [*mut c_void; 2],
+    halt_if_singular: c_int,
+    status: c_int,
+    nrealloc: c_int,
+    ranks: [SunIndex; 4],
+    flops: f64,
+    rcond: f64,
+    condest: f64,
+    rgrowth: f64,
+}
+
+/// C's `singularKLU`: a singular matrix is a recoverable error, the integrators
+/// try another step size.
+unsafe fn singular_klu(klu: &mut KluContent, common: *const KluCommon, flag: c_int) -> c_int {
+    const KLU_SINGULAR: c_int = 1;
+    if flag != SUN_ERR_EXT_FAIL || klu.symbolic.is_null() || unsafe { (*common).status } != KLU_SINGULAR {
+        return flag;
+    }
+    klu.last_flag = SUNLS_PACKAGE_FAIL_REC;
+    SUNLS_PACKAGE_FAIL_REC
+}
+
+/// C's `factorKLU`: LU factorization with new pivots.
+unsafe fn factor_klu(klu: &mut KluContent, a: SunMatrix, common: *mut c_void) -> c_int {
+    unsafe {
+        if !klu.numeric.is_null() {
+            sun_klu_free_numeric(&mut klu.numeric, common);
+        }
+        klu.numeric = sun_klu_factor(
+            SUNSparseMatrix_IndexPointers(a),
+            SUNSparseMatrix_IndexValues(a),
+            SUNSparseMatrix_Data(a),
+            klu.symbolic,
+            common,
+        );
+        klu.first_factorize = klu.numeric.is_null() as c_int;
+        klu.last_flag = if klu.numeric.is_null() {
+            SUN_ERR_EXT_FAIL
+        } else {
+            SUN_SUCCESS
+        };
+        singular_klu(klu, common as *const KluCommon, klu.last_flag)
+    }
+}
+
+/// C's `setupKLU`: `SUNLinSolSetup_KLU`, but the first factorization after an
+/// initialization uses the symbolic analysis of the one before, and the pivots of
+/// an earlier matrix are replaced if one of them is zero or the pivot growth is
+/// too large.
+unsafe extern "C" fn setup_klu(s: SunLinearSolver, a: SunMatrix) -> c_int {
+    unsafe {
+        let klu = &mut *(*(s as *mut LinearSolver)).content;
+        let (n, ap) = (SUNSparseMatrix_Columns(a), SUNSparseMatrix_IndexPointers(a));
+        let common = SUNLinSol_KLUGetCommon(s);
+        let result = common as *const KluCommon;
+        let first = klu.first_factorize != 0;
+        let analyzed = klu
+            .symbolic
+            .as_ref()
+            .is_some_and(|f| f.n == n && f.nz == *ap.add(n as usize));
+        if first && analyzed {
+            return factor_klu(klu, a, common);
+        }
+
+        let flag = SUNLinSolSetup_KLU(s, a);
+        if first {
+            return singular_klu(klu, result, flag);
+        }
+        if flag == SUN_SUCCESS {
+            let (ai, ax) = (SUNSparseMatrix_IndexValues(a), SUNSparseMatrix_Data(a));
+            sun_klu_rgrowth(ap, ai, ax, klu.symbolic, klu.numeric, common);
+        }
+        if flag == SUNLS_PACKAGE_FAIL_REC || (flag == SUN_SUCCESS && (*result).rgrowth < crate::klu::MIN_RGROWTH) {
+            return factor_klu(klu, a, common);
+        }
+        flag
+    }
+}
+
+/// C's `_omc_SUNLinSol_KLU`: `SUNLinSol_KLU` for a matrix whose sparsity pattern
+/// does not change. A SUNDIALS with other structs keeps its own setup.
+///
+/// # Safety
+/// `y`, `a` and `ctx` are live SUNDIALS objects, and `a` is a sparse matrix.
+pub unsafe fn sun_lin_sol_klu(y: NVector, a: SunMatrix, ctx: SunContext) -> SunLinearSolver {
+    unsafe {
+        let s = SUNLinSol_KLU(y, a, ctx);
+        if let Some(solver) = (s as *mut LinearSolver).as_mut() {
+            let ops = &mut *solver.ops;
+            let common = (&raw const (*solver.content).common) as *mut c_void;
+            // the values of klu_defaults
+            let values = &*(common as *const KluCommon);
+            if ops.setup as usize == SUNLinSolSetup_KLU as *const () as usize
+                && common == SUNLinSol_KLUGetCommon(s)
+                && values.status == 0
+                && values.rcond == -1.0
+                && values.rgrowth == -1.0
+            {
+                ops.setup = setup_klu;
+            }
+        }
+        s
+    }
 }
 
 /// Where one [`Cvode::step`] stopped.
@@ -209,6 +391,8 @@ pub struct Cvode {
     roots: Vec<c_int>,
     /// Run totals; the `CVodeGet*` counters restart with every `CVodeReInit`.
     past: Counters,
+    /// The number of steps when [`NEWTON_COEF_RELAXED`] came into use.
+    relaxed_since: Option<u64>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -263,6 +447,7 @@ impl Cvode {
             n_roots,
             roots: vec![0; n_roots.max(1)],
             past: Counters::default(),
+            relaxed_since: None,
         };
         unsafe {
             cv.y = N_VNew_Serial(n as SunIndex, ctx);
@@ -275,7 +460,7 @@ impl Cvode {
                 return None;
             }
             cv.lin_sol = match jac {
-                Some(_) => SUNLinSol_KLU(cv.y, cv.jac, ctx),
+                Some(_) => sun_lin_sol_klu(cv.y, cv.jac, ctx),
                 None => SUNLinSol_Dense(cv.y, cv.jac, ctx),
             };
             cv.mem = CVodeCreate(
@@ -317,7 +502,7 @@ impl Cvode {
                     None => true,
                 }
                 // The remaining settings are `cvodeGetConfig`'s defaults.
-                && CVodeSetMaxStep(cv.mem, 0.0) == CV_SUCCESS
+                && CVodeSetMaxStep(cv.mem, max_step().unwrap_or(0.0)) == CV_SUCCESS
                 && CVodeSetInitStep(cv.mem, crate::simflags::with_flags(|f| f.initial_step_size).unwrap_or(0.0))
                     == CV_SUCCESS
                 && CVodeSetMaxOrd(cv.mem, crate::simflags::with_flags(|f| f.max_order).unwrap_or(lmm.max_order()))
@@ -325,6 +510,7 @@ impl Cvode {
                 && CVodeSetMaxConvFails(cv.mem, 10) == CV_SUCCESS
                 && CVodeSetStabLimDet(cv.mem, (lmm == CvodeLmm::Bdf) as c_int) == CV_SUCCESS
                 && CVodeSetMaxNonlinIters(cv.mem, 5) == CV_SUCCESS
+                && cv.relax_newton(false)
                 && CVodeSetMaxErrTestFails(cv.mem, 100) == CV_SUCCESS
                 && CVodeSetMaxNumSteps(cv.mem, 1000) == CV_SUCCESS
         };
@@ -353,7 +539,15 @@ impl Cvode {
     /// [`y_mut`]: Cvode::y_mut
     pub fn reinit(&mut self, t: f64) -> bool {
         self.bank();
-        unsafe { CVodeReInit(self.mem, t, self.y) == CV_SUCCESS }
+        unsafe {
+            CVodeReInit(self.mem, t, self.y) == CV_SUCCESS && (self.relaxed_since.is_none() || self.relax_newton(false))
+        }
+    }
+
+    fn relax_newton(&mut self, relax: bool) -> bool {
+        self.relaxed_since = relax.then(|| self.get(CVodeGetNumSteps));
+        let coef = if relax { NEWTON_COEF_RELAXED } else { NEWTON_COEF };
+        unsafe { CVodeSetNonlinConvCoef(self.mem, coef) == CV_SUCCESS }
     }
 
     pub fn mem(&self) -> *mut c_void {
@@ -401,7 +595,17 @@ impl Cvode {
                     return Stop::Failed(flag);
                 }
             }
-            match CVode(self.mem, tout, self.y, t, mode) {
+            let mut flag = CVode(self.mem, tout, self.y, t, mode);
+            if flag == CV_CONV_FAILURE && self.relaxed_since.is_none() && self.relax_newton(true) {
+                flag = CVode(self.mem, tout, self.y, t, mode);
+            }
+            if self
+                .relaxed_since
+                .is_some_and(|n| self.get(CVodeGetNumSteps) - n >= NEWTON_RELAXED_STEPS)
+            {
+                self.relax_newton(false);
+            }
+            match flag {
                 CV_SUCCESS | CV_TSTOP_RETURN => {
                     if one_step && *t < tout {
                         Stop::Stepped
@@ -529,6 +733,7 @@ unsafe extern "C" {
     fn IDASetMaxConvFails(mem: *mut c_void, maxncf: c_int) -> c_int;
     fn IDASetNonlinConvCoef(mem: *mut c_void, epcon: f64) -> c_int;
     fn IDASetInitStep(mem: *mut c_void, hin: f64) -> c_int;
+    fn IDASetMaxStep(mem: *mut c_void, hmax: f64) -> c_int;
     fn IDASetStopTime(mem: *mut c_void, tstop: f64) -> c_int;
     fn IDAClearStopTime(mem: *mut c_void) -> c_int;
     fn IDASolve(mem: *mut c_void, tout: f64, tret: *mut f64, yret: NVector, ypret: NVector, itask: c_int) -> c_int;
@@ -590,6 +795,17 @@ impl IdaLs {
     }
 }
 
+/// The smaller one of `-maxStepSize` and `-noEquidistantOutputTime`.
+pub fn max_step() -> Option<f64> {
+    crate::simflags::with_flags(|f| {
+        let out_time = f.no_equidistant_time.filter(|_| f.no_equidistant_grid);
+        match (f.max_step_size, out_time) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    })
+}
+
 /// The `IDASet*` tunables `ida_solver_initial` takes from simulation flags;
 /// `None` leaves the default.
 #[derive(Clone, Copy, Default)]
@@ -600,6 +816,7 @@ pub struct IdaOptions {
     pub max_conv_fails: Option<c_int>,
     pub nonlin_conv_coef: Option<f64>,
     pub init_step: Option<f64>,
+    pub max_step: Option<f64>,
 }
 
 /// IDA state for one model: BDF over the residual `F(t, y, y')`, per-state
@@ -702,7 +919,7 @@ impl Ida {
             // Krylov `maxl` is the system size, as `ida_solver.c` passes it.
             ida.lin_sol = match ls {
                 IdaLs::Dense => SUNLinSol_Dense(ida.y, ida.jac, ctx),
-                IdaLs::Klu => SUNLinSol_KLU(ida.y, ida.jac, ctx),
+                IdaLs::Klu => sun_lin_sol_klu(ida.y, ida.jac, ctx),
                 IdaLs::Spgmr => SUNLinSol_SPGMR(ida.y, PREC_NONE, n as c_int, ctx),
                 IdaLs::Spbcg => SUNLinSol_SPBCGS(ida.y, PREC_NONE, n as c_int, ctx),
                 IdaLs::Sptfqmr => SUNLinSol_SPTFQMR(ida.y, PREC_NONE, n as c_int, ctx),
@@ -735,14 +952,14 @@ impl Ida {
         let set = |flag: c_int| flag == IDA_SUCCESS;
         unsafe {
             o.max_order.is_none_or(|v| set(IDASetMaxOrd(self.mem, v)))
-                && o.max_err_test_fails
-                    .is_none_or(|v| set(IDASetMaxErrTestFails(self.mem, v)))
+                && set(IDASetMaxErrTestFails(self.mem, o.max_err_test_fails.unwrap_or(100)))
                 && o.max_nonlin_iters
                     .is_none_or(|v| set(IDASetMaxNonlinIters(self.mem, v)))
                 && o.max_conv_fails.is_none_or(|v| set(IDASetMaxConvFails(self.mem, v)))
                 && o.nonlin_conv_coef
                     .is_none_or(|v| set(IDASetNonlinConvCoef(self.mem, v)))
                 && o.init_step.is_none_or(|v| set(IDASetInitStep(self.mem, v)))
+                && o.max_step.is_none_or(|v| set(IDASetMaxStep(self.mem, v)))
         }
     }
 
@@ -779,10 +996,6 @@ impl Ida {
         let mut h = 0.0;
         unsafe { IDAGetActualInitStep(self.mem, &mut h) };
         h
-    }
-
-    pub fn set_init_step(&mut self, h: f64) -> bool {
-        unsafe { IDASetInitStep(self.mem, h) == IDA_SUCCESS }
     }
 
     /// `IDACalcIC(IDA_YA_YDP_INIT)`: solve for the algebraic unknowns and every
@@ -837,17 +1050,7 @@ impl Ida {
     /// zero step still gives a direction), retried at `t + tol` with the line search
     /// off — which C leaves off for the rest of the run — and read back into `y`/`yp`.
     pub fn calc_ic_at(&mut self, t: f64, tol: f64) -> bool {
-        let mut h = self.actual_init_step();
-        if h < f64::EPSILON {
-            h = f64::EPSILON;
-            self.set_init_step(h);
-            crate::omclog::info!(
-                crate::omclog::SOLVER,
-                false,
-                "##IDA## corrected step-size at {}",
-                crate::omclog::g(h, 0, 15),
-            );
-        }
+        let h = self.actual_init_step().max(f64::EPSILON);
         let mut flag = self.calc_ic(t + h);
         self.log_calc_ic(flag);
         if !Self::flag_is_success(flag) {
@@ -860,9 +1063,7 @@ impl Ida {
             flag = self.calc_ic(t + tol);
             self.log_calc_ic(flag);
         }
-        let ok = Self::flag_is_success(flag) && self.consistent_ic();
-        self.set_init_step(0.0);
-        ok
+        Self::flag_is_success(flag) && self.consistent_ic()
     }
 
     /// Start forward sensitivity analysis over `p0`, the differentiated

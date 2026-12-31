@@ -66,6 +66,12 @@ static size_t check_copy_sanity(const base_array_t* src, base_array_t* dst, size
     size_t i;
     // TODO wrap me in debug. No need to do this in release.
     omc_check_return(base_array_ok(src), 0);
+
+    // A member of a new record in generic_array_alloc_copy.
+    if (!dst->dim_size) {
+        omc_array_alloc_like(dst, src, sze);
+        return omc_array_nr_of_elements_p(dst);
+    }
     omc_check_return(generic_array_ndims_eq(src, dst), 0);
 
     size_t nr_of_elements = omc_array_nr_of_elements_p(src);
@@ -105,7 +111,7 @@ void generic_array_create_flexible(base_array_t* dst, int ndims)
 
     size_t i;
     for(i = 0; i < ndims; ++i) {
-        dst->dim_size[i] = -1;
+        dst->dim_size[i] = 0; /* MLS 3.7, section 12.4.4 */
     }
 }
 

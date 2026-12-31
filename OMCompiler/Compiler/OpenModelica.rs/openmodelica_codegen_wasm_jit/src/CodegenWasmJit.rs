@@ -2,9 +2,9 @@
 // placeholder; see HANDWRITTEN_TOP_PACKAGES in mmtorust/src/codegen.rs).
 //
 // The `wasm-jit` target: `openmodelica_codegen` compiles the model to a PIC wasm
-// side module, run here against the C+Rust simulation runtime compiled to wasm
-// (`c_model`). A wasm FMU links the same model with the runtime's FMI build into
-// an fmi-ls-wasm component (`c_fmu`).
+// side module, run here against the C simulation runtime compiled to wasm
+// (`c_model`). A wasm FMU links the same model with the FMI build of that runtime
+// into an fmi-ls-wasm component (`c_fmu`).
 
 #![allow(non_snake_case)]
 

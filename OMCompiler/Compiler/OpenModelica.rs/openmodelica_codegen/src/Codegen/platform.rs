@@ -79,6 +79,15 @@ pub const PLATFORMS: &[Platform] = &[
         library_dirs: &["aarch64-darwin", "darwin64"],
         ext: ".dylib",
     },
+    Platform {
+        fmi: "x86_64-freebsd",
+        fmi2: "x86_64-freebsd",
+        aliases: &["x86_64-unknown-freebsd"],
+        triple: "x86_64-unknown-freebsd",
+        libdir: "x86_64-freebsd",
+        library_dirs: &["x86_64-freebsd"],
+        ext: ".so",
+    },
 ];
 
 /// Whether `name` is a `Resources/Library` directory with the libraries of one platform.
@@ -101,6 +110,7 @@ pub fn host_platform() -> Option<&'static Platform> {
         ("aarch64", "windows") => "aarch64-windows",
         ("x86_64", "macos") => "x86_64-darwin",
         ("aarch64", "macos") => "aarch64-darwin",
+        ("x86_64", "freebsd") => "x86_64-freebsd",
         _ => return None,
     };
     PLATFORMS.iter().find(|p| p.fmi == want)

@@ -203,7 +203,7 @@ public
         local
           Annotations anno;
         case BACKEND_INFO(annotations = anno as ANNOTATIONS()) algorithm
-          anno.hideResult := hideResult;
+          anno.hideResult := SOME(hideResult);
           binfo.annotations := anno;
         then binfo;
         else binfo;
@@ -759,6 +759,19 @@ public
         else attributes;
       end match;
     end removeStart;
+
+    function setNominal
+      input output VariableAttributes attributes;
+      input Binding nominal;
+    algorithm
+      attributes := match attributes
+        case VAR_ATTR_REAL() algorithm
+          attributes.nominal := SOME(nominal);
+        then attributes;
+
+        else attributes;
+      end match;
+    end setNominal;
 
     function setMin
       input output VariableAttributes attributes;
@@ -1811,7 +1824,7 @@ public
     record ANNOTATIONS
       "all annotations that are vendor specific
       note: doesn't include __OpenModelica_tearingSelect, this is considered a first class attribute"
-      Boolean hideResult;
+      Option<Boolean> hideResult;
       Boolean resizable;
       Boolean fixedSize "a resizable parameter that keeps its value, it cannot be changed after translation";
       Boolean optimizable;
@@ -1838,8 +1851,8 @@ public
         case SCode.COMMENT(annotation_=SOME(SCode.ANNOTATION(modification=mod as SCode.MOD()))) algorithm
           for submod in mod.subModLst loop
             () := match submod
-              case SCode.NAMEMOD(ident = "HideResult", mod = SCode.MOD(binding = SOME(Absyn.BOOL(true)))) algorithm
-                annotations.hideResult := true;
+              case SCode.NAMEMOD(ident = "HideResult", mod = SCode.MOD(binding = SOME(Absyn.BOOL(b)))) algorithm
+                annotations.hideResult := SOME(b);
               then ();
               case SCode.NAMEMOD(ident = "__OpenModelica_resizable", mod = SCode.MOD(binding = SOME(Absyn.BOOL(b)))) algorithm
                 annotations.resizable := b;
@@ -1882,7 +1895,7 @@ public
   // TODO: how to use Initial or Final state? - better state-pair Real x_0 = x (initialState = true);  -> binding only for initial time / optimizer?
   type OptimizerExpression = enumeration(MAYER, LAGRANGE, PATH_CONSTRAINT, INITIAL_CONSTRAINT, FINAL_CONSTRAINT, INITIAL_TIME, FINAL_TIME);
 
-  constant Annotations EMPTY_ANNOTATIONS = ANNOTATIONS(false, false, false, false, NONE());
+  constant Annotations EMPTY_ANNOTATIONS = ANNOTATIONS(NONE(), false, false, false, NONE());
 
   annotation(__OpenModelica_Interface="nf_frontend");
 end NFBackendExtension;

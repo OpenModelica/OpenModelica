@@ -34,6 +34,7 @@ tearingSelect2-celMC3.mos \
 dynamicTearing1.mos \
 dynamicTearing2.mos \
 dynamicTearing3.mos \
+functionResults.mos \
 Tearing1-cel.mos \
 Tearing2-cel.mos \
 Tearing3-cel.mos \
@@ -83,6 +84,7 @@ userDefinedTearing2.mos \
 testTearingStrictness.mos \
 testParamDivision.mos \
 testParamFixedFalseDivision.mos \
+testComplexParameter.mos \
 testTimeIndepFuncDivision.mos \
 minimalTearing.mos \
 Algorithm1-minimal.mos \

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Fold a unix-style macOS install tree into a self-contained .app per GUI client.
 #
 #   mac-app-bundle.sh <install-tree> <out-dir> [qt-macos-prefix]

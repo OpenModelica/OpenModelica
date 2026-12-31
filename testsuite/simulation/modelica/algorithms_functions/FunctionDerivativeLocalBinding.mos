@@ -1,0 +1,52 @@
+// name:     FunctionDerivativeLocalBinding
+// keywords: function, derivative, protected variable, binding, #7868
+// status:   correct
+// teardown_command: rm -rf Characteristic* output.log
+//
+// The coefficients c are computed by an external function and do not depend on
+// V. Their derivative is zero. Modelica.Fluid.Machines has pump curves like this.
+//
+
+loadString("
+model Characteristic
+  pure function twice
+    input Real a[2];
+    output Real b[2];
+  external \"C\" twice_(a, b) annotation(Include = \"
+    static void twice_(const double *a, double *b) { b[0] = 2*a[0]; b[1] = 2*a[1]; }\");
+  end twice;
+
+  function line
+    input Real V;
+    input Real h[2];
+    output Real head;
+  protected
+    Real h2[2] = {h[1]/2, h[2]/2};
+    Real c[2] = twice(h2);
+    Real k = c[2] \"changed below\";
+  algorithm
+    k := k*V;
+    head := c[1] + (V - 0.5)*c[2] + k;
+  end line;
+
+  Real V = 0.55 + time/10;
+  Real h = line(V, {60, -280});
+  Real dh = der(h);
+end Characteristic;
+"); getErrorString();
+simulate(Characteristic, stopTime=1); getErrorString();
+{val(h, 1.0), val(dh, 0.5)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "Characteristic_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'Characteristic', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {-164.0, -56.0}
+// endResult

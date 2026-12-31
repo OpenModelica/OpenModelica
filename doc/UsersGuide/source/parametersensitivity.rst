@@ -63,6 +63,10 @@ OpenModelica compiler flag:
     0 = -y* (mu2 -lambda2*x) - der(y);
   end LotkaVolterra;
 
+Sensitivities are calculated for the ``Real`` parameters at the top level of
+the model that can be changed after the translation, not for the parameters of
+its components.
+
 Also for the simulation it is needed to set ``IDA`` as solver integration
 method and add a further simulation flag ``-idaSensitivity`` to calculate
 the parameter sensitivities during the normal simulation.

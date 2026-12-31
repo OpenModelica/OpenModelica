@@ -165,7 +165,7 @@ algorithm
 
       if Unit.isUnit(unit) then
         // Add the unit string to the variable's type attributes.
-        unit_str := Unit.unitString(unit, htU2S);
+        SOME(unit_str) := Unit.modelicaUnitString(unit, htU2S);
         binding := Binding.makeFlat(Expression.STRING(unit_str), Variability.CONSTANT, NFBinding.Source.GENERATED, var.info);
         var.typeAttributes := ("unit", binding) :: var.typeAttributes;
       end if;
@@ -306,7 +306,7 @@ algorithm
       algorithm
         fn_name := AbsynUtil.pathString(AbsynUtil.makeNotFullyQualified(Call.functionName(rhs.call)));
         (_, out_vars, _, out_units) := getCallUnits(fn_name, rhs.call, fnCache);
-        icu1 := foldCallArg1(lhs.elements, htCr2U, htS2U, htU2S, fnCache, Unit.MASTER({}), out_units, out_vars, fn_name);
+        icu1 := foldCallArg1(lhs.elements, htCr2U, htS2U, htU2S, fnCache, out_units, out_vars, fn_name);
         (_, icu2) := insertUnitInEquation(rhs, Unit.MASTER({}), htCr2U, htS2U, htU2S, fnCache);
       then
         List.append_reverse(icu1, icu2);
@@ -663,11 +663,25 @@ algorithm
         (op_unit, {});
 
     case Expression.CREF(ty = Type.REAL())
-      then (UnorderedMap.getOrFail(ComponentRef.stripSubscripts(eq.cref), htCr2U), {});
+      then (crefUnit(eq.cref, htCr2U), {});
 
     else (Unit.MASTER({}), {});
   end matchcontinue;
 end insertUnitInEquation;
+
+function crefUnit
+  input ComponentRef cref;
+  input Unit.CrefToUnitTable htCr2U;
+  output Unit.Unit unit;
+protected
+  Option<Unit.Unit> element_unit;
+algorithm
+  // Only arrays with different units have entries for their elements.
+  element_unit := if ComponentRef.hasSubscripts(cref) then UnorderedMap.get(cref, htCr2U) else NONE();
+
+  unit := if isSome(element_unit) then Util.getOption(element_unit)
+          else UnorderedMap.getOrFail(ComponentRef.stripSubscripts(cref), htCr2U);
+end crefUnit;
 
 function insertUnitInEquationCall
   "Inserts the units in the equation and checks if the equation is consistent or not."
@@ -684,7 +698,7 @@ protected
   list<Expression> call_args;
   Unit.Unit op_unit;
   list<ComponentRef> vars;
-  list<String> var_names, unit_names;
+  list<String> var_names, unit_names, out_units;
 algorithm
   fn_path := Call.functionName(call);
   call_args := Call.arguments(call);
@@ -710,6 +724,7 @@ algorithm
           op_unit := Unit.unitMul(unit, NFUnit.SECOND);
           List.map2_0(vars, updateHtCr2U, op_unit, htCr2U);
           insertUnitString(op_unit, htS2U, htU2S);
+          op_unit := unit;
         else
           op_unit := Unit.MASTER({});
         end if;
@@ -746,10 +761,12 @@ algorithm
     case _
       algorithm
         fn_name := AbsynUtil.pathString(AbsynUtil.makeNotFullyQualified(fn_path));
-        (var_names, _, unit_names) := getCallUnits(fn_name, call, fnCache);
-        inconsistentUnits := foldCallArg1(call_args, htCr2U, htS2U, htU2S, fnCache, unit, unit_names, var_names, fn_name);
+        (var_names, _, unit_names, out_units) := getCallUnits(fn_name, call, fnCache);
+        inconsistentUnits := foldCallArg1(call_args, htCr2U, htS2U, htU2S, fnCache, unit_names, var_names, fn_name);
+        op_unit := if listEmpty(out_units) or listHead(out_units) == "NONE" then Unit.MASTER({})
+                   else Unit.parseUnitString(listHead(out_units), htS2U);
       then
-        (Unit.MASTER({}), inconsistentUnits);
+        (op_unit, inconsistentUnits);
 
     else (Unit.MASTER({}), {});
   end matchcontinue;
@@ -760,11 +777,15 @@ function insertUnitString
   input Unit.StringToUnitTable htS2U;
   input Unit.UnitToStringTable htU2S;
 protected
+  Option<String> opt_str;
   String unit_str;
 algorithm
-  unit_str := Unit.unitString(unit, htU2S);
-  addUnit2HtS2U(unit_str, unit, htS2U);
-  addUnit2HtU2S(unit_str, unit, htU2S);
+  opt_str := Unit.modelicaUnitString(unit, htU2S);
+  if isSome(opt_str) then
+    SOME(unit_str) := opt_str;
+    addUnit2HtS2U(unit_str, unit, htS2U);
+    addUnit2HtU2S(unit_str, unit, htU2S);
+  end if;
 end insertUnitString;
 
 function getCallUnits
@@ -936,7 +957,6 @@ function foldCallArg1
   input Unit.StringToUnitTable htS2U;
   input Unit.UnitToStringTable htU2S;
   input FunctionUnitCache fnCache;
-  input Unit.Unit inUnit;
   input list<String> units;
   input list<String> vars;
   input String fnName;
@@ -953,21 +973,18 @@ algorithm
     var :: rest_vars := rest_vars;
     unit :: rest_units := rest_units;
 
-    (op_unit, icu) := insertUnitInEquation(arg, inUnit, htCr2U, htS2U, htU2S, fnCache);
-
     if unit == "NONE" then
       op_unit2 := Unit.MASTER({});
     else
       op_unit2 := Unit.parseUnitString(unit, htS2U);
     end if;
 
+    (op_unit, icu) := insertUnitInEquation(arg, op_unit2, htCr2U, htS2U, htU2S, fnCache);
     (b, op_unit) := unitTypesEqual(op_unit, op_unit2, htCr2U);
 
-    if b then
-      icu := {};
-    else
+    if not b then
       temp := makeNewCref(var, fnName);
-      icu := {{(arg, op_unit), (temp, op_unit2)}};
+      icu := {(arg, op_unit), (temp, op_unit2)} :: icu;
     end if;
 
     inconsistentUnits := List.append_reverse(icu, inconsistentUnits);
@@ -1001,9 +1018,26 @@ protected
   Option<Expression> unit_exp;
   String unit_string;
   Unit.Unit unit;
+  list<String> unit_strings;
+  list<ComponentRef> crefs;
 algorithm
   unit_binding := Variable.lookupTypeAttribute("unit", var);
   unit_exp := Binding.typedExp(unit_binding);
+  unit_strings := elementUnitStrings(unit_exp);
+
+  if not listEmpty(unit_strings) then
+    UnorderedMap.add(var.name, Unit.MASTER({}), htCr2U);
+    crefs := listReverse(ComponentRef.scalarizeAll(var.name, false));
+    if listLength(crefs) == listLength(unit_strings) then
+      for cref in crefs loop
+        unit_string :: unit_strings := unit_strings;
+        unit := if stringEmpty(unit_string) then Unit.MASTER({}) else parse(unit_string, cref, htS2U, htU2S, var.info);
+        UnorderedMap.add(cref, unit, htCr2U);
+      end for;
+    end if;
+    return;
+  end if;
+
   unit_string := if isSome(unit_exp) then getUnitStringFromExp(Util.getOption(unit_exp)) else "";
 
   if stringEmpty(unit_string) then
@@ -1016,6 +1050,30 @@ algorithm
   end if;
 end convertUnitStringToUnit;
 
+function elementUnitStrings
+  "Returns the units of the elements if they are different, otherwise an empty list."
+  input Option<Expression> unitExp;
+  output list<String> units = {};
+protected
+  Expression exp;
+algorithm
+  units := match unitExp
+    case SOME(exp as Expression.ARRAY())
+      algorithm
+        exp := if Expression.isLiteral(exp) then exp else Ceval.tryEvalExp(exp);
+      then
+        if Expression.isLiteral(exp) then list(getUnitStringFromExp(e) for e in Expression.arrayScalarElements(exp)) else {};
+    else {};
+  end match;
+
+  for unit in units loop
+    if unit <> listHead(units) then
+      return;
+    end if;
+  end for;
+  units := {};
+end elementUnitStrings;
+
 function getUnitStringFromExp
   input Expression unitExp;
   output String unitString;
@@ -1026,8 +1084,7 @@ algorithm
     // A literal string expression, return the string.
     case Expression.STRING() then unitExp.value;
 
-    // A literal array. This happens for array variables, assume each variable
-    // has the same unit for now.
+    // A literal array where all elements have the same unit.
     case Expression.ARRAY(literal = true)
       guard Expression.isLiteral(unitExp) and not Type.isEmptyArray(Expression.typeOf(unitExp))
       then getUnitStringFromExp(Expression.arrayFirstScalar(unitExp));

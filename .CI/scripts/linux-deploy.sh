@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Make a Linux install tree self-contained: bundle the Qt kit and every other
 # non-system shared library the tree resolves outside itself.
 #

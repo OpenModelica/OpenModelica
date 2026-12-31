@@ -8,7 +8,8 @@
 // a tuple output into an element of a matrix, a function value that keeps
 // an external object, a constant table without rows, String variables that are
 // compared, passed and concatenated, calls that use some of the outputs, and
-// powers with exponents that are multiples of 1/4, literal or of a table.
+// powers with exponents that are multiples of 1/4, literal or of a table, and
+// powers that all have the same base.
 //
 
 loadModel(Modelica, {"4.1.0"}); getErrorString();
@@ -158,6 +159,7 @@ model NativeFunModel
   Real t = NativeFunTable(time);
   Real m = NativeFunSome({time, 1});
   Real p = NativeFunPowers(1.7 + time);
+  Real q[4] = {10.0^(i*time) for i in 1:4};
   parameter String name = \"ab\";
   String joined(start = \"\", fixed = true);
   Integer hits(start = 0, fixed = true);
@@ -178,6 +180,8 @@ val(t, 1.0);
 val(hits, 1.0);
 val(m, 1.0);
 val(p, 0.5);
+val(q[1], 1.0);
+val(q[4], 0.5);
 
 // Result:
 // true
@@ -200,4 +204,6 @@ val(p, 0.5);
 // 11.0
 // 134.0
 // 1111111.0
+// 10.0
+// 100.0
 // endResult

@@ -5,9 +5,64 @@
 Scripting API
 ~~~~~~~~~~~~~
 
-The following are short summaries of OpenModelica scripting commands.
-These commands are useful for loading and saving classes, reading and
-storing data, plotting of results, and various other tasks.
+The scripting commands of OpenModelica are useful for loading and saving
+classes, simulating models, reading and storing data, plotting of results,
+and various other tasks.
+
+Running Scripting Commands
+##########################
+
+There are several ways to run scripting commands:
+
+-  From the command line: ``omc script.mos`` runs the commands in the file ``script.mos`` and prints the value of
+   each command. To run a script from another script, use ``runScript("script.mos")``.
+-  In OMShell, in a cell of :ref:`OMNotebook <omnotebook>`, or in the *OpenModelica Compiler CLI* of OMEdit.
+-  From :ref:`Python <ompython>`, :ref:`Julia <omjulia>`, :ref:`MATLAB <ommatlab>` or
+   :ref:`other programs <omc-zeromq>`.
+
+This script loads a library, simulates a model, and reads the results:
+
+.. code-block :: modelica
+
+  loadModel(Modelica);
+  getErrorString();
+  simulate(Modelica.Electrical.Analog.Examples.Rectifier, stopTime=0.1);
+  getErrorString();
+  val(Losses, 0.1);
+  readSimulationResult("Modelica.Electrical.Analog.Examples.Rectifier_res.mat", {time, Losses}, 0);
+
+-  ``loadModel`` loads an installed library (see :ref:`packagemanagement`). Use ``loadFile("MyModel.mo")`` to load a
+   file.
+-  ``getErrorString`` returns the messages since the last call, and an empty string if there are none. Call it after
+   each command that can fail.
+-  ``simulate`` writes the results to a file in the current directory, and returns a record with its name and the
+   messages of the simulation. ``val`` returns the value of a variable at a point in time. ``readSimulationResultVars``
+   returns the names of all variables in a result file, ``readSimulationResult`` returns their values, and ``plot`` and
+   ``plotAll`` show them.
+
+Flags
+#####
+
+Three kinds of flags have an effect on a simulation:
+
+-  *Compiler flags*, also called translation flags, control how the compiler translates a model. They are given to
+   ``omc`` on the command line, or to ``setCommandLineOptions`` in a script. Separate several flags with spaces::
+
+     setCommandLineOptions("-d=initialization --tearingMethod=minimalTearing");
+
+   The flags stay active until ``clearCommandLineOptions()`` is called. ``-d=NAME`` activates a debug flag and
+   ``-d=-NAME`` deactivates it. ``omc --help`` shows how to list all compiler flags.
+-  *Simulation flags* control the simulation, for example the solver and the log messages. They are given to
+   ``simulate``, or to the simulation executable. See :ref:`cruntime-simflags` for all flags::
+
+     simulate(MyModel, simflags="-lv=LOG_STATS -s=ida");
+
+-  *C compiler flags* are used to compile the generated C code::
+
+     simulate(MyModel, cflags="-O2");
+
+Types of the Arguments
+######################
 
 The arguments passed to a scripting function should follow syntactic and
 typing rules for Modelica and for the scripting function in question. In
@@ -33,6 +88,52 @@ in the OpenModelica environment. See also https://build.openmodelica.org/Documen
 All commands are shown in alphabetical order:
 
 .. include :: interface.inc
+
+.. _omc-zeromq :
+
+Using the Scripting API from Other Programs
+###########################################
+
+:ref:`OMPython <ompython>` and :ref:`OMJulia <omjulia>` start omc as a server and send scripting commands to it with
+`ZeroMQ <https://zeromq.org>`_. A program in any language that has a ZeroMQ library can do the same:
+
+#. Start the server with ``omc --interactive=zmq -z=SUFFIX``. Use a different suffix for each server, for example a UUID.
+   The server uses a free port of the local host, or the one given by ``--interactivePort=PORT``.
+#. Wait until the server has written its address, for example ``tcp://127.0.0.1:40721``, to the port file. This is the
+   file ``openmodelica.USER.port.SUFFIX`` (on Windows ``openmodelica.port.SUFFIX``) in the directory for temporary files.
+   The server deletes the file when it stops.
+#. Connect a request socket (``REQ``) to the address.
+#. Send a request, which is a text with one or more scripting commands, and receive the reply. The reply is the text that
+   ``omc`` prints for these commands in a script. If a command fails, ``getErrorString()`` returns the messages. For a
+   syntax error the reply itself is the message.
+#. Send ``quit()`` to stop the server.
+
+After ``setCommandLineOptions("--interactiveDumpFormat=json")`` the replies are JSON values.
+
+A client in Python with the package ``pyzmq``:
+
+.. code-block:: python
+
+  import glob, subprocess, tempfile, time, uuid
+  import zmq
+
+  suffix = str(uuid.uuid4())
+  omc = subprocess.Popen(["omc", "--interactive=zmq", "-z=" + suffix])
+  while not (files := glob.glob(tempfile.gettempdir() + "/openmodelica*.port." + suffix)):
+      time.sleep(0.1)
+
+  socket = zmq.Context().socket(zmq.REQ)
+  with open(files[0]) as f:
+      socket.connect(f.read())
+
+  def ask(command):
+      socket.send_string(command)
+      return socket.recv_string().strip()
+
+  print(ask('loadString("model M Real x = time; end M;")'))  # true
+  print(ask("getClassNames()"))                              # {M}
+  print(ask("getErrorString()"))                             # ""
+  ask("quit()")
 
 Simulation Parameter Sweep
 ##########################

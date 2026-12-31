@@ -59,6 +59,7 @@ import Parser;
 import StringUtil;
 import System;
 import Testsuite;
+import UnorderedMap;
 import Util;
 
 type HashTable = HashTableStringToProgram.HashTable;
@@ -76,6 +77,10 @@ uniontype PackageOrder
   record CLASSLOAD
     String cl;
   end CLASSLOAD;
+  record FOUNDCLASS "a class with a known file"
+    String cl;
+    Boolean isPackage "the file is cl/package.mo and not cl.mo";
+  end FOUNDCLASS;
 end PackageOrder;
 
 uniontype LoadFileStrategy
@@ -189,6 +194,10 @@ algorithm
       // print("Files load in parallel:\n" + stringDelimitList(filenames, "\n") + "\n");
           strategy := STRATEGY_HASHTABLE(Parser.parallelParseFiles(filenames, encoding, Config.noProc(), path + pd + name, lveInstance));
         end if;
+        if not existPackage(name, path, encrypted) then
+          Error.addInternalError("Expected file " + path + pd + name + pd + (if encrypted then "package.moc" else "package.mo") + " to exist", sourceInfo());
+          fail();
+        end if;
         cl := loadCompletePackageFromMp(id, name, path, strategy, Absyn.TOP(), Error.getNumErrorMessages(), encrypted);
         if (encrypted and lveStarted) then
           Parser.stopLibraryVendorExecutable(lveInstance);
@@ -204,17 +213,26 @@ protected function getAllFilesFromDirectory
   input list<String> acc = {};
   output list<String> files;
 protected
-  list<String> subdirs;
-  String pd = Autoconf.pathDelimiter;
+  list<String> classes, packages;
+  String prefix = dir + Autoconf.pathDelimiter;
+  String ext = if encrypted then ".moc" else ".mo";
 algorithm
-  if encrypted then
-    files := (dir + pd + "package.moc") :: listAppend(list(dir + pd + f for f in System.mocFiles(dir)), acc);
-  else
-    files := (dir + pd + "package.mo") :: listAppend(list(dir + pd + f for f in System.moFiles(dir)), acc);
-  end if;
-  subdirs := list(dir + pd + d for d in List.filter2OnTrue(System.subDirectories(dir), existPackage, dir, encrypted));
-  files := List.fold1(subdirs, getAllFilesFromDirectory, encrypted, files);
+  (classes, packages) := getClassNames(dir, encrypted);
+  files := (prefix + "package" + ext) :: listAppend(list(prefix + c + ext for c in classes), acc);
+  files := List.fold1(list(prefix + p for p in packages), getAllFilesFromDirectory, encrypted, files);
 end getAllFilesFromDirectory;
+
+protected function getClassNames
+  "The classes stored in a package directory: the files, and the directories that
+   are packages."
+  input String dir;
+  input Boolean encrypted;
+  output list<String> classes;
+  output list<String> packages;
+algorithm
+  (classes, packages) := System.classFiles(dir, if encrypted then ".moc" else ".mo");
+  packages := List.filter2OnTrue(packages, existPackage, dir, encrypted);
+end getClassNames;
 
 protected function loadCompletePackageFromMp
 "Loads a whole package from the ModelicaPaths defined in OPENMODELICALIBRARY"
@@ -247,10 +265,6 @@ algorithm
         mp_1 := stringAppendList({mp,pd,pack});
         packagefile := stringAppendList({mp_1,pd,if encrypted then "package.moc" else "package.mo"});
         orderfile := stringAppendList({mp_1,pd,"package.order"});
-        if not System.regularFileExists(packagefile) then
-          Error.addInternalError("Expected file " + packagefile + " to exist", sourceInfo());
-          fail();
-        end if;
         // print("Look for " + packagefile + "\n");
         opt_cl := parsePackageFile(packagefile, strategy, true, within_, id, encrypted);
         // print("Got " + packagefile + "\n");
@@ -308,8 +322,7 @@ algorithm
       Absyn.ElementItem ei;
       String pd,file,id;
       Absyn.ClassPart cp;
-      Option<Absyn.Class> cl;
-      Boolean bDirectoryAndFileExists;
+      Boolean isPackage;
 
     case CLASSPART(cp)
       algorithm
@@ -329,34 +342,39 @@ algorithm
     case CLASSLOAD(id)
       algorithm
         pd := Autoconf.pathDelimiter;
-        file := mp + pd + id + (if encrypted then "/package.moc" else "/package.mo");
-        bDirectoryAndFileExists := System.directoryExists(mp + pd + id) and System.regularFileExists(file);
-        if bDirectoryAndFileExists then
-          cl := loadCompletePackageFromMp(id,id,mp,strategy,w1,Error.getNumErrorMessages(),encrypted);
-          if (isSome(cl)) then
-            ei := AbsynUtil.makeClassElement(Util.getOption(cl));
-            cps := mergeBefore(Absyn.PUBLIC({ei}),acc);
-          else
-            cps := acc;
-          end if;
-        else
-          file := mp + pd + id + (if encrypted then ".moc" else ".mo");
-          if not System.regularFileExists(file) then
-            Error.addInternalError("Expected file " + file + " to exist", sourceInfo());
-            fail();
-          end if;
-          cl := parsePackageFile(file, strategy, false, w1, id, encrypted);
-          if (isSome(cl)) then
-            ei := AbsynUtil.makeClassElement(Util.getOption(cl));
-            cps := mergeBefore(Absyn.PUBLIC({ei}),acc);
-          else
-            cps := acc;
-          end if;
+        isPackage := existPackage(id, mp, encrypted);
+        file := mp + pd + id + (if encrypted then ".moc" else ".mo");
+        if not (isPackage or System.regularFileExists(file)) then
+          Error.addInternalError("Expected file " + file + " to exist", sourceInfo());
+          fail();
         end if;
-      then cps;
+      then loadSubClass(id, isPackage, mp, strategy, w1, encrypted, acc);
+
+    case FOUNDCLASS()
+      then loadSubClass(po.cl, po.isPackage, mp, strategy, w1, encrypted, acc);
 
   end match;
 end loadCompletePackageFromMp2;
+
+protected function loadSubClass
+  input String id;
+  input Boolean isPackage;
+  input String mp;
+  input LoadFileStrategy strategy;
+  input Absyn.Within within_;
+  input Boolean encrypted;
+  input list<Absyn.ClassPart> acc;
+  output list<Absyn.ClassPart> cps;
+protected
+  Option<Absyn.Class> cl;
+algorithm
+  if isPackage then
+    cl := loadCompletePackageFromMp(id, id, mp, strategy, within_, Error.getNumErrorMessages(), encrypted);
+  else
+    cl := parsePackageFile(mp + Autoconf.pathDelimiter + id + (if encrypted then ".moc" else ".mo"), strategy, false, within_, id, encrypted);
+  end if;
+  cps := if isSome(cl) then mergeBefore(Absyn.PUBLIC({AbsynUtil.makeClassElement(Util.getOption(cl))}), acc) else acc;
+end loadSubClass;
 
 public function parsePackageFile
   "Parses a file containing a single class that matches the within"
@@ -437,9 +455,18 @@ algorithm
       list<Absyn.ClassPart> cp;
       SourceInfo info;
       list<PackageOrder> po1, po2;
+      UnorderedMap<String, Boolean> found "class name to isPackage";
 
     case Absyn.CLASS(body=Absyn.PARTS(classParts=cp),info=info)
       algorithm
+        (mofiles, subdirs) := getClassNames(mp, encrypted);
+        found := UnorderedMap.new<Boolean>(stringHashDjb2, stringEq, Util.nextPrime(listLength(mofiles) + listLength(subdirs)));
+        for f in mofiles loop
+          UnorderedMap.add(f, false, found);
+        end for;
+        for d in subdirs loop
+          UnorderedMap.add(d, true, found);
+        end for;
         try
           true := System.regularFileExists(filename);
           contents := System.readFile(filename);
@@ -451,44 +478,29 @@ algorithm
           duplicatesStr := stringDelimitList(duplicates, ", ");
           Error.assertionOrAddSourceMessage(listEmpty(duplicates),Error.PACKAGE_ORDER_DUPLICATES,{duplicatesStr},SOURCEINFO(filename,true,0,0,0,0,0.0));
 
-          if encrypted then
-            // get all the .moc files in the directory!
-            mofiles := List.map(System.mocFiles(mp), Util.removeLast4Char);
-          else
-            // get all the .mo files in the directory!
-            mofiles := List.map(System.moFiles(mp), Util.removeLast3Char);
-          end if;
-          // get all the subdirs
-          subdirs := System.subDirectories(mp);
-          subdirs := List.filter2OnTrue(subdirs, existPackage, mp, encrypted);
-          // build a list
           intersection := List.intersectionOnTrue(subdirs,mofiles,stringEq);
           differencesStr := stringDelimitList(List.map1(intersection, getBothPackageAndFilename, mp), ", ");
           Error.assertionOrAddSourceMessage(listEmpty(intersection),Error.PACKAGE_DUPLICATE_CHILDREN,{differencesStr},SOURCEINFO(filename,true,0,0,0,0,0.0));
-          mofiles := listAppend(subdirs,mofiles);
           // check if all are present in the package.order
-          differences := List.setDifference(mofiles, namesToFind);
+          differences := List.setDifference(listAppend(subdirs,mofiles), namesToFind);
           po1 := getPackageContentNamesinParts(namesToFind,cp,{});
-          (po1,differences) := List.map3Fold(po1,checkPackageOrderFilesExist,mp,info,encrypted,differences);
+          (po1,differences) := List.map3Fold(po1,findClassFile,mp,info,(encrypted,found),differences);
 
           // issue a warning if not all are present
           differencesStr := stringDelimitList(differences, "\n\t");
           Error.assertionOrAddSourceMessage(listEmpty(differences),Error.PACKAGE_ORDER_FILE_NOT_COMPLETE,{differencesStr},SOURCEINFO(filename,true,0,0,0,0,0.0));
 
-          po2 := List.map(differences, makeClassLoad);
+          po2 := List.map1(differences, makeFoundClass, found);
 
           po := listAppend(po2, po1);
         else // file not found
-          mofiles := List.map(System.moFiles(mp), Util.removeLast3Char) "Here .mo files in same directory as package.mo should be loaded as sub-packages";
-          subdirs := System.subDirectories(mp);
-          subdirs := List.filter2OnTrue(subdirs, existPackage, mp, encrypted);
           mofiles := List.sort(listAppend(subdirs,mofiles), Util.strcmpBool);
           // Look for duplicates
           intersection := List.sortedDuplicates(mofiles,stringEq);
           differencesStr := stringDelimitList(List.map1(intersection, getBothPackageAndFilename, mp), ", ");
           Error.assertionOrAddSourceMessage(listEmpty(intersection),Error.PACKAGE_DUPLICATE_CHILDREN,{differencesStr},info);
 
-          po := listAppend(List.map(cp, makeClassPart),List.map(mofiles, makeClassLoad));
+          po := listAppend(List.map(cp, makeClassPart),List.map1(mofiles, makeFoundClass, found));
         end try;
       then
         po;
@@ -524,36 +536,52 @@ algorithm
   po := CLASSLOAD(str);
 end makeClassLoad;
 
-protected function checkPackageOrderFilesExist
+protected function makeFoundClass
+  input String str;
+  input UnorderedMap<String, Boolean> found;
+  output PackageOrder po = FOUNDCLASS(str, UnorderedMap.getOrFail(str, found));
+end makeFoundClass;
+
+protected function findClassFile
+  "Finds the file of a class in package.order. The file system is asked only for
+   names that are not in the listing of the directory, such as links."
   input output PackageOrder po;
   input String mp;
   input SourceInfo info;
-  input Boolean encrypted = false;
+  input tuple<Boolean, UnorderedMap<String, Boolean>> contents;
   input output list<String> differences;
 algorithm
   () := match po
     local
-      String pd,str,str2,str3,str4;
+      String path,str,str2,ext;
+      Boolean encrypted;
+      list<String> matches;
+      UnorderedMap<String, Boolean> found;
     case CLASSLOAD(str)
       algorithm
-        pd := Autoconf.pathDelimiter;
-        str2 := str + (if encrypted then ".moc" else ".mo");
-        if not (System.directoryExists(mp + pd + str) or System.regularFileExists(mp + pd + str2)) then
-          try
-            str3 := List.find(System.moFiles(mp), function Util.stringEqCaseInsensitive(str2=System.tolower(str2)));
-          else
+        (encrypted, found) := contents;
+        ext := if encrypted then ".moc" else ".mo";
+        path := mp + Autoconf.pathDelimiter + str;
+        if UnorderedMap.contains(str, found) then
+          po := makeFoundClass(str, found);
+        else
+          // The file system can ignore the case of names, so compare with the listing first.
+          matches := list(name for name guard Util.stringEqCaseInsensitive(name, str) in UnorderedMap.keyList(found));
+          if not listEmpty(matches) then
+            str2 := listHead(matches);
+            Error.addSourceMessage(Error.PACKAGE_ORDER_CASE_SENSITIVE,
+              {str, str + ext, if UnorderedMap.getOrFail(str2, found) then str2 else str2 + ext}, info);
+            differences := List.removeOnTrue(str2, stringEq, differences);
+            po := makeFoundClass(str2, found);
+          elseif not (System.directoryExists(path) or System.regularFileExists(path + ext)) then
             Error.addSourceMessage(Error.PACKAGE_ORDER_FILE_NOT_FOUND,{str},info);
             fail();
-          end try;
-          Error.addSourceMessage(Error.PACKAGE_ORDER_CASE_SENSITIVE, {str, str2, str3}, info);
-          str4 := Util.removeLastNChar(str3,if encrypted then 4 else 3);
-          differences := List.removeOnTrue(str4, stringEq, differences);
-          po := CLASSLOAD(str4);
+          end if;
         end if;
       then ();
     else ();
   end match;
-end checkPackageOrderFilesExist;
+end findClassFile;
 
 protected function existPackage
   input String name;

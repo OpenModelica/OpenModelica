@@ -1,0 +1,42 @@
+// name: LibraryMSVC
+// keywords: external function, Library annotation, Windows
+// status: correct
+// suite: cSources
+// teardown_command: rm -rf LibraryMSVC_* LibraryMSVC.c LibraryMSVC.makefile
+//
+// Windows does not have the libraries pthread, rt, X11, m and dl.
+//
+
+loadString("
+model LibraryMSVC
+  function f
+    input Real x;
+    output Real y;
+    external \"C\" y = fabs(x) annotation(Include = \"#include <math.h>\",
+      Library = {\"pthread\", \"rt\", \"X11\", \"m\", \"dl\", \"Ws2_32\", \"someLibrary\"});
+  end f;
+  Real y = f(time);
+end LibraryMSVC;
+"); getErrorString();
+setCommandLineOptions("--target=msvc"); getErrorString();
+translateModel(LibraryMSVC); getErrorString();
+for lib in {"pthread", "rt", "X11", "m", "dl", "Ws2_32", "someLibrary"} loop
+  print(lib + ": " + String(regexBool(readFile("LibraryMSVC.makefile"), "[ \"]" + lib + "[.]lib")) + "\n");
+end for;
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// pthread: false
+// rt: false
+// X11: false
+// m: false
+// dl: false
+// Ws2_32: true
+// someLibrary: true
+//
+// endResult

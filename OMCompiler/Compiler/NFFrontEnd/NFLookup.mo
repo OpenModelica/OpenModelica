@@ -65,6 +65,7 @@ import Subscript = NFSubscript;
 import ComplexType = NFComplexType;
 import Error;
 import ErrorExt;
+import List;
 import UnorderedMap;
 import Modifier = NFModifier;
 import BackendInterface;
@@ -479,6 +480,7 @@ protected
   String name = InstNode.name(outerNode);
   InstNode cur_scope = scope;
   InstNode prev_scope = scope;
+  Boolean in_model = false;
 algorithm
   while not InstNode.isEmpty(cur_scope) loop
     try
@@ -487,8 +489,9 @@ algorithm
       true := InstNode.isInner(innerNode);
       return;
     else
-      if InstNode.isRootClass(cur_scope) then
+      if InstNode.isRootClass(InstNode.getDerivedNode(cur_scope)) then
         // Stop looking if we reach the root class.
+        in_model := true;
         prev_scope := InstNode.topScope(cur_scope);
         cur_scope := InstNode.EMPTY_NODE();
       else
@@ -499,8 +502,13 @@ algorithm
     end try;
   end while;
 
-  // No inner found, try to generate one.
-  innerNode := generateInner(outerNode, InstNode.topScope(prev_scope));
+  if in_model then
+    // No inner found, try to generate one.
+    innerNode := generateInner(outerNode, InstNode.topScope(prev_scope));
+  else
+    // The outer element belongs to a class that encloses the model.
+    innerNode := InstNode.setNodeType(InstNodeType.GENERATED_INNER(), makeInnerNode(outerNode));
+  end if;
 end lookupInner;
 
 function lookupLocalSimpleName
@@ -1077,6 +1085,8 @@ algorithm
     // The scope is a generated inner component that hasn't been instantiated,
     // it needs to be instantiated to continue lookup.
     Inst.instComponent(scope, NFAttributes.DEFAULT_ATTR, Modifier.NOMOD(), true, 0, NFInstContext.CLASS);
+  elseif InstNode.isComponent(scope) then
+    Inst.instDeclaredLater(InstNode.resolveOuter(scope));
   end if;
 
   name := AbsynUtil.crefFirstIdent(cref);
@@ -1257,6 +1267,7 @@ function loadLibrary
   input InstNode scope;
 protected
   String version;
+  list<ErrorTypes.TotalMessage> messages;
 algorithm
   ErrorExt.setCheckpoint(getInstanceName());
 
@@ -1267,9 +1278,28 @@ algorithm
     System.loadModelCallBack(name);
     ErrorExt.delCheckpoint(getInstanceName());
   else
-    ErrorExt.rollBack(getInstanceName());
+    messages := ErrorExt.getCheckpointMessages();
+    ErrorExt.delCheckpoint(getInstanceName());
+    // Keep the errors in the files of the library, so only a library that does not exist is ignored.
+    if List.any(messages, isFileError) then
+      Error.addTotalMessages(messages);
+    end if;
   end try;
 end loadLibrary;
+
+function isFileError
+  input ErrorTypes.TotalMessage message;
+  output Boolean res;
+protected
+  ErrorTypes.Severity severity;
+  SourceInfo info;
+algorithm
+  ErrorTypes.TOTALMESSAGE(msg = ErrorTypes.MESSAGE(severity = severity), info = info) := message;
+  res := match severity
+    case ErrorTypes.ERROR() then not stringEmpty(info.fileName);
+    else false;
+  end match;
+end isFileError;
 
 function loadLibrary_work
   input String name;

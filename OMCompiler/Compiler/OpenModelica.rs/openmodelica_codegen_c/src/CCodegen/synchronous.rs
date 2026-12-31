@@ -332,7 +332,7 @@ pub(crate) fn function_systems_synchronous(
             } else {
                 let name = cat!("functionEquationsSynchronous_system_", base_idx, "_0");
                 wr!(w;
-                    "case 0: // this is a fake function call for CLOCKED_PARTITION(subPartitions = {})\n",
+                    "case ", base_idx, ": // this is a fake function call for CLOCKED_PARTITION(subPartitions = {})\n",
                     in 2 {
                         "ret = ", symbol_name(prefix, &name), "(data, threadData);\n"
                         "break;"
@@ -416,8 +416,9 @@ pub(crate) fn function_equations_synchronous(
             &mut chunks,
         )
     })?;
+    let clock = Some((base_idx as u32, sub_idx as u32));
     w.try_lines(equations.iter(), |w, eq| {
-        equation_impl(w, base_idx, sub_idx, eq, &SimCodeFunction::contextOther(), prefix)
+        equation_impl(w, clock, eq, &SimCodeFunction::contextOther(), prefix)
     })?;
     wr!(w;
         SNL,

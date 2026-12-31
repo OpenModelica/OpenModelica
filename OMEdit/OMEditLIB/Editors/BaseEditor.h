@@ -289,6 +289,7 @@ private:
 
   void highlightCurrentLine();
   void highlightParentheses();
+  void highlightOccurrences();
   void setLineWrapping();
   QString plainTextFromSelection(const QTextCursor &cursor) const;
   static QString convertToPlainText(const QString &txt);
@@ -302,6 +303,7 @@ private:
 private slots:
   void showCompletionItemToolTip(const QModelIndex & index);
   void insertCompletionItem(const QModelIndex & index);
+  void unfoldInvalidFold();
 public slots:
   void updateLineNumberAreaWidth(int newBlockCount);
   void updateLineNumberArea(const QRect &rect, int dy);

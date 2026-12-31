@@ -1,0 +1,35 @@
+// name:     maxStepSize
+// keywords: solver, maxStepSize, ida, cvode, dassl
+// status: correct
+// teardown_command: rm -rf maxStepSizeModel*
+//
+// The flag maxStepSize limits the step size of ida, cvode and dassl.
+//
+loadString("
+model maxStepSizeModel
+  Real x(start=1, fixed=true);
+equation
+  der(x) = -x;
+end maxStepSizeModel;"); getErrorString();
+buildModel(maxStepSizeModel, stopTime=1.0); getErrorString();
+echo(false);
+r1 := simulate(maxStepSizeModel, resimulateExecutable="maxStepSizeModel", simflags="-lv=LOG_STATS -s=ida");
+r2 := simulate(maxStepSizeModel, resimulateExecutable="maxStepSizeModel", simflags="-lv=LOG_STATS -s=ida -maxStepSize=0.002");
+r3 := simulate(maxStepSizeModel, resimulateExecutable="maxStepSizeModel", simflags="-lv=LOG_STATS -s=cvode");
+r4 := simulate(maxStepSizeModel, resimulateExecutable="maxStepSizeModel", simflags="-lv=LOG_STATS -s=cvode -maxStepSize=0.002");
+r5 := simulate(maxStepSizeModel, resimulateExecutable="maxStepSizeModel", simflags="-lv=LOG_STATS -s=dassl -maxStepSize=0.002");
+echo(true);
+{regexBool(m, " [5-9][0-9][0-9] steps taken") for m in {r1.messages, r3.messages}};
+{regexBool(m, " [5-9][0-9][0-9] steps taken") for m in {r2.messages, r4.messages, r5.messages}};
+getErrorString();
+
+// Result:
+// true
+// ""
+// {"maxStepSizeModel", "maxStepSizeModel_init.bin"}
+// ""
+// true
+// {false, false}
+// {true, true, true}
+// ""
+// endResult

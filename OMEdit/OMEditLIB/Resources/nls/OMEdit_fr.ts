@@ -969,6 +969,10 @@ The local copy and its synchronisation state are removed. Nothing in the cloud i
         <source>Specify the indexes below to connect to the parts of the connectors.</source>
         <translation>Spécifiez les index ci-dessous pour vous connecter aux parties des connecteurs.</translation>
     </message>
+    <message>
+        <source>The size of &lt;b&gt;%1&lt;/b&gt; is not known, so the number of connections can not be set. Select one element or declare &lt;b&gt;%1&lt;/b&gt; with a size.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>CreateModelDialog</name>
@@ -3422,6 +3426,12 @@ Sélectionnez les modèles pour lesquels vous souhaitez supprimer l&apos;indicat
         <translation>Plateformes</translation>
     </message>
     <message>
+        <source>Note: With the target language cranelift, the FMU contains only the native binaries of the selected platforms.
+With wasm-jit, it also contains the WebAssembly binary, and a platform is optional.
+With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Comma separated list of additional platforms</source>
         <translation>Liste de plates-formes supplémentaires séparées par des virgules</translation>
     </message>
@@ -3464,12 +3474,6 @@ Sélectionnez les modèles pour lesquels vous souhaitez supprimer l&apos;indicat
     <message>
         <source>Note: No native platform is available here, the FMU only contains the WebAssembly binary
 and is exported as FMI 3.0 (fmi-ls-wasm).</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Note: The FMU always contains the WebAssembly binary.
-The listed platforms have a precompiled FMU driver and are added as native binaries.
-With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6818,10 +6822,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>OMSens is not supported on macOS</source>
-        <translation>OMSens n&apos;est pas pris en charge sur macOS</translation>
-    </message>
-    <message>
         <source>CRML Testsuite</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8304,6 +8304,13 @@ Set the Python executable that has omuq installed in Tools &gt; Options &gt; OMS
     </message>
 </context>
 <context>
+    <name>OutputPlainTextEdit</name>
+    <message>
+        <source>Wrap Lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>Parameter</name>
     <message>
         <source>Edit</source>
@@ -9088,10 +9095,6 @@ Définissez la valeur sur 0 si vous ne souhaitez aucun délai.</translation>
         <translation>Recherche de Zéros</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>Redémarrage Après Evènement</translation>
     </message>
@@ -9121,6 +9124,14 @@ Définissez la valeur sur 0 si vous ne souhaitez aucun délai.</translation>
     </message>
     <message>
         <source>Interval:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida, cvode and gbode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, gbode</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9192,10 +9203,6 @@ Can cause high overhead but values will not be missed.</source>
     </message>
     <message>
         <source>Specifies the embedded server port.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10186,6 +10193,14 @@ Variability: %4</source>
     </message>
     <message>
         <source>Open debugger for the equation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show all variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removes the filter of the variables</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

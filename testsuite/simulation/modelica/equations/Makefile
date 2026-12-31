@@ -6,6 +6,7 @@ ActivateWhenEquation.mos \
 ArrayEquation1.mos \
 BouncingBall.mos BouncingBall2.mos BouncingBallExamples.mos \
 constantLinSys.mos \
+CommonFactor.mos \
 Cross.mos \
 DAEexample.mos DAEexample2.mos \
 deriveToLog.mos \
@@ -13,12 +14,18 @@ DoubleWhenConflict.mos \
 EqualityEquations.mos \
 EqualityEquationsCorrect.mos \
 FiveForEquations.mos \
+HigherOrderDer.mos \
+RedundantEqualities.mos \
 FlatTank.mos \
+ImbalancedPart.mos \
 HelloWorld.mos \
 HideVariableForEquations.mos \
 IfEquation.mos IfEquation2.mos IfEquation3.mos \
+IfEquationSmooth.mos \
 IfEquation4.mos \
 IfEquation5.mos \
+IfEquationArrayCall.mos \
+IfEquationMixedTypes.mos \
 IfEquation6.mos \
 IfEquationAlgebraicLoop.mos \
 IfEquationUnbalanced.mos \

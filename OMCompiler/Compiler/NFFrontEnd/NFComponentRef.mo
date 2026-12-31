@@ -320,6 +320,12 @@ public
         then
           ();
 
+      case CREF()
+        algorithm
+          cref.restCref := stripGeneratedInnerScope(cref.restCref);
+        then
+          ();
+
       else ();
     end match;
   end stripGeneratedInnerScope;
@@ -1686,7 +1692,7 @@ public
     list<ComponentRef> crefs;
     list<Subscript> subs;
     ComponentRef cr;
-    Boolean escapeQuotes;
+    Boolean is_record;
   algorithm
     str := firstName(cref, baseModelica = true);
 
@@ -1702,7 +1708,7 @@ public
       while not listEmpty(crefs) loop
         cr :: crefs := crefs;
         strl := Util.escapeQuotes(firstName(cr, baseModelica = true)) :: strl;
-        subs := listAppend(getSubscripts(cr), subs);
+        subs := listAppend(subs, getSubscripts(cr));
 
         if format.recordMode == BaseModelica.RecordMode.WITH_RECORDS and isCref(cr) and
            Type.isRecord(scalarType(cr)) and not listEmpty(crefs) then
@@ -1725,16 +1731,25 @@ public
         cr :: crefs := crefs;
         strl := Util.escapeQuotes(firstName(cr, baseModelica = true)) :: strl;
         subs := getSubscripts(cr);
+        is_record := format.recordMode == BaseModelica.RecordMode.WITH_RECORDS and isCref(cr) and
+          Type.isRecord(scalarType(cr));
 
-        if not listEmpty(subs) and
-           not (format.scalarizeMode == BaseModelica.ScalarizeMode.PARTIALLY_SCALARIZED and listEmpty(crefs)) then
+        // Arrays of records are not split, so their subscripts are not a part of the name.
+        if not listEmpty(subs) and not (format.scalarizeMode == BaseModelica.ScalarizeMode.PARTIALLY_SCALARIZED and
+           (listEmpty(crefs) or is_record)) then
           strl := Subscript.toFlatStringList(subs, format, escapeQuotes = true) :: strl;
+          subs := {};
         end if;
 
         if not listEmpty(crefs) then
-          if format.recordMode == BaseModelica.RecordMode.WITH_RECORDS and isCref(cr) and
-             Type.isRecord(scalarType(cr)) then
-            strl := "'.'" :: strl;
+          if is_record then
+            strl := "'" :: strl;
+
+            if not listEmpty(subs) then
+              strl := Subscript.toFlatStringList(subs, format, escapeQuotes = false) :: strl;
+            end if;
+
+            strl := ".'" :: strl;
           else
             strl := "." :: strl;
           end if;
@@ -1897,6 +1912,23 @@ public
       cref := CREF(InstNode.handle(n), {}, InstNode.getType(n), Origin.SCOPE, cref);
     end for;
   end fromNodeList;
+
+  function firstScalar
+    "The first element of an unsubscripted cref, e.g. b[1].A[1] for b.A,
+    the head of scalarizeAll in natural order."
+    input output ComponentRef cref;
+  algorithm
+    () := match cref
+      case CREF()
+        algorithm
+          if Type.isArray(cref.ty) then
+            cref.subscripts := list(Subscript.first(d) for d in Type.arrayDims(cref.ty));
+          end if;
+          cref.restCref := firstScalar(cref.restCref);
+        then ();
+      else ();
+    end match;
+  end firstScalar;
 
   function scalarize
     input ComponentRef cref;

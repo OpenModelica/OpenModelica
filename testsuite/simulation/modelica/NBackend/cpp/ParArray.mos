@@ -18,9 +18,9 @@ model ParArray
     y := fill(u, 3);
   end getArr;
   parameter Real p = 1;
+  Real[3] a(start = a_start);
 protected
   parameter Real[3] a_start = getArr(p);
-  Real[3] a(start = a_start);
 equation
   der(a) = zeros(3);
 end ParArray;

@@ -39,6 +39,8 @@
 #include "../../util/list.h"
 #include "../../util/simulation_options.h"
 
+#include <stdio.h>
+
 /**
  * @brief Solver statistics.
  */
@@ -49,6 +51,51 @@ typedef struct SOLVERSTATS {
   unsigned int nErrorTestFailures;       /* Number of error test failures */
   unsigned int nConvergenceTestFailures; /* Number of convergence test failures */
 } SOLVERSTATS;
+
+typedef struct SOLVER_PACE
+{
+  double time;                          /* time at the start of the counted steps */
+  long steps;                           /* counted steps */
+  long numSteps;                        /* the counter of the solver at the last call */
+} SOLVER_PACE;
+
+/**
+ * @brief Files with the time measurements of each step.
+ */
+typedef struct MEASURE_TIME {
+  FILE *fmtReal;
+  FILE *fmtInt;
+  unsigned int stepNo;
+} MEASURE_TIME;
+
+/**
+ * @brief What performSimulation keeps between two calls.
+ */
+typedef struct SIMULATION_LOOP {
+  double budget;                        /* Seconds after which performSimulation returns between two steps,
+                                         * INFINITY to run to the end */
+  modelica_boolean paused;              /* The budget is spent, the next call of performSimulation goes on */
+
+  unsigned int currStepNo;
+  modelica_boolean timerFired;          /* A clock ticked in the last step */
+  modelica_boolean steadyStateReached;
+  MEASURE_TIME fmt;
+
+  /* retries of a failed step */
+  int retry;                            /* Failed attempts of the current step */
+  int ordinaryRetries;
+  int maxStepRetries;
+  double minRetryStepSize;
+  double retryStepSize;                 /* Upper limit of the step size after a failed step */
+  modelica_boolean stepShortened;       /* The current step ends before its output point */
+  modelica_boolean skipOutputPoint;     /* The step to the current output point failed */
+  double* spatialCheckpoint;
+  size_t spatialCheckpointSize;
+  size_t spatialCheckpointCapacity;
+  double *eventCheckpoint;           /* eventStateWords before the update of the current step */
+  size_t eventCheckpointSize;        /* 0: not stored */
+  size_t eventCheckpointCapacity;
+} SIMULATION_LOOP;
 
 /**
  * @brief Information and data needed by the ODE/DAE solver.
@@ -75,17 +122,33 @@ typedef struct SOLVER_INFO
   /* integrator stats */
   SOLVERSTATS solverStats;              /* Statistic for integrator */
   SOLVERSTATS solverStatsTmp;           /* tmp solver stats to update solverStats with */
+  SOLVER_PACE pace;                     /* used by solverTooSlow */
 
   void* solverData;                     /* ODE/DAE solver data */
+
+  SIMULATION_LOOP loop;
 }SOLVER_INFO;
+
+/**
+ * @brief A simulation from its start to its end, see startSimulationRun.
+ */
+typedef struct SIMULATION_RUN {
+  SOLVER_INFO solverInfo;
+  const char* outputVariablesAtEnd;
+  void* embeddedServerLibrary;
+  int measureTimeFlag;                  /* measure_time_flag as it was before the simulation */
+  modelica_boolean integrating;         /* Between solver_main_start and the end of the simulation */
+  int retVal;                           /* Result of the simulation, once it is over */
+} SIMULATION_RUN;
 
 #ifdef __cplusplus
   extern "C" {
 #endif
 
-extern int solver_main(DATA* data, threadData_t *threadData, const char* init_initMethod,
-    const char* init_file, double init_time,
-    int solverID, const char* outputVariablesAtEnd, const char *argv_0);
+extern void solver_main_start(DATA* data, threadData_t *threadData, SIMULATION_RUN* run,
+    const char* init_initMethod, const char* init_file, double init_time,
+    int solverID, const char *argv_0);
+extern void solver_main_advance(DATA* data, threadData_t *threadData, SIMULATION_RUN* run, double budget);
 
 /* Provide solver interface to interactive stuff */
 extern int initializeSolverData(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo);
@@ -98,6 +161,8 @@ extern int initializeModel(DATA* data, threadData_t *threadData, const char* ini
 extern int finishSimulation(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo, const char* outputVariablesAtEnd);
 
 extern int solver_main_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo);
+
+void setNumberOfSteps(SIMULATION_INFO* simInfo);
 
 void checkTermination(DATA* data);
 

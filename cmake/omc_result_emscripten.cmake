@@ -24,8 +24,10 @@ set(RESULT_CRATES
     ${RESULT_WORKSPACE}/openmodelica_arrow_writer
     ${RESULT_WORKSPACE}/openmodelica_mat_writer
     ${RESULT_WORKSPACE}/openmodelica_plt_writer
+    ${RESULT_WORKSPACE}/openmodelica_datarecon
+    ${OM_ROOT}/OMCompiler/Compiler/OpenModelica.rs/openmodelica_lapack
     ${OM_ROOT}/OMCompiler/Compiler/OpenModelica.rs/openmodelica_wasi)
-set(RESULT_GLOBS ${RESULT_CRATE}/include/omc_result.h)
+set(RESULT_GLOBS ${RESULT_CRATE}/include/*.h)
 foreach(crate ${RESULT_CRATES})
   list(APPEND RESULT_GLOBS ${crate}/src/*.rs ${crate}/Cargo.toml)
 endforeach()

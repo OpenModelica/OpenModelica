@@ -879,6 +879,8 @@ algorithm
       String obj;
       list<Absyn.Path> paths;
 
+    case BackendDAE.VAR(varName=DAE.CREF_QUAL(ident=DAE.derivativeNamePrefix)) then false;
+
     case BackendDAE.VAR(source=source)
       algorithm
         paths := ElementSource.getElementSourceTypes(source);
@@ -908,6 +910,9 @@ algorithm
       list<BackendDAE.Var> varLst;
       String obj;
       list<Absyn.Path> paths;
+
+    // The derivatives of the variables are not part of the visualization.
+    case (BackendDAE.VAR(varName=DAE.CREF_QUAL(ident=DAE.derivativeNamePrefix)), _) then tplIn;
 
     case (BackendDAE.VAR(varName=varName, source=source), (varLst,crefs))
       algorithm

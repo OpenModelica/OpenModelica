@@ -190,6 +190,7 @@ set(SOURCE_FMU_COMMON_HEADERS "omc_dll.h"
                               "util/omc_fmu_init.h"
                               "util/omc_fmu_paramdeps.h"
                               "util/omc_init_bin.h"
+                              "util/omc_lapack.h"
                               "util/omc_mmap.h"
                               "util/omc_msvc.h"
                               "util/omc_numbers.h"
@@ -271,32 +272,38 @@ endforeach()
 list(JOIN SOURCE_FMU_NLS_FILES_LIST_QUOTED ",\n                                         " SOURCE_FMU_NLS_FILES)
 
 
-# CMinPack files for NLS
-if (NOT OM_USE_SYSTEM_CMINPACK)
-  set(3RD_CMINPACK_FMU_FILES ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/enorm_.c
-                             ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/hybrj_.c
-                             ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/dpmpar_.c
-                             ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/qrfac_.c
-                             ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/qform_.c
-                             ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/dogleg_.c
-                             ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/r1updt_.c
-                             ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/r1mpyq_.c)
+# CMinPack files for NLS. Shipped with every FMU like the dgesv and zlib
+# sources above and below; OM_USE_SYSTEM_CMINPACK only changes what omc
+# itself links against.
+set(3RD_CMINPACK_FMU_FILES ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/enorm_.c
+                           ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/hybrj_.c
+                           ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/dpmpar_.c
+                           ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/qrfac_.c
+                           ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/qform_.c
+                           ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/dogleg_.c
+                           ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/r1updt_.c
+                           ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/r1mpyq_.c)
 
-  set(3RD_CMINPACK_HEADERS  ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/cminpack.h
-                            ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/minpack.h
-                            ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/minpackP.h)
+set(3RD_CMINPACK_HEADERS  ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/cminpack.h
+                          ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/minpack.h
+                          ${OMCompiler_3rdParty_SOURCE_DIR}/CMinpack/minpackP.h)
 
-  install(FILES ${3RD_CMINPACK_HEADERS}
-                ${3RD_CMINPACK_FMU_FILES}
-          DESTINATION ${SOURCE_FMU_SOURCES_DIR}/external_solvers
-  )
+install(FILES ${3RD_CMINPACK_HEADERS}
+              ${3RD_CMINPACK_FMU_FILES}
+        DESTINATION ${SOURCE_FMU_SOURCES_DIR}/external_solvers
+)
 
-  foreach(source_file_full_path ${3RD_CMINPACK_FMU_FILES})
-    get_filename_component(source_file ${source_file_full_path} NAME)
-    list(APPEND SOURCE_FMU_CMINPACK_FILES_LIST_QUOTED "\"external_solvers/${source_file}\"")
-  endforeach()
-  list(JOIN SOURCE_FMU_CMINPACK_FILES_LIST_QUOTED ",\n                                            " SOURCE_FMU_CMINPACK_FILES)
-endif ()
+foreach(source_file_full_path ${3RD_CMINPACK_FMU_FILES})
+  get_filename_component(source_file ${source_file_full_path} NAME)
+  list(APPEND SOURCE_FMU_CMINPACK_FILES_LIST_QUOTED "\"external_solvers/${source_file}\"")
+endforeach()
+list(JOIN SOURCE_FMU_CMINPACK_FILES_LIST_QUOTED ",\n                                            " SOURCE_FMU_CMINPACK_FILES)
+
+foreach(source_file_full_path ${3RD_CMINPACK_HEADERS})
+  get_filename_component(source_file ${source_file_full_path} NAME)
+  list(APPEND SOURCE_FMU_CMINPACK_HEADERS_LIST_QUOTED "\"./external_solvers/${source_file}\"")
+endforeach()
+list(JOIN SOURCE_FMU_CMINPACK_HEADERS_LIST_QUOTED ",\n                                            " SOURCE_FMU_CMINPACK_HEADERS)
 
 ######################################################################################################################
 ## Linear system files
@@ -420,7 +427,7 @@ set(_om_sundials_build ${CMAKE_BINARY_DIR}/OMCompiler/3rdParty/sundials)
 foreach(header sundials_config.h sundials_export.h)
   file(READ ${_om_sundials_build}/include/sundials/${header} _om_text)
   string(REGEX REPLACE "\n#define SUNDIALS_C_COMPILER_HAS_[A-Z_]+" "\n" _om_text "${_om_text}")
-  string(REPLACE "\n#define SUNDIALS_HAVE_POSIX_TIMERS" "\n#if !defined(_WIN32)\n#define SUNDIALS_HAVE_POSIX_TIMERS\n#endif" _om_text "${_om_text}")
+  string(REGEX REPLACE "\n(#define SUNDIALS_HAVE_POSIX_TIMERS|/\\* #undef SUNDIALS_HAVE_POSIX_TIMERS \\*/)" "\n#if !defined(_WIN32)\n#define SUNDIALS_HAVE_POSIX_TIMERS\n#endif" _om_text "${_om_text}")
   string(REGEX REPLACE "__attribute__ \\(\\(__deprecated__(\\(msg\\))?\\)\\)|__declspec\\(deprecated(\\(msg\\))?\\)" "" _om_text "${_om_text}")
   string(REPLACE "#ifdef SUNDIALS_STATIC_DEFINE" "#if 1" _om_text "${_om_text}")
   file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fmu-solvers/${header} "${_om_text}")

@@ -1324,8 +1324,9 @@ public
         algorithm
           e1 := typeCast(exp.trueBranch, ety);
           e2 := typeCast(exp.falseBranch, ety);
-          t := if Type.isConditionalArray(ty) then
-            Type.setConditionalArrayTypes(ty, typeOf(e1), typeOf(e2)) else typeOf(e1);
+          t := if Type.isConditionalArray(ty) then ty else exp.ty;
+          t := if Type.isConditionalArray(t) then
+            Type.setConditionalArrayTypes(t, typeOf(e1), typeOf(e2)) else typeOf(e1);
         then
           IF(t, exp.condition, e1, e2);
 
@@ -1843,7 +1844,19 @@ public
     Boolean literal;
   algorithm
     if isEmptyArray(exp) then
-      outExp := makeSubscriptedExp(subscript :: restSubscripts, exp);
+      rest_subs := subscript :: restSubscripts;
+
+      // For example x[:, 1] where x is Real[0, 2].
+      if List.all(rest_subs, isWholeOrLiteralSubscript) then
+        ty := Type.subscript(typeOf(exp), rest_subs, failOnError = false);
+
+        if Type.isEmptyArray(ty) then
+          outExp := makeEmptyArray(ty);
+          return;
+        end if;
+      end if;
+
+      outExp := makeSubscriptedExp(rest_subs, exp);
       return;
     end if;
 
@@ -1879,6 +1892,11 @@ public
 
     end match;
   end applySubscriptArray;
+
+  function isWholeOrLiteralSubscript
+    input Subscript subscript;
+    output Boolean res = Subscript.isWhole(subscript) or Subscript.isScalarLiteral(subscript);
+  end isWholeOrLiteralSubscript;
 
   function typeSubscriptedArray
     input array<Expression> elements;
@@ -3020,8 +3038,6 @@ public
       local
         PointerWeak<Variable> varPointer;
         Option<Expression> nominal;
-        Operator operator;
-        Operator.SizeClassification sizeClass;
 
       // replace variables with their nominal values
       case CREF(cref = ComponentRef.CREF())
@@ -3031,7 +3047,19 @@ public
         nominal := Variable.getNominal(Pointer.access(PointerWeak.upgrade(varPointer)));
       then Util.getOptionOrDefault(nominal, exp);
 
-      // remove negation
+      else removeNegation(exp);
+    end match;
+  end computeNominal;
+
+  function removeNegation
+    "Needs to be mapped with Expression.map()"
+    input output Expression exp;
+  algorithm
+    exp := match exp
+      local
+        Operator operator;
+        Operator.SizeClassification sizeClass;
+
       case INTEGER() then INTEGER(abs(exp.value));
       case REAL()    then REAL(abs(exp.value));
       case UNARY()   then exp.exp;
@@ -3050,7 +3078,7 @@ public
 
       else exp;
     end match;
-  end computeNominal;
+  end removeNegation;
 
   function toAbsyn
     input Expression exp;
@@ -5726,7 +5754,8 @@ public
       case RECORD() then List.all(exp.elements, isLiteralXML);
       case RANGE() then isLiteralXML(exp.start) and isLiteralXML(exp.stop) and
                         Util.applyOptionOrDefault(exp.step, isLiteralXML, true);
-      case FILENAME() then true;
+      // the path of a resource of an FMU is only known at run time
+      case FILENAME() then not Flags.getConfigBool(Flags.BUILDING_FMU);
       case CALL(call = Call.TYPED_ARRAY_CONSTRUCTOR(exp = call_exp)) then isLiteralXML(call_exp);
       else false;
     end match;
@@ -5739,11 +5768,29 @@ public
     b := match exp
       case STRING()         then true;
       case BOX(STRING())    then true;
-      case RECORD()         then isLiteral(exp);
-      case ARRAY()          then isLiteral(exp);
+      case RECORD()         then isLiteral(exp) and not isFmuResource(exp);
+      case ARRAY()          then isLiteral(exp) and not isFmuResource(exp);
       else false;
     end match;
   end isLiteralReplace;
+
+  function isFmuResource
+    "true if the expression contains the path of a resource and an FMU is built"
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := if Flags.getConfigBool(Flags.BUILDING_FMU) then contains(exp, isFilename) else false;
+  end isFmuResource;
+
+  function isFilename
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case FILENAME() then true;
+      else false;
+    end match;
+  end isFilename;
 
   function isKnownSizeFill
     input Expression exp;
@@ -6808,7 +6855,7 @@ public
           cls := InstNode.getClass(node);
           index := Class.lookupComponentIndex(elementName, cls);
           ty := Type.liftArrayLeftList(
-            InstNode.getType(Class.nthComponent(index, cls)),
+            recordFieldType(Class.nthComponent(index, cls), recordExp),
             Type.arrayDims(ty));
         then
           RECORD_ELEMENT(recordExp, index, elementName, ty);
@@ -6858,6 +6905,7 @@ public
         Type ty;
         array<Expression> arr;
         Expression trueBranch, falseBranch;
+        Call call;
 
       case RECORD() then listGet(recordExp.elements, index);
 
@@ -6902,15 +6950,43 @@ public
         then
           IF(typeOf(trueBranch), recordExp.condition, trueBranch, falseBranch);
 
+      case CALL(call = call as Call.TYPED_ARRAY_CONSTRUCTOR())
+        algorithm
+          node := Type.complexNode(Type.arrayElementType(call.ty));
+          node := Class.nthComponent(index, InstNode.getClass(node));
+          call.ty := Type.liftArrayLeftList(InstNode.getType(node), Type.arrayDims(call.ty));
+          call.exp := nthRecordElement(index, call.exp);
+        then
+          CALL(call);
+
       else
         algorithm
           node := Type.complexNode(typeOf(recordExp));
           node := Class.nthComponent(index, InstNode.getClass(node));
         then
-          RECORD_ELEMENT(recordExp, index, InstNode.name(node), InstNode.getType(node));
+          RECORD_ELEMENT(recordExp, index, InstNode.name(node), recordFieldType(node, recordExp));
 
     end match;
   end nthRecordElement;
+
+  function recordFieldType
+    "The type of a record field. A size in the record output of a function can
+     depend on the inputs of the function."
+    input InstNode field;
+    input Expression recordExp;
+    output Type ty = InstNode.getType(field);
+  algorithm
+    ty := match recordExp
+      case CALL() then Call.evaluateFieldType(ty, recordExp.call);
+
+      // The sizes in the branches can be different until the condition is evaluated.
+      case IF()
+        then Type.mergeDims(recordFieldType(field, recordExp.trueBranch),
+                            recordFieldType(field, recordExp.falseBranch));
+
+      else ty;
+    end match;
+  end recordFieldType;
 
   function getRecordElements
     input Expression exp;
@@ -7835,6 +7911,13 @@ public
 
       // replace literal expressions that are not trivial
       case _ guard(isLiteralReplace(exp))       then replace(exp, map, idx_ptr);
+
+      case FILENAME() algorithm
+        exp := replace(STRING(exp.filename), map, idx_ptr);
+        if Flags.getConfigBool(Flags.BUILDING_FMU) then
+          exp := CALL(Call.makeTypedCall(NFBuiltinFuncs.FMU_LOAD_RESOURCE, {exp}, Variability.PARAMETER, Purity.IMPURE));
+        end if;
+      then exp;
 
       // map down for other expressions
       else Expression.mapShallow(exp, function replaceLiteral(map = map, idx_ptr = idx_ptr));

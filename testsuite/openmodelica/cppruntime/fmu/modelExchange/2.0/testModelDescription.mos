@@ -84,7 +84,7 @@ readFile("modelDescription.tmp.xml");
 //   <ModelVariables>
 //   <!-- Index of variable = \"1\" -->
 //   <ScalarVariable
-//     name=\"previous(xd)\"
+//     name=\"'previous(xd)'\"
 //     valueReference=\"0\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"

@@ -3,8 +3,9 @@
 
 use std::cell::RefCell;
 
-use openmodelica_sim_meta::optimization::host::{Eval, LINKED, Problem};
-use wasmtime::{Caller, Extern, FuncType, Linker, Memory, Table, Val, ValType};
+use openmodelica_sim_meta::optimization::IPOPT_BANNER;
+use openmodelica_sim_meta::optimization::host::{Eval, Problem};
+use wasmtime::{Caller, Extern, FuncType, Linker, Memory, Table, TypedFunc, Val, ValType};
 
 use crate::host::HostState;
 
@@ -14,6 +15,8 @@ struct Created {
     problem: Problem,
     /// Table indices of `eval_f`, `eval_g`, `eval_grad_f`, `eval_jac_g`, `eval_h`.
     cb: [u32; 5],
+    /// Off with the option `sb`.
+    banner: bool,
 }
 
 const F: usize = 0;
@@ -33,15 +36,6 @@ pub fn add_to_linker(linker: &mut Linker<HostState>) -> Result<()> {
     use ValType::{F64, I32};
     let engine = linker.engine().clone();
     let ty = |p: Vec<ValType>, r: Vec<ValType>| FuncType::new(&engine, p, r);
-    linker.func_new(
-        "omc_ipopt",
-        "omc_ipopt_available",
-        ty(vec![], vec![I32]),
-        |_, _, out| {
-            out[0] = Val::I32(LINKED as i32);
-            Ok(())
-        },
-    )?;
     linker.func_new("omc_ipopt", "CreateIpoptProblem", ty(vec![I32; 14], vec![I32]), create)?;
     linker.func_new("omc_ipopt", "FreeIpoptProblem", ty(vec![I32], vec![]), |_, a, _| {
         let h = a[0].unwrap_i32();
@@ -59,7 +53,13 @@ pub fn add_to_linker(linker: &mut Linker<HostState>) -> Result<()> {
         |mut c, a, out| {
             let mem = export(&mut c, "memory", Extern::into_memory)?;
             let (k, v) = (cstr(&mem, &c, a[1])?, cstr(&mem, &c, a[2])?);
-            out[0] = Val::I32(with_problem(a[0], |p| p.str_option(&k, &v)) as i32);
+            out[0] = Val::I32(with_problem(a[0], |c| {
+                if k == "sb" {
+                    c.banner = v != "yes";
+                    return true;
+                }
+                c.problem.str_option(&k, &v)
+            }) as i32);
             Ok(())
         },
     )?;
@@ -71,7 +71,7 @@ pub fn add_to_linker(linker: &mut Linker<HostState>) -> Result<()> {
             let mem = export(&mut c, "memory", Extern::into_memory)?;
             let k = cstr(&mem, &c, a[1])?;
             let v = a[2].unwrap_f64();
-            out[0] = Val::I32(with_problem(a[0], |p| p.num_option(&k, v)) as i32);
+            out[0] = Val::I32(with_problem(a[0], |c| c.problem.num_option(&k, v)) as i32);
             Ok(())
         },
     )?;
@@ -83,7 +83,7 @@ pub fn add_to_linker(linker: &mut Linker<HostState>) -> Result<()> {
             let mem = export(&mut c, "memory", Extern::into_memory)?;
             let k = cstr(&mem, &c, a[1])?;
             let v = a[2].unwrap_i32();
-            out[0] = Val::I32(with_problem(a[0], |p| p.int_option(&k, v)) as i32);
+            out[0] = Val::I32(with_problem(a[0], |c| c.problem.int_option(&k, v)) as i32);
             Ok(())
         },
     )?;
@@ -142,13 +142,13 @@ fn cstr(mem: &Memory, c: &Caller<'_, HostState>, at: Val) -> Result<String> {
     Ok(String::from_utf8_lossy(&rest[..len]).into_owned())
 }
 
-fn with_problem(h: Val, f: impl FnOnce(&Problem) -> bool) -> bool {
+fn with_problem(h: Val, f: impl FnOnce(&mut Created) -> bool) -> bool {
     let h = h.unwrap_i32() as usize;
     PROBLEMS.with(|p| {
-        p.borrow()
-            .get(h.wrapping_sub(1))
-            .and_then(Option::as_ref)
-            .is_some_and(|c| f(&c.problem))
+        p.borrow_mut()
+            .get_mut(h.wrapping_sub(1))
+            .and_then(Option::as_mut)
+            .is_some_and(f)
     })
 }
 
@@ -162,9 +162,15 @@ fn create(mut c: Caller<'_, HostState>, a: &[Val], out: &mut [Val]) -> Result<()
     let (nele_jac, nele_hess) = (i(6).max(0) as usize, i(7).max(0) as usize);
     let handle = match Problem::new(&mut x_l, &mut x_u, &mut g_l, &mut g_u, nele_jac, nele_hess) {
         Some(problem) => PROBLEMS.with(|p| {
+            // `solve_with` writes the banner.
+            problem.str_option("sb", "yes");
             let mut p = p.borrow_mut();
             let cb = [i(9), i(10), i(11), i(12), i(13)].map(|v| v as u32);
-            p.push(Some(Created { problem, cb }));
+            p.push(Some(Created {
+                problem,
+                cb,
+                banner: true,
+            }));
             p.len() as i32
         }),
         None => 0,
@@ -210,6 +216,11 @@ fn solve_with(c: &mut Caller<'_, HostState>, created: &Created, a: &[Val]) -> Re
     let table = export(c, "__indirect_function_table", Extern::into_table)?;
     let malloc = export(c, "malloc", Extern::into_func)?.typed::<u32, u32>(&*c)?;
     let free = export(c, "free", Extern::into_func)?.typed::<u32, ()>(&*c)?;
+    let fflush = export(c, "fflush", Extern::into_func)?.typed::<u32, i32>(&*c)?;
+    fflush.call(&mut *c, 0)?;
+    if created.banner {
+        openmodelica_wasi::wasi::stdout_write(IPOPT_BANNER.as_bytes());
+    }
 
     let d = mem.data(&*c);
     let mut x = read_f64(d, x_at, n)?;
@@ -248,6 +259,7 @@ fn solve_with(c: &mut Caller<'_, HostState>, created: &Created, a: &[Val]) -> Re
             c: &mut *c,
             mem,
             table,
+            fflush,
             cb: created.cb,
             ud,
             s,
@@ -277,6 +289,8 @@ struct WasmEval<'a, 'b> {
     c: &'a mut Caller<'b, HostState>,
     mem: Memory,
     table: Table,
+    /// After each callback: Ipopt prints too, not through the runtime's `stdout`.
+    fflush: TypedFunc<u32, i32>,
     cb: [u32; 5],
     ud: u32,
     s: Scratch,
@@ -341,8 +355,11 @@ impl WasmEval<'_, '_> {
             return false;
         };
         let mut r = [Val::I32(0)];
-        match func.call(&mut *self.c, args, &mut r) {
-            Ok(()) => r[0].unwrap_i32() != 0,
+        let called = func
+            .call(&mut *self.c, args, &mut r)
+            .and_then(|()| self.fflush.call(&mut *self.c, 0));
+        match called {
+            Ok(_) => r[0].unwrap_i32() != 0,
             Err(e) => {
                 self.err = Some(e);
                 false

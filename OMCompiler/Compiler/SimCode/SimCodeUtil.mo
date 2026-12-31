@@ -308,6 +308,7 @@ protected
   list<SimCode.SimEqSystem> parameterEquations = {};         // --> updateBoundParameters
   list<SimCode.SimEqSystem> removedEquations;
   list<SimCode.SimEqSystem> removedInitialEquations;    // -->
+  list<SimCode.SimEqSystem> unfixedParamAsserts;
   list<SimCode.SimEqSystem> startValueEquations = {};        // --> updateBoundStartValues
   list<SimCode.StateSet> stateSets;
   list<SimCodeVar.SimVar> tempvars, jacobianSimvars, seedVars;
@@ -363,6 +364,8 @@ algorithm
 
     // generate equations for initDAE
     (initialEquations, uniqueEqIndex, tempvars) := createInitialEquations(inInitDAE, uniqueEqIndex, {});
+    (unfixedParamAsserts, uniqueEqIndex) := createUnfixedParameterAsserts(dlow.shared.globalKnownVars, uniqueEqIndex);
+    initialEquations := listAppend(initialEquations, unfixedParamAsserts);
 
     // generate equations for initDAE_lambda0
     if isSome(inInitDAE_lambda0) then
@@ -988,6 +991,9 @@ algorithm
       derVar.name := name;
       derVar.comment := if alias.comment == "" then "" else "der(" + alias.comment + ")";
       derVar.varKind := BackendDAE.VARIABLE();
+      // Only one variable of an FMI alias set can have a start value.
+      derVar.initial_ := SOME(SimCodeVar.CALCULATED());
+      derVar.initialValue := NONE();
       derVar.source := alias.source;
       derVar.arrayCref := NONE();
       derVar.numArrayElement := {};
@@ -2844,7 +2850,7 @@ algorithm
     // Algorithm for single variable.
     case BackendDAE.ALGORITHM(alg=alg, source=source, expand=crefExpand, attr=eqAttr)
       algorithm
-        varOutput::{} := CheckModel.checkAndGetAlgorithmOutputs(alg, source, crefExpand);
+        varOutput::{} := CheckModel.algorithmOutputs(alg, crefExpand);
         // The output variable of the algorithm must be the variable solved
         // for, otherwise we need to solve an inverse problem of an algorithm
         // section.
@@ -2981,8 +2987,8 @@ algorithm
       crtmp := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + intString(eq_idx), tp, {});
       tempvars := createTempVars(varLst, crtmp, tempvars);
       // 0 = a - tmp
-      e1lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, cr);
-      e2lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, crtmp);
+      e1lst := Expression.expandExpression(Expression.crefExp(cr), expandRecord = true);
+      e2lst := Expression.expandExpression(Expression.crefExp(crtmp), expandRecord = true);
       exptl := List.zip(e1lst, e2lst);
       (eqSystlst, (eq_idx, res_idx)) := List.map2Fold(exptl, makeSES_RESIDUAL1, source, eqAttr, (eq_idx, res_idx));
       // tmp = f(x, y)
@@ -3002,8 +3008,8 @@ algorithm
       crtmp := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + intString(eq_idx), tp, {});
       tempvars := createTempVars(varLst, crtmp, tempvars);
       // 0 = a - tmp
-      e1lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, cr);
-      e2lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, crtmp);
+      e1lst := Expression.expandExpression(Expression.crefExp(cr), expandRecord = true);
+      e2lst := Expression.expandExpression(Expression.crefExp(crtmp), expandRecord = true);
       exptl := List.zip(e1lst, e2lst);
       (eqSystlst, (eq_idx, res_idx)) := List.map2Fold(exptl, makeSES_RESIDUAL1, source, eqAttr, (eq_idx, res_idx));
       // tmp = f(x, y)
@@ -3029,7 +3035,7 @@ algorithm
       /* Expand the tmp record and any arrays */
       e1lst := Expression.expandExpression(e1_1, expandRecord = true);
       /* Expand the varLst. Each var might be an array or record. */
-      e2lst := List.mapFlat(e2lst, function Expression.expandExpression(expandRecord = true));
+      e2lst := List.flatten(list(Expression.expandExpression(e, expandRecord = true) for e in e2lst));
       /* pair each of the expanded expressions to coressponding one*/
       exptl := List.zip(e1lst, e2lst);
       /* Create residual equations for each pair*/
@@ -3055,7 +3061,7 @@ algorithm
       /* Expand the tmp record and any arrays */
       e1lst := Expression.expandExpression(e1_1, expandRecord = true);
       /* Expand the varLst. Each var might be an array or record. */
-      e2lst := List.mapFlat(e2lst, function Expression.expandExpression(expandRecord = true));
+      e2lst := List.flatten(list(Expression.expandExpression(e, expandRecord = true) for e in e2lst));
       /* pair each of the expanded expressions to coressponding one*/
       exptl := List.zip(e1lst, e2lst);
       /* Create residual equations for each pair*/
@@ -3067,43 +3073,16 @@ algorithm
     then (eqSystlst, (eq_idx, res_idx), tempvars);
 
     /* f() = Record() */
-    case (_, DAE.CALL(path=path, expLst=e2lst, attr=DAE.CALL_ATTR(ty=tp as DAE.T_COMPLEX(varLst=varLst, complexClassType=ClassInf.RECORD(rpath))))) algorithm
-      true := AbsynUtil.pathEqual(path, rpath);
-      (e1_1, _) := Expression.extendArrExp(inExp1, false);
-      // true = ComponentReferenceBasics.crefEqualNoStringCompare(cr, cr2);
-      // tmp = f()
-      ident := AbsynUtil.pathStringUnquoteReplaceDot(path, "_");
-      cr := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + intString(eq_idx), tp, {});
-      e2_1 := Expression.crefExp(cr);
-      stms := DAE.STMT_ASSIGN(tp, e2_1, e1_1, source);
-      simeqn_complex := SimCode.SES_ALGORITHM(eq_idx, {stms}, eqAttr);
-      eq_idx := eq_idx + 1;
-      // Record()-tmp = 0
-      e1lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, cr);
-      exptl := List.zip(e1lst, e2lst);
-      (eqSystlst, (eq_idx, res_idx)) := List.map2Fold(exptl, makeSES_RESIDUAL1, source, eqAttr, (eq_idx, res_idx));
-      eqSystlst := simeqn_complex::eqSystlst;
-      tempvars := createTempVars(varLst, cr, tempvars);
-    then (eqSystlst, (eq_idx, res_idx), tempvars);
+    case (_, DAE.CALL(path=path, attr=DAE.CALL_ATTR(ty=DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(rpath)))))
+      guard(AbsynUtil.pathEqual(path, rpath))
+      algorithm
+        (equations_, idx_tpl, tempvars) := createNonlinearResidualEquationsComplex(inExp1, inExp, source, eqAttr, idx_tpl, tempvars);
+      then (equations_, idx_tpl, tempvars);
 
     /* f() = Record() */
-    case (_, DAE.RECORD(path=path, exps=e2lst, ty=tp as DAE.T_COMPLEX(varLst=varLst))) algorithm
-      (e1_1, _) := Expression.extendArrExp(inExp1, false);
-      // true = ComponentReferenceBasics.crefEqualNoStringCompare(cr, cr2);
-      // tmp = f()
-      ident := AbsynUtil.pathStringUnquoteReplaceDot(path, "_");
-      cr := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + intString(eq_idx), tp, {});
-      e2_1 := Expression.crefExp(cr);
-      stms := DAE.STMT_ASSIGN(tp, e2_1, e1_1, source);
-      simeqn_complex := SimCode.SES_ALGORITHM(eq_idx, {stms}, eqAttr);
-      eq_idx := eq_idx + 1;
-      // Record()-tmp = 0
-      e1lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, cr);
-      exptl := List.zip(e1lst, e2lst);
-      (eqSystlst, (eq_idx, res_idx)) := List.map2Fold(exptl, makeSES_RESIDUAL1, source, eqAttr, (eq_idx, res_idx));
-      eqSystlst := simeqn_complex::eqSystlst;
-      tempvars := createTempVars(varLst, cr, tempvars);
-    then (eqSystlst, (eq_idx, res_idx), tempvars);
+    case (_, DAE.RECORD()) algorithm
+      (equations_, idx_tpl, tempvars) := createNonlinearResidualEquationsComplex(inExp1, inExp, source, eqAttr, idx_tpl, tempvars);
+    then (equations_, idx_tpl, tempvars);
 
     /* Tuple() = f()  */
     case (DAE.TUPLE(PR=expl), DAE.CALL(path=path)) algorithm
@@ -3285,7 +3264,8 @@ algorithm
           tmp_exp := Expression.makeCrefExp(c1, ty);
           exp := Expression.makeCrefExp(c, ty);
 
-          isEqCref := List.isMemberOnTrue(c, eqCrefs, ComponentReferenceBasics.crefEqual);
+          // An element that occurs in lhs and rhs is an iteration variable
+          isEqCref := List.isMemberOnTrue(c, eqCrefs, ComponentReferenceBasics.crefEqual) and not isPartOfCrefs(c, callCrefs);
           if isEqCref then
             // Add cref to temporary assignment lists
             tmp_lhsExpLstAss := exp :: tmp_lhsExpLstAss;
@@ -3327,7 +3307,7 @@ algorithm
         // If cref is not in cref list (means not a variable solved in the current equation)
         // create new tmp crefExp (variable) to add to the system
         // Also do this if cref occurs in lhs and rhs
-        if not List.isMemberOnTrue(cr, eqCrefs, ComponentReferenceBasics.crefEqual) or List.isMemberOnTrue(cr, callCrefs, ComponentReferenceBasics.crefEqual) then
+        if not List.isMemberOnTrue(cr, eqCrefs, ComponentReferenceBasics.crefEqual) or isPartOfCrefs(cr, callCrefs) then
           // Prepare temporary crefExp
           name := ComponentReference.crefModelicaStr(cr);
           ty := ComponentReference.crefTypeFull(cr);
@@ -3351,6 +3331,13 @@ algorithm
       then fail();
   end match;
 end createTmpCrefExpsForComplexEqnSys_work;
+
+protected function isPartOfCrefs
+  "Returns true if cref is one of the crefs or a part of one of them."
+  input DAE.ComponentRef cref;
+  input list<DAE.ComponentRef> crefs;
+  output Boolean b = List.any(crefs, function ComponentReferenceBasics.crefPrefixOfIgnoreSubscripts(fullCref = cref));
+end isPartOfCrefs;
 
 protected function createArrayTempVar
   input DAE.ComponentRef name;
@@ -3575,7 +3562,7 @@ algorithm
         then fail();
 
         case BackendDAE.ALGORITHM(alg=DAE.ALGORITHM_STMTS(algStatements), source=source, expand=crefExpand, attr=eqAttr) algorithm
-          crefs := CheckModel.checkAndGetAlgorithmOutputs(DAE.ALGORITHM_STMTS(algStatements), source, crefExpand);
+          crefs := CheckModel.algorithmOutputs(DAE.ALGORITHM_STMTS(algStatements), crefExpand);
           // BackendDump.debugStrCrefLstStr(("Crefs : ", crefs, ", ", "\n"));
           (crefstmp, repl) := createTmpCrefs(crefs, eq_idx, {}, BackendVarTransform.emptyReplacements());
           // BackendDump.debugStrCrefLstStr(("Crefs : ", crefstmp, ", ", "\n"));
@@ -3584,6 +3571,8 @@ algorithm
 
           // BackendDump.dumpAlgorithms({DAE.ALGORITHM_STMTS(algStatements)}, 0);
           (algStatements, _) := BackendVarTransform.replaceStatementLst(algStatements, repl, SOME(BackendVarTransform.skipPreOperator), {}, false);
+          // the code generators need an array variable on the left hand side, not its elements
+          (algStatements, _) := DAEUtil.traverseDAEEquationsStmts(algStatements, BackendDAETransform.collapseArrayCrefExp, ({}, 0));
           // BackendDump.dumpAlgorithms({DAE.ALGORITHM_STMTS(algStatements)}, 0);
 
           explst1 := List.map(crefstmp, Expression.crefExp);
@@ -3637,6 +3626,7 @@ algorithm
     local
       DAE.ComponentRef cref, crtmp;
       list<DAE.ComponentRef> rest, result;
+      list<DAE.Subscript> subs;
       DAE.Type tp;
       String ident;
       BackendVarTransform.VariableReplacements repl;
@@ -3645,9 +3635,15 @@ algorithm
     then (listReverse(inCrefsAcc), iRepl);
 
     case cref::rest algorithm
-      ident := ComponentReferenceBasics.printComponentRefStr(cref);
       tp := Types.arrayElementType(ComponentReference.crefLastType(cref));
-      crtmp := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + "_" + intString(iuniqueEqIndex), tp, {});
+      subs := ComponentReference.crefLastSubs(cref);
+      if not listEmpty(subs) and Expression.subscriptConstants(subs) then
+        ident := ComponentReferenceBasics.printComponentRefStr(ComponentReferenceBasics.crefStripLastSubs(cref));
+        crtmp := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + "_" + intString(iuniqueEqIndex), ComponentReference.crefLastType(cref), subs);
+      else
+        ident := ComponentReferenceBasics.printComponentRefStr(cref);
+        crtmp := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + "_" + intString(iuniqueEqIndex), tp, {});
+      end if;
       repl := BackendVarTransform.addReplacement(iRepl, cref, DAE.CREF(crtmp, tp), SOME(BackendVarTransform.skipPreOperator));
       (result, repl) := createTmpCrefs(rest, iuniqueEqIndex, crtmp::inCrefsAcc, repl);
     then (result, repl);
@@ -3703,6 +3699,9 @@ algorithm
       then (cr,e);
     case (DAE.UNARY(DAE.UMINUS(_), DAE.CREF(cr, _)), e)
       then (cr,Expression.negate(e)); // PHI: does this ever happen?
+    // The caller makes a residual equation instead.
+    case (e, _) guard(Expression.isConst(e))
+      then fail();
     else
       algorithm
         msg := "SimCodeUtil.makeSES_SIMPLE_ASSIGN failed for: " + ExpressionBasics.printExpStr(Util.tuple21(inTpl))+" = "+ExpressionBasics.printExpStr(Util.tuple22(inTpl))+"\n";
@@ -4737,6 +4736,13 @@ algorithm
       algorithm
         // b := FlagsUtil.disableDebug(Flags.EXEC_STAT);
         crefSimVarHT := SimCodeCodegenUtil.createCrefToSimVarHT(inModelInfo);
+        if Flags.getConfigBool(Flags.GENERATE_SYMBOLIC_LINEARIZATION) then
+          // an output that is a state has the row of this state in C and D
+          for state in inModelInfo.vars.stateVars loop
+            cref := SymbolicJacobianUtil.stateOutputCref(state.name);
+            crefSimVarHT := BaseHashTable.add((cref, SimCodeUtilShared.replaceSimVarName(cref, state)), crefSimVarHT);
+          end for;
+        end if;
         // The jacobian code requires single systems;
         // I did not rewrite it to take advantage of any parallelism in the code
 
@@ -4851,7 +4857,7 @@ algorithm
         end if;
 
         seedVars := getSimVars2Crefs(diffCompRefs, inSimVarHT);
-        seedVars := List.sort(seedVars, compareVarIndexGt);
+        seedVars := sortJacobianVars(seedVars, name);
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffCompRefs) + "\n");
@@ -4860,7 +4866,7 @@ algorithm
         end if;
 
         indexVars := getSimVars2Crefs(diffedCompRefs, inSimVarHT);
-        indexVars := List.sort(indexVars, compareVarIndexGt);
+        indexVars := sortJacobianVars(indexVars, name);
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffedCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffedCompRefs) + "\n");
@@ -4926,7 +4932,7 @@ algorithm
         empty := BackendVariable.listVar1(alldiffedVars);
         allCrefs := List.map(alldiffedVars, BackendVariable.varCref);
         columnVars := getSimVars2Crefs(allCrefs, inSimVarHT);
-        columnVars := List.sort(columnVars, compareVarIndexGt);
+        columnVars := sortJacobianVars(columnVars, name);
         alldiffedVars := list(sortBackVarWithSimVarsOrder(v, empty) for v in columnVars);
         vars := BackendVariable.listVar1(diffedVars);
 
@@ -4944,7 +4950,7 @@ algorithm
         end if;
 
         seedVars := getSimVars2Crefs(diffCompRefs, inSimVarHT);
-        seedVars := List.sort(seedVars, compareVarIndexGt);
+        seedVars := sortJacobianVars(seedVars, name);
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffCompRefs) + "\n");
@@ -4953,7 +4959,7 @@ algorithm
         end if;
 
         indexVars := getSimVars2Crefs(diffedCompRefs, inSimVarHT);
-        indexVars := List.sort(indexVars, compareVarIndexGt);
+        indexVars := sortJacobianVars(indexVars, name);
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffedCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffedCompRefs) + "\n");
@@ -5016,6 +5022,27 @@ algorithm
         fail();
   end matchcontinue;
 end createSymbolicJacobianssSimCode;
+
+protected function sortJacobianVars
+  "Sorts the columns or the rows of a matrix by the variable index. In FMIDER the
+  inputs or outputs come directly after the continuous states, see
+  GetDirectionalDerivative, so the clocked states are last."
+  input output list<SimCodeVar.SimVar> vars;
+  input String matrixName;
+protected
+  list<SimCodeVar.SimVar> clockedStates;
+algorithm
+  vars := List.sort(vars, compareVarIndexGt);
+  if matrixName == "FMIDER" then
+    (clockedStates, vars) := List.splitOnTrue(vars, isClockedStateOrPrevious);
+    vars := listAppend(vars, clockedStates);
+  end if;
+end sortJacobianVars;
+
+protected function isClockedStateOrPrevious
+  input SimCodeVar.SimVar var;
+  output Boolean b = isClockedStateSimVar(var) or ComponentReference.isPreviousCref(var.name);
+end isClockedStateOrPrevious;
 
 public function getSimVars2Crefs
   input list<DAE.ComponentRef> inCrefs;
@@ -5629,7 +5656,7 @@ algorithm
   aliases := Dangerous.listReverseInPlace(aliases);
 end extractExtObjInfo2;
 
-protected function createAlgorithmAndEquationAsserts
+public function createAlgorithmAndEquationAsserts
   input BackendDAE.EqSystem syst;
   input BackendDAE.Shared shared;
   input tuple<Integer, list<SimCode.SimEqSystem>> acc;
@@ -5781,15 +5808,7 @@ algorithm
     // when eq without else
     case BackendDAE.WHEN_EQUATION(whenEquation=BackendDAE.WHEN_STMTS(condition=cond, whenStmtLst=whenStmtLst, elsewhenPart = oelseWhen), source=source, attr=eqAttr)
       algorithm
-        for stmt in whenStmtLst loop
-          () :=  match stmt
-            case BackendDAE.ASSIGN(left = DAE.CREF(componentRef = left)) algorithm
-              crefs := List.map(inVars, BackendVariable.varCref);
-              true := List.all(crefs, function ComponentReferenceBasics.crefPrefixOf(prefixCref = left));
-            then ();
-            else ();
-          end match;
-        end for;
+        true := whenAssignsVars(whenStmtLst, inVars);
         if isSome(oelseWhen) then
           SOME(elseWhen) := oelseWhen;
           (simElseWhenEq, uniqueEqIndex) := createElseWhenEquation(elseWhen, inVars, iuniqueEqIndex+1, source, eqAttr);
@@ -5834,15 +5853,7 @@ algorithm
 
       // when eq with else
     case BackendDAE.WHEN_STMTS(condition=cond, whenStmtLst=whenStmtLst, elsewhenPart = oelseWhenEquation) algorithm
-      for stmt in whenStmtLst loop
-        () :=  match stmt
-          case BackendDAE.ASSIGN(left = DAE.CREF(componentRef = left)) algorithm
-            crefs := List.map(inVars, BackendVariable.varCref);
-            true := List.all(crefs, function ComponentReferenceBasics.crefPrefixOf(prefixCref = left));
-          then ();
-          else ();
-        end match;
-      end for;
+      true := whenAssignsVars(whenStmtLst, inVars);
       if isSome(oelseWhenEquation) then
         SOME(elseWhenEquation) := oelseWhenEquation;
         (simElseWhenEq, uniqueEqIndex) := createElseWhenEquation(elseWhenEquation, inVars, iuniqueEqIndex+1, inElementSource, inEqAttr);
@@ -5855,6 +5866,39 @@ algorithm
     then (SimCode.SES_WHEN(iuniqueEqIndex, conditions, initialCall, whenStmtLst, osimElseWhenEq, inElementSource, inEqAttr), uniqueEqIndex);
   end match;
 end createElseWhenEquation;
+
+protected function whenAssignsVars
+  "True if the assignments of a branch assign all the variables."
+  input list<BackendDAE.WhenOperator> ops;
+  input list<BackendDAE.Var> vars;
+  output Boolean res;
+protected
+  list<DAE.ComponentRef> lhs;
+algorithm
+  lhs := List.flatten(list(match op
+      case BackendDAE.ASSIGN() then list(cr for cr guard not ComponentReference.isWild(cr) in Expression.extractCrefsFromExp(op.left));
+      else {};
+    end match for op in ops));
+  res := listEmpty(lhs) or List.all(vars, function isAssignedByAny(lhs = lhs));
+end whenAssignsVars;
+
+protected function isAssignedByAny
+  input BackendDAE.Var var;
+  input list<DAE.ComponentRef> lhs;
+  output Boolean res = List.any(lhs, function isAssignedBy(cref = BackendVariable.varCref(var)));
+end isAssignedByAny;
+
+protected function isAssignedBy
+  "True if the variable is the left side lhs, or a part of it, such as x[2] in
+   the slice x[{2, 3}]."
+  input DAE.ComponentRef cref;
+  input DAE.ComponentRef lhs;
+  output Boolean res = ComponentReferenceBasics.crefPrefixOf(lhs, cref);
+algorithm
+  if not res then
+    res := List.contains(ComponentReference.expandCref(lhs, true), cref, ComponentReferenceBasics.crefEqual);
+  end if;
+end isAssignedBy;
 
 protected function createSingleIfEqnCode
   input BackendDAE.Equation inEquation;
@@ -5961,6 +6005,12 @@ algorithm
     outEquations := listAppend(simEqs, zeroVarEquations) :: outEquations;
   end for;
 
+  // the shared equations can use variables of all systems, so they come last
+  (uniqueEqIndex, zeroVarEquations) := BackendEquation.traverseEquationArray(inBDAE.shared.removedEqs, traversedlowEqToSimEqSystem, (uniqueEqIndex, {}));
+  if not listEmpty(zeroVarEquations) then
+    outEquations := zeroVarEquations :: outEquations;
+  end if;
+
   outEquations := Dangerous.listReverseInPlace(outEquations);
 end createEquationsfromBackendDAE;
 
@@ -6036,7 +6086,9 @@ algorithm
       Boolean homotopySupport;
       BackendDAE.EquationAttributes eqAttr;
 
-    case BackendDAE.COMPLEX_EQUATION(left=e1, right=e2, source=source, attr=eqAttr) algorithm
+    case BackendDAE.COMPLEX_EQUATION(left=e1, right=e2, source=source, attr=eqAttr)
+      guard not BackendEquation.isImplicit(inEquation, inVars, false)
+      algorithm
       crefs := List.map(inVars, BackendVariable.varCref);
       e1 := Expression.replaceDerOpInExp(e1);
       e2 := Expression.replaceDerOpInExp(e2);
@@ -6587,16 +6639,16 @@ algorithm
       constant Boolean debug = false;
 
     // normal call
-    case (BackendDAE.ALGORITHM(alg=alg, source = source, expand=crefExpand, attr=eqAttr)::_, false) algorithm
+    case (BackendDAE.ALGORITHM(alg=alg, expand=crefExpand, attr=eqAttr)::_, false) algorithm
       solvedVars := List.map(vars, BackendVariable.varCref);
-      true := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, source, crefExpand);
+      true := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, crefExpand);
       DAE.ALGORITHM_STMTS(algStatements) := BackendDAEUtil.collateAlgorithm(alg, NONE());
     then ({SimCode.SES_ALGORITHM(iuniqueEqIndex, algStatements, eqAttr)}, iuniqueEqIndex+1);
 
     // remove discrete Vars
-    case (BackendDAE.ALGORITHM(alg=alg, source=source, expand=crefExpand, attr=eqAttr)::_, true) algorithm
+    case (BackendDAE.ALGORITHM(alg=alg, expand=crefExpand, attr=eqAttr)::_, true) algorithm
       solvedVars := List.map(vars, BackendVariable.varCref);
-      true := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, source, crefExpand);
+      true := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, crefExpand);
       DAE.ALGORITHM_STMTS(algStatements) := BackendDAEUtil.collateAlgorithm(alg, NONE());
       algStatements := BackendDAEUtil.removeDiscreteAssignments(algStatements, BackendVariable.listVar1(vars));
     then ({SimCode.SES_ALGORITHM(iuniqueEqIndex, algStatements, eqAttr)}, iuniqueEqIndex+1);
@@ -6621,7 +6673,7 @@ algorithm
       if debug then BackendDump.debugStrCrefLstStr("solvedVars : ", solvedVars, ", ", "\n"); end if;
 
       // get and expand all other variables
-      algOutVars := CheckModel.checkAndGetAlgorithmOutputs(alg, source, crefExpand);
+      algOutVars := CheckModel.algorithmOutputs(alg, crefExpand);
       algOutVars := List.unionList(List.map1(algOutVars, ComponentReference.expandCref, true));
 
       // the remaining quantity of all out vars to the solved vars
@@ -6662,7 +6714,7 @@ algorithm
     // Error message, inverse algorithms cannot be solved for discrete variables
     case (BackendDAE.ALGORITHM(alg=alg, source=source, expand=crefExpand)::_, _) algorithm
       solvedVars := List.map(vars, BackendVariable.varCref);
-      false := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, source, crefExpand);
+      false := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, crefExpand);
 
       crefsStr := ComponentReferenceBasics.printComponentRefListStr(solvedVars);
       algStr :=  DAEDump.dumpAlgorithmsStr({DAE.ALGORITHM(alg, source)});
@@ -7030,7 +7082,9 @@ algorithm
 end makeSolved_fromStartValue;
 
 public function createParameterEquations
-"Traverses the globalKnownVars and creates simEqns for the variable if necessary."
+"Traverses the globalKnownVars and creates simEqns for the variable if necessary.
+  The checks of min and max come directly after the equations that calculate
+  their parameters, so a later division by zero does not hide them."
   input Integer inUniqueEqIndex;
   input list<SimCode.SimEqSystem> acc;
   input BackendDAE.Variables globalKnownVars;
@@ -7042,6 +7096,10 @@ protected
   list<SimCode.SimEqSystem> simvarasserts;
   list<DAE.Algorithm> varasserts;
   UnorderedSet<DAE.Exp> exp_ht;
+  UnorderedMap<String, Integer> lastAssigned;
+  Integer barrier;
+  SimCode.SimEqSystem check;
+  list<tuple<Integer, SimCode.SimEqSystem>> checks = {};
 algorithm
   exp_ht := UnorderedSet.new(ExpressionBasics.hashExp, ExpressionBasics.expEqual,
     Util.nextPrime(globalKnownVars.numberOfVars));
@@ -7053,14 +7111,39 @@ algorithm
     print("\n");
   end if;
 
-  varasserts := List.append_reverse(list(DAE.ALGORITHM_STMTS({a}) for a in parameterAsserts), varasserts);
-  varasserts := MetaModelica.Dangerous.listReverseInPlace(varasserts);
-  (simvarasserts, outUniqueEqIndex) := List.mapFold(varasserts, dlowAlgToSimEqSystem, outUniqueEqIndex);
-
-  outParameterEquations := List.append_reverse(simvarasserts, outParameterEquations);
   outParameterEquations := List.append_reverse(acc, outParameterEquations);
   outParameterEquations := listReverse(outParameterEquations);
+
+  if not listEmpty(varasserts) then
+    (lastAssigned, barrier) := scanParameterEquations(outParameterEquations);
+    for alg in listReverse(varasserts) loop
+      (check, outUniqueEqIndex) := dlowAlgToSimEqSystem(alg, outUniqueEqIndex);
+      checks := (max(barrier, lastAssignmentOfCheck(alg, lastAssigned)), check) :: checks;
+    end for;
+    outParameterEquations := placeDivisorChecks(outParameterEquations, listReverse(checks));
+  end if;
+
+  (simvarasserts, outUniqueEqIndex) := List.mapFold(list(DAE.ALGORITHM_STMTS({a}) for a in parameterAsserts), dlowAlgToSimEqSystem, outUniqueEqIndex);
+  outParameterEquations := listAppend(outParameterEquations, simvarasserts);
 end createParameterEquations;
+
+protected function lastAssignmentOfCheck
+  "The last position that assigns a variable of an assert."
+  input DAE.Algorithm alg;
+  input UnorderedMap<String, Integer> lastAssigned;
+  output Integer pos = 0;
+algorithm
+  () := match alg
+    local
+      DAE.Exp cond, msg;
+    case DAE.ALGORITHM_STMTS(statementLst = {DAE.STMT_ASSERT(cond = cond, msg = msg)})
+      algorithm
+        for cr in listAppend(Expression.extractCrefsFromExp(cond), Expression.extractCrefsFromExp(msg)) loop
+          pos := max(pos, lastAssignment(cr, lastAssigned));
+        end for;
+      then ();
+  end match;
+end lastAssignmentOfCheck;
 
 protected function createDivisorChecks
   "Finds the divisors that only depend on parameters in the divisions that run
@@ -7572,6 +7655,19 @@ protected function createVarAsserts
 algorithm
   (_, outAlgs) := BackendVariable.getMinMaxAsserts(inVar);
 end createVarAsserts;
+
+protected function createUnfixedParameterAsserts
+  "The min/max asserts of the parameters that the initialization determines."
+  input BackendDAE.Variables globalKnownVars;
+  output list<SimCode.SimEqSystem> equations;
+  input output Integer uniqueEqIndex;
+protected
+  list<list<DAE.Algorithm>> asserts;
+algorithm
+  asserts := list(createVarAsserts(v) for v guard BackendVariable.isParam(v) and not BackendVariable.varFixed(v)
+    in BackendVariable.varList(globalKnownVars));
+  (equations, uniqueEqIndex) := List.mapFold(List.flatten(asserts), dlowAlgToSimEqSystem, uniqueEqIndex);
+end createUnfixedParameterAsserts;
 
 public function createModelInfo
   input Absyn.Path class_;
@@ -8570,11 +8666,6 @@ algorithm
 
   simVar.exportVar := getExportVar(dlowVar);
 
-  // filter parameters of type string that doesn't have constant start values
-  if BackendVariable.isStringParam(dlowVar) and isSome(simVar.initialValue) and not Expression.isEvaluatedConst(Util.getOption(simVar.initialValue)) then
-    simVar.exportVar := NONE();
-  end if;
-
   // update HashSet
   Mutable.update(hs, BaseHashSet.add(simVar.name, Mutable.access(hs)));
   if (not isalias) and (BackendVariable.isStateVar(dlowVar) or BackendVariable.isAlgState(dlowVar)) then
@@ -8727,6 +8818,39 @@ algorithm
     UnorderedMap.add(unit, derUnit, cache);
   end if;
 end derivativeUnit;
+
+public function addDerivativeUnits
+  "Gives the derivatives of modelInfo the unit of their state divided by s."
+  input output SimCode.ModelInfo modelInfo;
+protected
+  SimCodeVar.SimVars vars = modelInfo.vars;
+  UnorderedMap<String, String> cache = UnorderedMap.new<String>(stringHashDjb2, stringEq);
+algorithm
+  vars.derivativeVars := list(addDerivativeUnit(d, s, cache) threaded for d in vars.derivativeVars, s in vars.stateVars);
+  modelInfo.vars := vars;
+end addDerivativeUnits;
+
+protected function addDerivativeUnit
+  input output SimCodeVar.SimVar deriv;
+  input SimCodeVar.SimVar state;
+  input UnorderedMap<String, String> cache;
+algorithm
+  deriv.unit := derivativeUnit(state.unit, cache);
+end addDerivativeUnit;
+
+public function addUnitDefinitions
+  input output SimCode.ModelInfo modelInfo;
+protected
+  SimCodeVar.SimVars vars = modelInfo.vars;
+  list<SimCode.UnitDefinition> units = {};
+  list<tuple<String, SimCode.DisplayUnit>> nested = {};
+  UnorderedSet<String> names = UnorderedSet.new(stringHashDjb2, stringEq);
+algorithm
+  for lst in {vars.stateVars, vars.derivativeVars, vars.algVars, vars.discreteAlgVars, vars.paramVars, vars.aliasVars} loop
+    (units, nested) := getFmiUnitDefinitionsHelper(lst, units, names, nested);
+  end for;
+  modelInfo.unitDefinitions := list(nestDisplayUnits(u, nested) for u in units);
+end addUnitDefinitions;
 
 protected function divideBySecond
   "unit/s for a unit expression of the Modelica grammar (MLS section 19.1)."
@@ -10075,8 +10199,9 @@ algorithm
         () := match BackendVariable.varStateSelect(dlowVar)
           case DAE.NEVER() guard(BackendVariable.isNaturalState(dlowVar))
             algorithm
-              Error.addSourceMessage(Error.STATE_STATESELECT_NEVER, {ComponentReferenceBasics.printComponentRefStr(cr)}, source.info);
-              fail();
+              if not Error.addNonStandardMessage("stateSelectNever", Error.STATE_STATESELECT_NEVER, {ComponentReferenceBasics.printComponentRefStr(cr)}, source.info) then
+                fail();
+              end if;
             then ();
           else ();
         end match;
@@ -10120,14 +10245,6 @@ algorithm
       source = source,
       encrypted = encrypted)), vars)
       algorithm
-        () := match BackendVariable.varStateSelect(dlowVar)
-          case DAE.ALWAYS()
-            guard valueEq(kind, BackendDAE.VARIABLE()) and not ComponentReference.isPreviousCref(cr) /* TODO: Why are clocked variables continuous and not discrete? */
-            algorithm
-              Error.addSourceMessage(Error.NON_STATE_STATESELECT_ALWAYS, {ComponentReferenceBasics.printComponentRefStr(cr)}, source.info);
-            then ();
-          else ();
-        end match;
         commentStr := unparseCommentOptionNoAnnotationNoQuote(comment);
         (unit, displayUnit) := extractVarUnit(dae_var_attr);
         isProtected := BackendVariable.isProtected(dlowVar);
@@ -10938,6 +11055,11 @@ algorithm
     case (SimCode.SES_ALIAS(), a)
     then (eq, a);
 
+    // The expressions of these are in SimCode.generic_loop_calls.
+    case (SimCode.SES_RESIZABLE_ASSIGN(), a) then (eq, a);
+    case (SimCode.SES_GENERIC_ASSIGN(), a) then (eq, a);
+    case (SimCode.SES_ENTWINED_ASSIGN(), a) then (eq, a);
+
     else
       algorithm
         Error.addInternalError(getInstanceName() + " got unknown equation", sourceInfo());
@@ -11423,6 +11545,11 @@ algorithm
 end dumpVarMappingTuple;
 
 
+protected constant list<String> FMU_SOLVER_FLAGS = {
+  "cvodeLinearMultistepMethod", "cvodeNonlinearSolverIteration", "initialStepSize",
+  "jacobianNominalFactor", "maxIntegrationOrder"}
+  "The flags of the ODE solver that every FMU can honour.";
+
 public function createFMISimulationFlags
   "Function reads FMI simulation flags from user input --fmiFlags
    and creates FmiSimulationFlags record for code generation.
@@ -11498,7 +11625,7 @@ algorithm
             Error.addCompilerWarning(msg);
           end if;
         end if;
-      else
+      elseif not listMember(tmpName, FMU_SOLVER_FLAGS) then
         if printWarning then
           msg := "Adding unknown FMU simulation flag \"" + tmpName + "\" .";
           Error.addCompilerWarning(msg);
@@ -11571,7 +11698,7 @@ algorithm
     derivatives := fmiUnknownsOf(inModelInfo.vars.derivativeVars, allUnknowns);
 
     // get output pattern
-    varsA := List.filterOnTrue(inModelInfo.vars.algVars, isOutputSimVar);
+    varsA := List.filterOnTrue(listAppend(inModelInfo.vars.algVars, inModelInfo.vars.discreteAlgVars), isOutputSimVar);
     varsB := List.filterOnTrue(inModelInfo.vars.intAlgVars, isOutputSimVar); // check for outputs in intAlgVar
     varsC := List.filterOnTrue(inModelInfo.vars.boolAlgVars, isOutputSimVar); // check for outputs in boolAlgVar
     varsD := List.filterOnTrue(inModelInfo.vars.stringAlgVars, isOutputSimVar); // check for outputs in stringAlgVars
@@ -11658,7 +11785,7 @@ else
     // create empty derivatives dependencies
     derivatives := fmiUnknownsWithoutDependencies(getScalarVars(inModelInfo.vars.derivativeVars));
 
-    varsA := List.filterOnTrue(inModelInfo.vars.algVars, isOutputSimVar);
+    varsA := List.filterOnTrue(listAppend(inModelInfo.vars.algVars, inModelInfo.vars.discreteAlgVars), isOutputSimVar);
     varsB := List.filterOnTrue(inModelInfo.vars.intAlgVars, isOutputSimVar);
     varsC := List.filterOnTrue(inModelInfo.vars.boolAlgVars, isOutputSimVar);
     varsD := List.filterOnTrue(inModelInfo.vars.stringAlgVars, isOutputSimVar);
@@ -12526,6 +12653,78 @@ protected function fmiUnknownIndexGt
   output Boolean gt = u1.index > u2.index;
 end fmiUnknownIndexGt;
 
+public function numberFMIVariables
+  "The new backend numbers the variables of each type on their own. The export of
+   an FMU needs one number for each scalar, in the order of modelDescription.xml."
+  input output SimCode.SimCode simCode;
+protected
+  SimCode.ModelInfo modelInfo = simCode.modelInfo;
+  SimCodeVar.SimVars vars = modelInfo.vars;
+  SimCode.HashTableCrefToSimVar ht = simCode.crefToSimVarHT;
+  Integer index = 1, fmiIndex = 1;
+algorithm
+  (vars.stateVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stateVars, index, fmiIndex);
+  (vars.derivativeVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.derivativeVars, index, fmiIndex);
+  (vars.algVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.algVars, index, fmiIndex);
+  (vars.discreteAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.discreteAlgVars, index, fmiIndex);
+  (vars.paramVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.paramVars, index, fmiIndex);
+  (vars.aliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.aliasVars, index, fmiIndex);
+  (vars.intAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.intAlgVars, index, fmiIndex);
+  (vars.intParamVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.intParamVars, index, fmiIndex);
+  (vars.intAliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.intAliasVars, index, fmiIndex);
+  (vars.boolAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.boolAlgVars, index, fmiIndex);
+  (vars.boolParamVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.boolParamVars, index, fmiIndex);
+  (vars.boolAliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.boolAliasVars, index, fmiIndex);
+  (vars.stringAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stringAlgVars, index, fmiIndex);
+  (vars.stringParamVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stringParamVars, index, fmiIndex);
+  (vars.stringAliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stringAliasVars, index, fmiIndex);
+
+  for lst in {vars.stateVars, vars.derivativeVars, vars.algVars, vars.discreteAlgVars, vars.paramVars, vars.aliasVars,
+              vars.intAlgVars, vars.intParamVars, vars.intAliasVars, vars.boolAlgVars, vars.boolParamVars, vars.boolAliasVars,
+              vars.stringAlgVars, vars.stringParamVars, vars.stringAliasVars} loop
+    ht := List.fold(lst, HashTableCrefSimVar.addSimVarToHashTable, ht);
+  end for;
+  vars.inputVars := list(copyVariableIndex(v, ht) for v in vars.inputVars);
+  vars.outputVars := list(copyVariableIndex(v, ht) for v in vars.outputVars);
+
+  modelInfo.vars := vars;
+  modelInfo.varInfo := countScalars(modelInfo.varInfo, vars);
+  simCode.modelInfo := modelInfo;
+  simCode.crefToSimVarHT := ht;
+end numberFMIVariables;
+
+protected function countScalars
+  "The value references of the types follow from the number of scalars."
+  input output SimCode.VarInfo varInfo;
+  input SimCodeVar.SimVars vars;
+algorithm
+  varInfo.numStateVars := SimCodeCodegenUtil.getNumScalars(vars.stateVars);
+  varInfo.numAlgVars := SimCodeCodegenUtil.getNumScalars(vars.algVars);
+  varInfo.numDiscreteReal := SimCodeCodegenUtil.getNumScalars(vars.discreteAlgVars);
+  varInfo.numParams := SimCodeCodegenUtil.getNumScalars(vars.paramVars);
+  varInfo.numAlgAliasVars := SimCodeCodegenUtil.getNumScalars(vars.aliasVars);
+  varInfo.numIntAlgVars := SimCodeCodegenUtil.getNumScalars(vars.intAlgVars);
+  varInfo.numIntParams := SimCodeCodegenUtil.getNumScalars(vars.intParamVars);
+  varInfo.numIntAliasVars := SimCodeCodegenUtil.getNumScalars(vars.intAliasVars);
+  varInfo.numBoolAlgVars := SimCodeCodegenUtil.getNumScalars(vars.boolAlgVars);
+  varInfo.numBoolParams := SimCodeCodegenUtil.getNumScalars(vars.boolParamVars);
+  varInfo.numBoolAliasVars := SimCodeCodegenUtil.getNumScalars(vars.boolAliasVars);
+  varInfo.numStringAlgVars := SimCodeCodegenUtil.getNumScalars(vars.stringAlgVars);
+  varInfo.numStringParamVars := SimCodeCodegenUtil.getNumScalars(vars.stringParamVars);
+  varInfo.numStringAliasVars := SimCodeCodegenUtil.getNumScalars(vars.stringAliasVars);
+  varInfo.numOutVars := SimCodeCodegenUtil.getNumScalars(vars.outputVars);
+end countScalars;
+
+protected function copyVariableIndex
+  input output SimCodeVar.SimVar var;
+  input SimCode.HashTableCrefToSimVar ht;
+protected
+  SimCodeVar.SimVar numbered = BaseHashTable.get(var.name, ht);
+algorithm
+  var.variable_index := numbered.variable_index;
+  var.fmi_index := numbered.fmi_index;
+end copyVariableIndex;
+
 public function createMinimalFMIModelStructure
   "Build a minimal FMI ModelStructure (continuous state derivatives, outputs and
    initial unknowns, without dependency information) directly from the SimVars.
@@ -13283,7 +13482,105 @@ algorithm
   (_,tree) := DAEUtil.traverseDAEFunctions(fns, f2, tree);
   tree := BackendDAEUtil.traverseBackendDAEExpsNoCopyWithUpdate(dlow1, f2, tree);
   tree := BackendDAEUtil.traverseBackendDAEExpsNoCopyWithUpdate(dlow2, f2, tree);
-  resources := AvlSetString.listKeys(tree);
+  resources := resourceList(classes, tree, unknownUri);
+end getResources;
+
+public function getSimCodeResources
+  "Finds the resources of a SimCode, for the new backend."
+  input SimCode.SimCode simCode;
+  input AvlTreePathFunction.Tree functionTree;
+  input list<Absyn.Class> classes;
+  output list<String> resources;
+protected
+  AvlSetString.Tree tree = AvlSetString.EMPTY();
+  Mutable<Boolean> unknownUri = Mutable.create(false);
+  partial function Func
+    input output DAE.Exp e;
+    input output AvlSetString.Tree tree;
+  end Func;
+  Func f1, f2;
+algorithm
+  f1 := function findResources(unknownUri = unknownUri);
+  f2 := function Expression.traverseSubexpressions(func = f1);
+  (_, tree) := traverseExpsSimCode(simCode, f2, tree);
+  for call in simCode.generic_loop_calls loop
+    tree := foldExpsGenericCall(call, f2, tree);
+  end for;
+  (_, tree) := DAEUtil.traverseDAEFunctions(DAEUtil.getFunctionList(functionTree), f2, tree);
+  resources := resourceList(classes, tree, unknownUri);
+end getSimCodeResources;
+
+protected function foldExpsGenericCall<A>
+  input SimCode.SimGenericCall call;
+  input Func func;
+  input output A arg;
+  partial function Func
+    input output DAE.Exp e;
+    input output A arg;
+  end Func;
+algorithm
+  arg := match call
+    case SimCode.SINGLE_GENERIC_CALL()
+      algorithm
+        (_, arg) := func(call.rhs, arg);
+      then arg;
+    case SimCode.IF_GENERIC_CALL()
+      algorithm
+        for b in call.branches loop
+          arg := foldExpsBranch(b, func, arg);
+        end for;
+      then arg;
+    case SimCode.WHEN_GENERIC_CALL()
+      algorithm
+        for b in call.branches loop
+          arg := foldExpsBranch(b, func, arg);
+        end for;
+      then arg;
+  end match;
+end foldExpsGenericCall;
+
+protected function foldExpsBranch<A>
+  input SimCode.SimBranch branch;
+  input Func func;
+  input output A arg;
+  partial function Func
+    input output DAE.Exp e;
+    input output A arg;
+  end Func;
+protected
+  DAE.Exp exp;
+  Option<DAE.Exp> condition;
+algorithm
+  condition := match branch
+    case SimCode.SIM_BRANCH() then branch.condition;
+    case SimCode.SIM_BRANCH_STMT() then branch.condition;
+  end match;
+  if isSome(condition) then
+    (_, arg) := func(Util.getOption(condition), arg);
+  end if;
+  arg := match branch
+    case SimCode.SIM_BRANCH()
+      algorithm
+        for eq in branch.body loop
+          (_, exp) := eq;
+          (_, arg) := func(exp, arg);
+        end for;
+      then arg;
+    case SimCode.SIM_BRANCH_STMT()
+      algorithm
+        (_, arg) := DAEUtil.traverseDAEEquationsStmts(branch.body, func, arg);
+      then arg;
+  end match;
+end foldExpsBranch;
+
+protected function resourceList
+  input list<Absyn.Class> classes;
+  input AvlSetString.Tree tree;
+  input Mutable<Boolean> unknownUri;
+  output list<String> resources = AvlSetString.listKeys(tree);
+protected
+  String file;
+algorithm
   if Mutable.access(unknownUri) then
     for cl in classes loop
       file := cl.info.fileName;
@@ -13292,7 +13589,7 @@ algorithm
       end if;
     end for;
   end if;
-end getResources;
+end resourceList;
 
 function findResources
   "Finds all literal expressions in the DAE"
@@ -13305,6 +13602,7 @@ protected
 algorithm
   tree := match e
     case DAE.CALL(path=Absyn.IDENT("OpenModelica_fmuLoadResource"), expLst={DAE.SCONST(f)}) then AvlSetString.add(tree, f);
+    case DAE.CALL(path=Absyn.IDENT("OpenModelica_fmuLoadResource"), expLst={DAE.SHARED_LITERAL(exp=DAE.SCONST(f))}) then AvlSetString.add(tree, f);
     case DAE.CALL(path=Absyn.IDENT("OpenModelica_uriToFilename"), expLst=e1::_)
       algorithm
         Error.addMessage(Error.FMI_URI_RESOLVE, {ExpressionBasics.printExpStr(e1)});
@@ -13345,7 +13643,7 @@ algorithm
   if match eq
     case SimCode.SES_SIMPLE_ASSIGN() then true;
     case SimCode.SES_ARRAY_CALL_ASSIGN() then true;
-    case SimCode.SES_ALGORITHM(statements={DAE.STMT_NORETCALL()}) then true;
+    case SimCode.SES_ALGORITHM(statements={DAE.STMT_ASSERT()}) then true;
     // TODO: Check if LS / NLS are equal and alias the whole systems?
     else false;
   end match then

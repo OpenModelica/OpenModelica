@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Make a source tarball of this checkout and its submodules that builds without
 # network access. Besides the sources it carries
 #   cargo-vendor/       the crates of every cargo workspace, and of the std

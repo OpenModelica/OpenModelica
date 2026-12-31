@@ -92,6 +92,7 @@ import System;
 import Call = NFCall;
 import Absyn.Path;
 import NFClassTree.ClassTree;
+import NFClassTree.ComponentInstArgs;
 import NFSections.Sections;
 import NFInstNode.CachedData;
 import NFInstNode.NodeTree;
@@ -275,6 +276,10 @@ algorithm
   // Collect a tree of all functions that are still used in the flat model.
   functions := Flatten.collectFunctions(flatModel);
   Record.warnUntaggedExternalStructs(functions);
+
+  if not Flags.isSet(Flags.NF_SCALARIZE) then
+    flatModel.variables := list(Flatten.fillVariableBinding(v) for v in flatModel.variables);
+  end if;
 
   // Dump the flat model to a string if dumpFlat = true and --baseModelicaOptions=scalarize is not set.
   if not Flags.isConfigFlagSet(Flags.BASE_MODELICA_OPTIONS, "scalarize") then
@@ -469,6 +474,7 @@ protected
   InstNode cls_node = Class.lastBaseClass(node);
   list<SCode.ConstraintSection> constraint_sections;
   list<Absyn.NamedArg> class_attrs;
+  Absyn.Exp exp;
   SourceInfo info = InstNode.info(cls_node);
 algorithm
   for ext in ClassTree.getExtends(Class.classTree(InstNode.getClass(cls_node))) loop
@@ -497,9 +503,48 @@ algorithm
       fail();
     end if;
 
-    attributes := (attr.argName, instExp(attr.argValue, cls_node, context, info)) :: attributes;
+    exp := attr.argValue;
+
+    if attr.argName == "objective" then
+      exp := AbsynUtil.traverseExp(exp, function replaceFinalTimeVariable(scope = cls_node, context = context), 0);
+    end if;
+
+    attributes := (attr.argName, instExp(exp, cls_node, context, info)) :: attributes;
   end for;
 end instOptimica;
+
+function replaceFinalTimeVariable
+  "Replaces x(finalTime) in the objective with x, since the objective is always
+   evaluated at the final time."
+  input output Absyn.Exp exp;
+  input output Integer dummy;
+  input InstNode scope;
+  input InstContext.Type context;
+algorithm
+  exp := match exp
+    local
+      Absyn.ComponentRef cref;
+    case Absyn.CALL(function_ = cref, functionArgs = Absyn.FUNCTIONARGS(
+        args = {Absyn.CREF(componentRef = Absyn.CREF_IDENT(name = "finalTime", subscripts = {}))}, argNames = {}))
+      guard not isFunctionName(cref, scope, context)
+      then Absyn.CREF(cref);
+    else exp;
+  end match;
+end replaceFinalTimeVariable;
+
+function isFunctionName
+  input Absyn.ComponentRef cref;
+  input InstNode scope;
+  input InstContext.Type context;
+  output Boolean isFunction;
+algorithm
+  try
+    Lookup.lookupFunctionNameSilent(cref, scope, context);
+    isFunction := true;
+  else
+    isFunction := false;
+  end try;
+end isFunctionName;
 
 function typeOptimica
   input list<Expression> constraints;
@@ -542,7 +587,7 @@ algorithm
   end for;
 
   flatModel := FlatModel.FLAT_MODEL(Absyn.Path.IDENT(InstNode.name(funcNode)), InstNode.restriction(funcNode),
-    InstNode.isPartial(funcNode), {}, {}, {}, {}, {}, {}, {}, ElementSource.createElementSource(InstNode.info(funcNode)));
+    InstNode.isPartial(funcNode), {}, {}, {}, {}, {}, {}, {}, ElementSource.createElementSource(InstNode.info(funcNode)), 0);
 end instantiateRootFunction;
 
 function instantiate
@@ -926,6 +971,8 @@ algorithm
         // will be caught by expandBuiltinExtends.
         if InstNode.isBuiltin(base_node) or Class.isBuiltin(InstNode.getClass(base_node)) then
           builtinExt := ext;
+        else
+          checkBaseClassKind(base_node, scope, base_path, info);
         end if;
       then
         ();
@@ -1022,6 +1069,42 @@ algorithm
     end if;
   end for;
 end checkReplaceableBaseClass;
+
+function checkBaseClassKind
+  "Checks that a specialized class can extend another kind of class, see the
+   table of MLS 3.7, section 7.1.3. Built-in types have their own check."
+  input InstNode baseClass;
+  input InstNode derivedClass;
+  input Absyn.Path basePath;
+  input SourceInfo info;
+protected
+  SCode.Restriction base, derived;
+  Boolean valid;
+algorithm
+  base := SCodeUtil.getClassRestriction(InstNode.definition(baseClass));
+  derived := SCodeUtil.getClassRestriction(InstNode.definition(derivedClass));
+
+  valid := match (derived, base)
+    case (_, SCode.Restriction.R_CLASS()) then true;
+    case (SCode.Restriction.R_OPTIMIZATION(), _) then true;
+    case (SCode.Restriction.R_MODEL(), SCode.Restriction.R_BLOCK()) then true;
+    case (SCode.Restriction.R_MODEL(), SCode.Restriction.R_RECORD(isOperator = false)) then true;
+    case (SCode.Restriction.R_BLOCK(), SCode.Restriction.R_RECORD(isOperator = false)) then true;
+    case (SCode.Restriction.R_CONNECTOR(isExpandable = false), SCode.Restriction.R_TYPE()) then true;
+    case (SCode.Restriction.R_CONNECTOR(isExpandable = false), SCode.Restriction.R_RECORD()) then true;
+    case (SCode.Restriction.R_FUNCTION(functionRestriction = SCode.FunctionRestriction.FR_OPERATOR_FUNCTION()),
+          SCode.Restriction.R_FUNCTION()) then true;
+    case (SCode.Restriction.R_FUNCTION(),
+          SCode.Restriction.R_FUNCTION(functionRestriction = SCode.FunctionRestriction.FR_OPERATOR_FUNCTION())) then false;
+    case (SCode.Restriction.R_FUNCTION(), SCode.Restriction.R_FUNCTION()) then true;
+    else SCodeUtil.restrictionEqual(derived, base);
+  end match;
+
+  if not valid then
+    Error.addStrictMessage(Error.INVALID_BASE_CLASS_KIND,
+      {SCodeDump.restrString(derived), InstNode.name(derivedClass), SCodeDump.restrString(base), AbsynUtil.pathString(basePath)}, info);
+  end if;
+end checkBaseClassKind;
 
 function expandExternalObject
   input ClassTree clsTree;
@@ -1284,6 +1367,18 @@ algorithm
   (attributes, node) := instClassDef(cls, modifier, attributes, useBinding, node, parent, instLevel, typeConfidence, context);
 end instClass;
 
+function separateFunctionCache
+  "The cached function of a functional input argument has the name of the
+   argument, so it can't be shared by all arguments with the same type."
+  input output InstNode node;
+  input InstNode parent;
+  input Restriction res;
+algorithm
+  if Restriction.isFunction(res) and InstNode.isComponent(parent) then
+    node := InstNode.resetCaches(node);
+  end if;
+end separateFunctionCache;
+
 function instClassDef
   input Class cls;
   input Modifier outerMod;
@@ -1312,6 +1407,7 @@ algorithm
           par := parent;
         else
           (node, par) := ClassTree.instantiate(node, parent);
+          node := separateFunctionCache(node, parent, res);
         end if;
 
         updateComponentType(parent, node);
@@ -1354,10 +1450,7 @@ algorithm
                                instLevel = instLevel, context = context));
 
         // Instantiate local components.
-        ClassTree.applyLocalComponents(cls_tree,
-          function instComponent(attributes = attributes, innerMod = Modifier.NOMOD(),
-                                 useBinding = useBinding, instLevel = instLevel + 1, context = context,
-                                 originalAttr = NONE(), propagatedSubs = {}));
+        instLocalComponents(node, attributes, useBinding, instLevel + 1, context);
 
         // Remove duplicate elements.
         cls_tree := ClassTree.replaceDuplicates(cls_tree);
@@ -1368,8 +1461,16 @@ algorithm
         ();
 
     case Class.EXPANDED_DERIVED()
+      guard isInstancedClass(Class.lastBaseClass(cls.baseClass))
+      algorithm
+        node := reinstantiateClass(node, outerMod, attributes, useBinding, instLevel, typeConfidence, parent, context);
+      then
+        ();
+
+    case Class.EXPANDED_DERIVED()
       algorithm
         (node, par) := ClassTree.instantiate(node, parent);
+        node := separateFunctionCache(node, parent, cls.restriction);
         node := InstNode.setNodeType(InstNodeType.DERIVED_CLASS(InstNode.nodeType(node)), node);
         Class.EXPANDED_DERIVED(baseClass = base_node) := InstNode.getClass(node);
 
@@ -1431,12 +1532,7 @@ algorithm
     // rather uncommon case hopefully, so in that case just reinstantiate the class.
     case Class.INSTANCED_CLASS()
       algorithm
-        node := InstNode.replaceClass(Class.NOT_INSTANTIATED(), node);
-        node := InstNode.reidentify(node);
-        node := InstNode.setNodeType(InstNodeType.NORMAL_CLASS(), node);
-        node := expand(node, context);
-        node := instClass(node, outerMod, attributes, useBinding, instLevel, typeConfidence, parent, context);
-        updateComponentType(parent, node);
+        node := reinstantiateClass(node, outerMod, attributes, useBinding, instLevel, typeConfidence, parent, context);
       then
         ();
 
@@ -1448,6 +1544,34 @@ algorithm
 
   end match;
 end instClassDef;
+
+function reinstantiateClass
+  input output InstNode node;
+  input Modifier outerMod;
+  input Attributes attributes;
+  input Boolean useBinding;
+  input Integer instLevel;
+  input Integer typeConfidence;
+  input InstNode parent;
+  input InstContext.Type context;
+algorithm
+  node := InstNode.replaceClass(Class.NOT_INSTANTIATED(), node);
+  node := InstNode.reidentify(node);
+  node := InstNode.setNodeType(InstNodeType.NORMAL_CLASS(), node);
+  node := expand(node, context);
+  node := instClass(node, outerMod, attributes, useBinding, instLevel, typeConfidence, parent, context);
+  updateComponentType(parent, node);
+end reinstantiateClass;
+
+function isInstancedClass
+  input InstNode node;
+  output Boolean res;
+algorithm
+  res := match InstNode.getClass(node)
+    case Class.INSTANCED_CLASS() then true;
+    else false;
+  end match;
+end isInstancedClass;
 
 function updateComponentType
   "Sets the class instance of a component node."
@@ -1543,7 +1667,7 @@ algorithm
   if state < PackageCacheState.INSTANTIATED and not InstContext.inFastLookup(context) and
      (not InstNode.isPartial(inst) or InstContext.inRelaxed(context)) then
     InstNode.setPackageCache(node, inst, PackageCacheState.INSTANTIATED);
-    instExpressions(inst, context = context, settings = DEFAULT_SETTINGS);
+    instExpressions(inst, context = InstContext.packageContext(context), settings = DEFAULT_SETTINGS);
   end if;
 
   node := inst;
@@ -1627,8 +1751,11 @@ algorithm
   end if;
 
   if not Class.isBuiltin(cls) then
+    // The extends clauses of a short class definition belong to the class it's
+    // derived from.
     ClassTree.mapExtends(cls_tree,
-      function modifyExtends(scope = extendsNode, instance = instance, context = context, instLevel = instLevel));
+      function modifyExtends(scope = Class.lastBaseClass(extendsNode), instance = instance,
+        context = context, instLevel = instLevel));
 
     () := match elem
       case SCode.EXTENDS()
@@ -1747,10 +1874,7 @@ algorithm
           function instExtends(attributes = attributes, useBinding = useBinding,
                                instLevel = instLevel, context = context));
 
-        ClassTree.applyLocalComponents(cls_tree,
-          function instComponent(attributes = attributes, innerMod = Modifier.NOMOD(),
-            useBinding = useBinding, instLevel = instLevel, context = context,
-            originalAttr = NONE(), propagatedSubs = {}));
+        instLocalComponents(node, attributes, useBinding, instLevel, context);
       then
         ();
 
@@ -1888,7 +2012,7 @@ function redeclareClasses
 protected
   InstNode cls_node, redecl_node;
   Class cls;
-  Modifier mod, cc_mod;
+  Modifier mod, inner_mod, cc_mod;
 algorithm
   () := match tree
     case ClassTree.INSTANTIATED_TREE()
@@ -1899,7 +2023,8 @@ algorithm
           mod := Class.getModifier(cls);
 
           if Modifier.isRedeclare(mod) then
-            Modifier.REDECLARE(element = redecl_node, outerMod = mod, constrainingMod = cc_mod) := mod;
+            Modifier.REDECLARE(element = redecl_node, innerMod = inner_mod, outerMod = mod, constrainingMod = cc_mod) := mod;
+            cc_mod := Modifier.merge(cc_mod, inner_mod);
             cc_mod := getConstrainingMod(InstNode.definition(cls_node), parent, cc_mod, instLevel);
             cls_node := redeclareClass(redecl_node, cls_node, mod, cc_mod, instLevel, context);
             Mutable.update(cls_ptr, cls_node);
@@ -2078,9 +2203,32 @@ algorithm
   orig_opt := if InstContext.inInstanceAPI(context) then SOME(originalNode) else NONE();
 
   redeclaredNode := InstNode.replaceClass(new_cls, redeclareNode);
+  redeclaredNode := inheritInnerOuter(prefs, redeclaredNode);
   node_ty := InstNodeType.REDECLARED_CLASS(InstNode.scopeRef(InstNode.parent(originalNode)), InstNode.nodeType(originalNode), orig_opt, instLevel);
   redeclaredNode := InstNode.setNodeType(node_ty, redeclaredNode);
 end redeclareClass;
+
+function inheritInnerOuter
+  "A redeclared class keeps the prefixes inner and outer of the original class.
+   MLS 3.7 section 7.3."
+  input Class.Prefixes prefs;
+  input output InstNode node;
+protected
+  SCode.Element def = InstNode.definition(node);
+  SCode.Prefixes def_prefs;
+algorithm
+  () := match def
+    case SCode.CLASS(prefixes = def_prefs as SCode.PREFIXES())
+      guard not AbsynUtil.innerOuterEqual(def_prefs.innerOuter, prefs.innerOuter)
+      algorithm
+        def_prefs.innerOuter := prefs.innerOuter;
+        def.prefixes := def_prefs;
+        node := InstNode.setDefinition(def, node);
+      then
+        ();
+    else ();
+  end match;
+end inheritInnerOuter;
 
 function isSameTypeRedeclare
   "Returns true if both classes are short class definitions of the same type,
@@ -2154,6 +2302,55 @@ algorithm
   end match;
 end redeclareEnum;
 
+function instLocalComponents
+  "Instantiates the local components of a class in the order they are declared.
+   See also instDeclaredLater."
+  input InstNode node;
+  input Attributes attributes;
+  input Boolean useBinding;
+  input Integer instLevel;
+  input InstContext.Type context;
+protected
+  Class cls = InstNode.getClass(node);
+  Option<ComponentInstArgs> args;
+algorithm
+  args := SOME(ComponentInstArgs.COMPONENT_INST_ARGS(attributes, useBinding, instLevel, context));
+  InstNode.updateClass(Class.classTreeApply(cls, function ClassTree.setInstArgs(args = args)), node);
+
+  ClassTree.applyLocalComponents(Class.classTree(cls),
+    function instComponent(attributes = attributes, innerMod = Modifier.NOMOD(),
+      useBinding = useBinding, instLevel = instLevel, context = context,
+      originalAttr = NONE(), propagatedSubs = {}));
+
+  cls := InstNode.getClass(node);
+  InstNode.updateClass(Class.classTreeApply(cls, function ClassTree.setInstArgs(args = NONE())), node);
+end instLocalComponents;
+
+function instDeclaredLater
+  "Instantiates a component that is needed for lookup before its turn, e.g. c in
+     package P = Q(n = c.n);
+     P.T x;
+     constant C c;"
+  input InstNode component;
+algorithm
+  if not Component.isDefinition(InstNode.component(component)) then
+    return;
+  end if;
+
+  () := match Class.classTree(InstNode.getClass(InstNode.parent(component)))
+    local
+      ComponentInstArgs args;
+
+    case ClassTree.INSTANTIATED_TREE(instArgs = SOME(args))
+      algorithm
+        instComponent(component, args.attributes, Modifier.NOMOD(), args.useBinding, args.instLevel, args.context);
+      then
+        ();
+
+    else ();
+  end match;
+end instDeclaredLater;
+
 function instComponent
   input InstNode node   "The component node to instantiate";
   input Attributes attributes "Attributes to be propagated to the component.";
@@ -2200,9 +2397,11 @@ algorithm
       outerMod = outer_mod, constrainingMod = cc_mod, propagatedSubs = propagated_subs) := outer_mod;
 
     next_context := InstContext.set(context, NFInstContext.REDECLARED);
-    instComponentDef(def, Modifier.NOMOD(), inner_mod, NFAttributes.DEFAULT_ATTR,
+    instComponentDef(def, inner_mod, Modifier.NOMOD(), NFAttributes.DEFAULT_ATTR,
       useBinding, comp_node, parent, instLevel, originalAttr, {}, next_context);
 
+    // A modifier of the replaceable component is also a modifier of its constraining type.
+    cc_mod := Modifier.merge(cc_mod, inner_mod);
     cc_mod := getConstrainingMod(def, parent, cc_mod, instLevel);
     cc_mod := Modifier.merge(cc_mod, innerMod);
 
@@ -2254,6 +2453,14 @@ algorithm
 
         dims := list(Dimension.RAW_DIM(d, InstNode.scopeRef(parent)) for d in component.attributes.arrayDims);
         binding := if useBinding then Modifier.binding(mod) else NFBinding.EMPTY_BINDING;
+
+        if not useBinding and Binding.source(Modifier.binding(mod)) == NFBinding.Source.MEMBER and
+           not InstContext.inInstanceAPI(context) then
+          Error.addSourceMessageAndFail(Error.MODIFIER_OF_MEMBER,
+            {InstNode.name(node) + Modifier.toString(mod, printName = false),
+             InstNode.name(InstNode.instanceParent(node))}, Modifier.info(mod));
+        end if;
+
         condition := Binding.fromAbsyn(component.condition, false, parent, instLevel, info);
 
         // Instantiate the component's attributes, and merge them with the
@@ -2277,7 +2484,7 @@ algorithm
         // is created by instClass. To break the circle we leave the class node
         // empty here, and let instClass set it for us instead.
         inst_comp := Component.COMPONENT(InstNode.EMPTY_NODE(), Type.UNKNOWN(),
-          binding, condition, attr, component.comment,
+          binding, condition, attr, Modifier.overrideComment(mod, SCodeUtil.declarationComment(component.comment, component.prefixes)),
           ComponentState.PartiallyInstantiated, info);
         InstNode.updateComponent(inst_comp, node);
 
@@ -2452,6 +2659,7 @@ algorithm
       case Restriction.CONNECTOR() then ();
       case Restriction.ENUMERATION() then ();
       case Restriction.EXTERNAL_OBJECT() then ();
+      case Restriction.FUNCTION() then ();
       case Restriction.RECORD() then ();
       case Restriction.TYPE() then ();
       else
@@ -2833,8 +3041,13 @@ algorithm
 
   if Binding.isBound(binding) and not Binding.hasTypeOrigin(binding) then
     if not InstContext.inRelaxed(context) then
-      Error.addSourceMessage(Error.UNBOUND_PARAMETER_WITH_START_VALUE_WARNING,
-        {AbsynUtil.pathString(InstNode.scopePath((node))), Binding.toString(binding)}, InstNode.info(node));
+      if isNone(Component.getDialogEnable(comp)) then
+        Error.addSourceMessage(Error.UNBOUND_PARAMETER_WITH_START_VALUE_WARNING,
+          {AbsynUtil.pathString(InstNode.scopePath((node))), Binding.toString(binding)}, InstNode.info(node));
+      else
+        // The annotation can only be evaluated later, see Typing.checkStartBinding.
+        binding := Binding.setSource(NFBinding.Source.START, binding);
+      end if;
     end if;
 
     binding := Binding.unpropagate(binding, node);

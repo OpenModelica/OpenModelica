@@ -265,12 +265,12 @@ TreeSearchFilters::TreeSearchFilters(QWidget *pParent)
   // create the search syntax combobox
   mpSyntaxComboBox = new QComboBox;
   QStringList syntaxDescriptions;
-  syntaxDescriptions << tr("A rich Perl-like pattern matching syntax.")
+  syntaxDescriptions << tr("Fixed string matching.")
                       << tr("A simple pattern matching syntax similar to that used by shells (command interpreters) for \"file globbing\".")
-                      << tr("Fixed string matching.");
-  mpSyntaxComboBox->addItem(tr("Regular Expression"), TreeSearchFilters::Regexp);
-  mpSyntaxComboBox->addItem(tr("Wildcard"), TreeSearchFilters::Wildcard);
+                      << tr("A rich Perl-like pattern matching syntax.");
   mpSyntaxComboBox->addItem(tr("Fixed String"), TreeSearchFilters::FixedString);
+  mpSyntaxComboBox->addItem(tr("Wildcard"), TreeSearchFilters::Wildcard);
+  mpSyntaxComboBox->addItem(tr("Regular Expression"), TreeSearchFilters::Regexp);
   Utilities::setToolTip(mpSyntaxComboBox, "Filters", syntaxDescriptions);
   // filter help button, opens the users guide link for
   mpFiltersHelpButton = new QToolButton;
@@ -913,6 +913,7 @@ const QList<Utilities::FmuPlatform>& Utilities::fmuPlatforms()
     {"x86_64-windows", "x86_64-w64-mingw32", "x86_64-windows-msvc"},
     {"x86_64-darwin", "x86_64-apple-darwin", "x86_64-apple-darwin"},
     {"aarch64-darwin", "aarch64-apple-darwin", "aarch64-apple-darwin"},
+    {"x86_64-freebsd", "x86_64-freebsd", "x86_64-freebsd"},
   };
   return platforms;
 }
@@ -1430,6 +1431,25 @@ bool Utilities::containsWord(QString text, int index, QString keyword, bool chec
 }
 
 /*!
+ * \brief Utilities::endOfQuotedIdentifier
+ * Finds the end of a quoted Modelica identifier, e.g. 'a"b'. It can't span several lines.
+ * \param text
+ * \param index - the position of the opening quote.
+ * \return the position of the closing quote or -1 if there is none.
+ */
+int Utilities::endOfQuotedIdentifier(const QString &text, int index)
+{
+  for (int i = index + 1; i < text.length(); ++i) {
+    if (text[i] == '\\') {
+      ++i;
+    } else if (text[i] == '\'') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/*!
  * \brief Utilities::maxi
  * This function gives the maximum
  * \param arr
@@ -1591,6 +1611,11 @@ void Utilities::addDefaultDisplayUnit(const QString &unit, QStringList &displayU
    */
   if (unit.compare(QStringLiteral("rad/s")) == 0) {
     displayUnit << "rpm";
+  } else if (unit.compare(QStringLiteral("rad")) == 0) {
+    /* Issue #4801
+     * An output of a block has unit = "rad" but no displayUnit.
+     */
+    displayUnit << "deg";
   } else if (unit.compare(QStringLiteral("J")) == 0) {
     displayUnit << "Wh";
   } else if (unit.compare(QStringLiteral("K")) == 0) {

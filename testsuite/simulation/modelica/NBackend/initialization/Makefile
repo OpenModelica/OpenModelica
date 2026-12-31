@@ -1,14 +1,19 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+whenInitialPre.mos \
+fixedStartParameterAlias.mos \
 partialFixedArray.mos \
 startCycleJacobian.mos \
+recordParameterAlias.mos \
 impureParameterBinding.mos \
+functionParameterBinding.mos \
 attributeInitParameter.mos \
 whenAlgorithmArray.mos \
 whenAlgorithmPre.mos \
 whenAlgorithmPreCondition.mos \
 whenAlgorithmRecord.mos \
+algorithmOutputStart.mos \
 algorithmRecordFieldSize.mos \
 experimental_initialSimplified.mos \
 initialSimplifiedBranchSizes.mos \
@@ -18,6 +23,7 @@ whenTupleInit.mos \
 unfixedParameterStart.mos \
 functionOutputStartAlias.mos \
 functionAliasStartLoop.mos \
+functionAliasStartRecordArray.mos \
 primaryParameterFor.mos \
 primaryParameterRecord.mos \
 resizableParameterBinding.mos \
@@ -27,6 +33,7 @@ homotopy_no_loop.mos \
 homotopyStartValue.mos \
 init_if_eq.mos \
 init_if_exp.mos \
+initialInEvent.mos \
 initialNoReturnCall.mos \
 TestInversePlant.mos \
 initParamLinearSystem.mos \

@@ -66,6 +66,10 @@ setElementModifierValue(M2, z, $Code(= 3)); getErrorString();
 setElementModifierValue(M2, w, $Code(= 4)); getErrorString();
 list(M2);
 
+setElementModifierValue(M, classwithReplaceable, $Code(()));
+getErrorString();
+list(M);
+
 // Result:
 // true
 // true
@@ -142,4 +146,10 @@ list(M2);
 //   Real y = 2;
 //   Real z = 3, w = 4;
 // end M2;"
+// true
+// ""
+// "model M
+//   ClasswithReplaceable classwithReplaceable;
+//   Class c(x(each fixed = true));
+// end M;"
 // endResult

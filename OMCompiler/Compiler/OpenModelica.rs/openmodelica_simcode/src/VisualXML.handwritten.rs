@@ -360,6 +360,5 @@ fn operator_name(op: &DAE::Operator) -> &'static str {
         GREATEREQ { .. } => "greatereq",
         EQUAL { .. } => "equal",
         NEQUAL { .. } => "nequal",
-        USERDEFINED { .. } => "userdefined",
     }
 }

@@ -1,0 +1,82 @@
+// name:     RecordResidual
+// keywords: record, function, nonlinear system
+// status:   correct
+// teardown_command: rm -rf RecordResidual.Loop* RecordResidual.Init* RecordResidual_* output.log
+//
+// Equations between a function that returns a record and a record constructor
+// in a nonlinear system. The constructor also contains literals.
+// Expected: x = 1, y = 2.1, r = {1, 2.1, 3}; w = a = 1, b = 2.1 at time 0.
+//
+
+loadString("
+package RecordResidual
+  record R
+    Real x;
+    Real y;
+    Real z;
+  end R;
+
+  function f
+    input Real x;
+    output R r;
+  algorithm
+    r.x := x;
+    r.y := 2*x + 0.1*x^3;
+    r.z := 3*x;
+    annotation(Inline = false);
+  end f;
+
+  model Loop
+    Real x, y;
+    R r;
+  equation
+    r = f(x);
+    r.y = y;
+    r.z = 3;
+  end Loop;
+
+  model InitRight
+    Real w;
+    parameter Real a(fixed = false), b(fixed = false);
+  initial equation
+    f(w) = R(a, b, 3.0);
+  equation
+    der(w) = -w;
+  end InitRight;
+
+  model InitLeft
+    Real w;
+    parameter Real a(fixed = false), b(fixed = false);
+  initial equation
+    R(a, b, 3.0) = f(w);
+  equation
+    der(w) = -w;
+  end InitLeft;
+end RecordResidual;
+"); getErrorString();
+
+echo(false);
+r1 := simulate(RecordResidual.Loop);
+v1 := {val(x, 1.0), val(y, 1.0), val(r.x, 1.0), val(r.y, 1.0), val(r.z, 1.0)};
+e1 := getErrorString();
+r2 := simulate(RecordResidual.InitRight);
+v2 := {val(w, 0.0), val(a, 0.0), val(b, 0.0)};
+e2 := getErrorString();
+r3 := simulate(RecordResidual.InitLeft);
+v3 := {val(w, 0.0), val(a, 0.0), val(b, 0.0)};
+e3 := getErrorString();
+echo(true);
+v1; e1;
+v2; e2;
+v3; e3;
+// Result:
+// true
+// ""
+// true
+// {1.0, 2.1, 1.0, 2.1, 3.0}
+// ""
+// {1.0, 1.0, 2.1}
+// ""
+// {1.0, 1.0, 2.1}
+// ""
+// endResult

@@ -26,12 +26,7 @@
  */
 
 #include "jacobian_analysis.h"
-
-// LAPACK dense SVD routine
-extern void dgesvd_(char *jobu, char *jobvt, int *m, int *n,
-                    modelica_real *a, int *lda, modelica_real *s,
-                    modelica_real *u, int *ldu, modelica_real *vt, int *ldvt,
-                    modelica_real *work, int *lwork, int *info);
+#include "../../util/omc_lapack.h"
 
 // cmp for sorting singular vectors by magnitude
 static int cmp_fabs_desc(const void *a, const void *b)
@@ -610,7 +605,7 @@ static primme_result_t* svd_sparse_compute(primme_handle_t* handle, primme_svds_
     primme_svds_set_method(primme_svds_normalequations, PRIMME_DEFAULT_MIN_TIME,
                            PRIMME_DEFAULT_MIN_MATVECS, &handle->primme_svds);
 
-    if (omc_useStream[OMC_LOG_NLS_SVD_V])
+    if (OMC_ACTIVE_STREAM(OMC_LOG_NLS_SVD_V))
     {
         // we write these to stdout, since we cant really redirect them
         handle->primme_svds.printLevel = 2;

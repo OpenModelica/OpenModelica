@@ -7,7 +7,9 @@ omc_add_subdirectory(auto)
 install(FILES explicit/openclrt/ParModelicaBuiltin.mo
         DESTINATION lib/omc)
 
-find_package(OpenCL)
+if(NOT MSVC)
+  find_package(OpenCL)
+endif()
 
 if(OpenCL_FOUND)
   omc_add_subdirectory(explicit/openclrt)

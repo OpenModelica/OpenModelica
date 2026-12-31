@@ -1,7 +1,7 @@
 //! `omc_result_writer_*`: the result-file writers of the Rust runtime
 //! (`.mat`, `.arrow`, `.csv`, `.plt`) for a C simulation runtime, which
 //! describes its signals once and then pushes one row of doubles per output
-//! point (simulation_result_rust.cpp).
+//! point (simulation_result_rust.c).
 
 #![allow(non_camel_case_types)]
 

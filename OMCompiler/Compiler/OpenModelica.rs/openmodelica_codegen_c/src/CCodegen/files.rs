@@ -212,6 +212,7 @@ pub(crate) fn simulation_file_exo(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
 
 pub(crate) fn simulation_file_nls(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Result<()> {
     let prefix = model_name_prefix(sc);
+    let clocks = U::SystemClocks::new(sc);
     wr!(w;
         "/* Non Linear Systems */\n",
         @simulation_file_header(&sc.fileNamePrefix), SNL,
@@ -224,12 +225,12 @@ pub(crate) fn simulation_file_nls(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
         "#endif\n",
         @function_non_linear_residuals_multi_file(
             &sc.modelInfo.nonLinearSystems, config_int(&Flags::EQUATIONS_PER_FILE)?, &sc.fullPathPrefix,
-            &sc.fileNamePrefix, "02nls", &prefix
+            &sc.fileNamePrefix, "02nls", &prefix, &clocks
         ),
         SNL,
         NL,
         when (sc.modelInfo.varInfo.numNonLinearSystems > 0) {
-            @function_initial_non_linear_systems(&sc.modelInfo.nonLinearSystems, &prefix)
+            @function_initial_non_linear_systems(&sc.modelInfo.nonLinearSystems, &prefix, &clocks)
         },
         SNL,
         "\n"
@@ -241,6 +242,7 @@ pub(crate) fn simulation_file_nls(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
 }
 
 pub(crate) fn simulation_file_lsy(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Result<()> {
+    let clocks = U::SystemClocks::new(sc);
     wr!(w;
         "/* Linear Systems */\n",
         @simulation_file_header(&sc.fileNamePrefix), SNL,
@@ -252,10 +254,10 @@ pub(crate) fn simulation_file_lsy(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
         "#endif\n"
         "\n"
         "/* linear systems */\n",
-        @function_setup_linear_systems(&sc.modelInfo.linearSystems, &model_name_prefix(sc)), SNL,
+        @function_setup_linear_systems(&sc.modelInfo.linearSystems, &model_name_prefix(sc), &clocks), SNL,
         NL,
         when (sc.modelInfo.varInfo.numLinearSystems > 0) {
-            @function_initial_linear_systems(&sc.modelInfo.linearSystems, &model_name_prefix(sc))
+            @function_initial_linear_systems(&sc.modelInfo.linearSystems, &model_name_prefix(sc), &clocks)
         },
         SNL,
         "\n"
@@ -465,7 +467,7 @@ pub(crate) fn simulation_file_jac(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
                 "#include \"", &sc.fileNamePrefix, "_12jac.h\"\n"
                 "#include \"simulation/jacobian_util.h\"\n"
                 "#include \"util/omc_file.h\"\n",
-                @function_analytic_jacobians(&sc.jacobianMatrices, &model_name_prefix(sc)), NL
+                @function_analytic_jacobians(sc, &model_name_prefix(sc), &U::SystemClocks::new(sc)), NL
             );
         }
     }
@@ -574,19 +576,6 @@ pub(crate) fn simulation_file_opt_header(w: &mut W, sc: &Ref<SimCode::SimCode>) 
     Ok(())
 }
 
-fn no_linear_model(w: &mut W, prefix: &str, msg: &str) -> Result<()> {
-    w.try_lines(["linear_model_frame", "linear_model_datarecovery_frame"], |w, name| {
-        wr!(w;
-            "const char *", symbol_name(prefix, name), "(void)\n"
-            "{\n"
-            "  errorStreamPrint(OMC_LOG_STDOUT, 0, \"", msg, "\");\n"
-            "  return \"\";\n"
-            "}"
-        );
-        Ok(())
-    })
-}
-
 pub(crate) fn simulation_file_lnz(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Result<()> {
     wr!(w;
         "/* Linearization */\n",
@@ -597,33 +586,28 @@ pub(crate) fn simulation_file_lnz(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
         "\n"
     );
     let prefix = model_name_prefix(sc);
-    let info = &sc.modelInfo.varInfo;
-    let language = config_string(&Flags::LINEARIZATION_DUMP_LANGUAGE)?;
-    if language == "none" {
-        no_linear_model(
-            w,
-            &prefix,
-            "Linearization disabled. Use compiler flag `--linearizationDumpLanguage` to change target language.",
-        )?;
-    } else if config_int(&Flags::MAX_SIZE_LINEARIZATION)?
-        < info.numStateVars + info.numInVars + info.numOutVars + info.numAlgVars
-    {
-        no_linear_model(
-            w,
-            &prefix,
-            "System too big. Use compiler flag `--maxSizeLinearization` to change threshold.",
-        )?;
-    } else if config_bool(&Flags::DAE_MODE)? {
-        no_linear_model(w, &prefix, "Linearization not available with `--daeMode`.")?;
-    } else {
-        match &*language {
-            "modelica" => function_linear_model(w, &sc.modelInfo, &prefix)?,
-            "matlab" => function_linear_model_matlab(w, &sc.modelInfo, &prefix)?,
-            "julia" => function_linear_model_julia(w, &sc.modelInfo, &prefix)?,
-            "python" => function_linear_model_python(w, &sc.modelInfo, &prefix)?,
-            _ => wr!(w; error(&cat!("Unknown linearization language ", &language, "."))?),
-        }
-    }
+    let names = ["linear_model_frame", "linear_model_datarecovery_frame"];
+    w.try_lines(
+        names.into_iter().zip(U::linear_model_frames(sc, &prefix)?),
+        |w, (name, frame)| {
+            wr!(w; "const char *", symbol_name(&prefix, name), "(void)\n" "{\n");
+            match frame {
+                U::LinearModelFrame::Message(msg) => wr!(w;
+                    "  errorStreamPrint(OMC_LOG_STDOUT, 0, \"", msg, "\");\n"
+                    "  return \"\";\n"
+                ),
+                U::LinearModelFrame::Format(text) => {
+                    w.lit("  return");
+                    for line in text.split_inclusive('\n') {
+                        wr!(w; "\n" "    \"", System::escapedString(line.into(), true), "\"");
+                    }
+                    w.lit(";\n");
+                }
+            }
+            w.lit("}");
+            Ok(())
+        },
+    )?;
     wr!(w; SNL, "\n" "#if defined(__cplusplus)\n" "}\n" "#endif\n");
     Ok(())
 }
@@ -695,7 +679,7 @@ pub(crate) fn simulation_file_dae(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
             "extern \"C\" {\n"
             "#endif\n"
             "\n",
-            @evaluate_dae_residuals(&x.daeEquations, &sc.fileNamePrefix, &sc.fullPathPrefix, &prefix), SNL,
+            @evaluate_dae_residuals(x, sc, &prefix), SNL,
             NL,
             &init_da_emode, SNL,
             "\n"
@@ -829,6 +813,44 @@ impl PartFile {
     pub fn write(self) -> Result<()> {
         write_file(&self.path, &self.w.out)
     }
+}
+
+/// Writes the equations to part files of at most `--equationsPerFile` equations,
+/// and their prototypes to `w`. Skips residual equations.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn equations_part_files(
+    w: &mut W,
+    eqs: &List<Ref<Eq>>,
+    clock: Clock,
+    ctx: &Context,
+    prefix: &str,
+    full_path_prefix: &str,
+    file_name_prefix: &str,
+    part_name: &str,
+) -> Result<()> {
+    for part_eqs in L::balancedPartition(eqs.clone(), config_int(&Flags::EQUATIONS_PER_FILE)?)?.iter() {
+        let mut part = PartFile::new(full_path_prefix, file_name_prefix, part_name)?;
+        wr!(part.w;
+            @simulation_file_header(file_name_prefix), SNL,
+            "#include \"", file_name_prefix, "_12jac.h\"\n"
+            "#include \"simulation/jacobian_util.h\"\n"
+            "#include \"simulation/arrayIndex.h\"\n"
+            "#if defined(__cplusplus)\n"
+            "extern \"C\" {\n"
+            "#endif\n"
+        );
+        part.w
+            .try_iter(part_eqs.iter().filter(|eq| !is_residual(eq)), "\n", |w, eq| {
+                equation_impl(w, clock, eq, ctx, prefix)
+            })?;
+        wr!(part.w; "\n" "#if defined(__cplusplus)\n" "}\n" "#endif");
+        part.write()?;
+        w.try_lines(part_eqs.iter().filter(|eq| !is_residual(eq)), |w, eq| {
+            wr!(w; equation_forward(eq, prefix, ctx)?);
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 pub(crate) fn external_function_names(w: &mut W, functions: &List<Ref<Function>>) -> Result<()> {

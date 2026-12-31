@@ -14,6 +14,28 @@ loadString("
 
     model D
     end D;
+
+    model Base
+      replaceable Real x;
+      Real y;
+    end Base;
+
+    model E
+      extends Base;
+    end E;
+
+    model F
+      model M
+        extends E(redeclare Real x);
+      end M;
+      extends E(redeclare replaceable Real x);
+    end F;
+
+    model G = E;
+
+    model H
+      extends H;
+    end H;
   end P;
 ");
 
@@ -24,10 +46,24 @@ isReplaceable(P.D);
 isReplaceable(P.C.x);
 isReplaceable(P.C.y);
 
+// Inherited elements
+isReplaceable(P.E.x);
+isReplaceable(P.E.y);
+isReplaceable(P.F.x);
+isReplaceable(P.F.M.x);
+isReplaceable(P.G.x);
+isReplaceable(P.H.x);
+
 // Result:
 // true
 // false
 // true
+// true
+// false
+// true
+// false
+// true
+// false
 // true
 // false
 // true

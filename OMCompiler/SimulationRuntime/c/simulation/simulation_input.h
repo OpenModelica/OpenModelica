@@ -56,6 +56,8 @@ void read_input_defaults(MODEL_DATA* modelData,
                          threadData_t* threadData);
 /* -listVariables: JSON on stdout. */
 void list_variables(MODEL_DATA* modelData, threadData_t* threadData);
+/* The version of the omc that wrote the init file; the caller frees it. */
+char* readOmcVersion(MODEL_DATA* modelData, threadData_t* threadData);
 /* The numbers of variables, events, systems, ... of the model. */
 void readModelSizes(MODEL_DATA* modelData, const omc_init_bin_model* md);
 void readStaticModelData(MODEL_DATA* modelData, const omc_init_bin* bin);

@@ -1,0 +1,54 @@
+// name: FmuStateEvents
+// keywords: FMI 2.0 export FMU state sample when delay clock, #9991
+// status: correct
+// teardown_command: rm -rf FmuStateEvents.fmu FmuStateEvents.log FmuStateEvents_* FmuStateEvents.fmutmp index.html
+//
+// The state of an FMU contains the state of the events: the next sample times,
+// the values of pre(), the relations and the clocks.
+
+setCommandLineOptions("-d=fmuExperimental"); getErrorString();
+loadString("
+model FmuStateEvents
+  Real x(start = 1, fixed = true);
+  discrete Real xs(start = 0, fixed = true);
+  Integer n(start = 0, fixed = true);
+  Boolean b(start = false, fixed = true);
+  Real y;
+  Real d = delay(x, 0.3);
+  Real c(start = 0);
+equation
+  der(x) = -x;
+  when sample(0.05, 0.1) then
+    n = pre(n) + 1;
+    xs = x;
+  end when;
+  when x < 0.5 then
+    b = true;
+  end when;
+  y^3 + y = x + n;
+  when Clock(0.15) then
+    c = previous(c) + sample(x);
+  end when;
+end FmuStateEvents;
+"); getErrorString();
+buildModelFMU(FmuStateEvents, version="2.0", fmuType="cs"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuStateEvents.py FmuStateEvents.fmu FmuStateEvents_out.txt > FmuStateEvents.log 2>&1"); getErrorString();
+readFile("FmuStateEvents_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "FmuStateEvents.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "['0.20', '0.21', '2.40', '0.27', '5.80', '16.00', '1.00']
+// restored: True
+// other instance: True
+// "
+// ""
+// endResult

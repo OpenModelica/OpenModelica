@@ -1,6 +1,10 @@
 // mmtorust-replaces: crefStrNoUnderscore crefStrMatlabSafe dumpVarsShort
 // mmtorust-exports: push_fmi_name push_dot_path cref_str escape_c_comments
-// mmtorust-exports: residual_column_groups ColumnGroup
+// mmtorust-exports: residual_column_groups ColumnGroup SystemClocks clock_of_call
+// mmtorust-exports: dae_mode_groups DaeModeGroup
+// mmtorust-exports: ode_eval_dag jacobian_eval_dag EvalDag
+// mmtorust-exports: linear_model_frames LinearModelFrame
+// mmtorust-exports: record_init_order default_init_order
 
 use super::*;
 use metamodelica::Ref;
@@ -8,6 +12,16 @@ use openmodelica_text_writer::{push_int, push_xml};
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+
+mod dae_mode_groups;
+mod equation_dependencies;
+mod eval_dag;
+mod linear_model;
+mod record_members;
+pub use dae_mode_groups::{DaeModeGroup, dae_mode_groups};
+pub use eval_dag::{EvalDag, jacobian_eval_dag, ode_eval_dag};
+pub use linear_model::{LinearModelFrame, linear_model_frames};
+pub use record_members::{default_init_order, record_init_order};
 
 pub fn crefStrNoUnderscore(cr: Ref<DAE::ComponentRef>) -> Result<ArcStr> {
     let mut names = Names::new(false, false);
@@ -140,17 +154,37 @@ fn push_subscript(out: &mut String, subscript: &DAE::Subscript) -> Result<()> {
 }
 
 /// The name of a variable in modelDescription.xml: crefStrNoUnderscore with
-/// "_D_" for "$", XML-escaped.
+/// "_D_" for "$", XML-escaped, and der(x,2) for a second derivative. The other
+/// differences are due to the grammar of structured names, see `Names::fmi`.
 pub fn push_fmi_name(out: &mut String, cr: &DAE::ComponentRef) -> Result<()> {
     let start = out.len();
+    let (mut base, mut order) = (cr, 0);
+    while let DAE::ComponentRef::CREF_QUAL {
+        ident, componentRef, ..
+    } = base
+        && ident == "$DER"
+    {
+        base = componentRef;
+        order += 1;
+    }
+    let higher = order > 1;
+    if higher {
+        out.push_str("der(");
+    }
     let mut names = Names {
         out: std::mem::take(out),
         matlab_safe: false,
         xml: true,
+        fmi: true,
     };
-    let res = names.cref(cr);
+    let res = names.cref(if higher { base } else { cr });
     *out = names.out;
     res?;
+    if higher {
+        out.push(',');
+        push_int(out, order);
+        out.push(')');
+    }
     if out.as_bytes()[start..].contains(&b'$') {
         let name = out[start..].replace('$', "_D_");
         out.truncate(start);
@@ -165,6 +199,9 @@ struct Names {
     out: String,
     matlab_safe: bool,
     xml: bool,
+    /// Only names of the FMI naming convention "structured": array indices are
+    /// integers, and der is the only operator.
+    fmi: bool,
 }
 
 impl Names {
@@ -173,6 +210,7 @@ impl Names {
             out: String::new(),
             matlab_safe,
             xml,
+            fmi: false,
         }
     }
 
@@ -198,7 +236,13 @@ impl Names {
             } if ident.as_str() == "$DER" => self.call("der(", "der_", componentRef)?,
             C::CREF_QUAL {
                 ident, componentRef, ..
-            } if ident.as_str() == "$CLKPRE" => self.call("previous(", "pre_", componentRef)?,
+            } if ident.as_str() == "$CLKPRE" => {
+                if self.fmi {
+                    self.quoted_previous(componentRef)?
+                } else {
+                    self.call("previous(", "pre_", componentRef)?
+                }
+            }
             C::CREF_QUAL {
                 ident,
                 subscriptLst,
@@ -223,6 +267,20 @@ impl Names {
         self.out.push_str(call);
         self.cref(cr)?;
         self.out.push(')');
+        Ok(())
+    }
+
+    /// The quoted identifier 'previous(x)'.
+    fn quoted_previous(&mut self, cr: &DAE::ComponentRef) -> Result<()> {
+        let mut inner = Names {
+            out: String::new(),
+            matlab_safe: false,
+            xml: false,
+            fmi: true,
+        };
+        inner.cref(cr)?;
+        let name = inner.out.replace('\\', "\\\\").replace('\'', "\\'");
+        self.text(&["'previous(", &name, ")'"].concat());
         Ok(())
     }
 
@@ -258,6 +316,8 @@ impl Names {
         let index = matches!(sub, S::INDEX { .. });
         match &**exp {
             E::ICONST { integer } => push_int(&mut self.out, *integer as i64),
+            E::BCONST { bool } if index && self.fmi => push_int(&mut self.out, i64::from(*bool) + 1),
+            E::ENUM_LITERAL { index: i, .. } if index && self.fmi => push_int(&mut self.out, (*i).into()),
             E::BCONST { bool } if index => self.out.push_str(if *bool { "true" } else { "false" }),
             E::ENUM_LITERAL { name, .. } if index => self.path(name),
             E::CREF { .. } if index => self.text(&ExpressionBasics::printExpStr(exp.clone())?),
@@ -430,4 +490,96 @@ pub fn residual_column_groups(
     groups.remove(&(0, 0));
     let with_mask = |((_, mask), group)| ColumnGroup { mask, ..group };
     Ok(Some(groups.into_iter().map(with_mask).collect()))
+}
+
+/// The base and sub-clock in the arguments of `interval()` or `firstTick()`, from
+/// `BackendDAEUtil.addClockIndexes`.
+pub fn clock_of_call<'a>(args: impl IntoIterator<Item = &'a Ref<DAE::Exp>>) -> Option<(u32, u32)> {
+    let mut args = args.into_iter().map(|arg| match &**arg {
+        DAE::Exp::ICONST { integer } => u32::try_from(*integer).ok(),
+        _ => None,
+    });
+    Some((args.next()??, args.next()??))
+}
+
+/// The base and sub-clock of the equation systems of the clocked partitions,
+/// also of the ones inside other systems, and of their Jacobians.
+#[derive(Default)]
+pub struct SystemClocks {
+    systems: HashMap<i32, (u32, u32)>,
+    jacobians: HashMap<ArcStr, (u32, u32)>,
+}
+
+impl SystemClocks {
+    pub fn new(sim_code: &SimCode::SimCode) -> Self {
+        let mut clocks = Self::default();
+        for (base, partition) in (0..).zip(sim_code.clockedPartitions.iter()) {
+            for (sub, part) in (0..).zip(partition.subPartitions.iter()) {
+                clocks.add_equations(&part.equations, (base, sub));
+                clocks.add_equations(&part.removedEquations, (base, sub));
+            }
+        }
+        clocks
+    }
+
+    pub fn of_system(&self, index: i32) -> Option<(u32, u32)> {
+        self.systems.get(&index).copied()
+    }
+
+    pub fn of_jacobian(&self, name: &str) -> Option<(u32, u32)> {
+        self.jacobians.get(name).copied()
+    }
+
+    fn add_equations(&mut self, eqs: &metamodelica::List<Ref<SimCode::SimEqSystem>>, clock: (u32, u32)) {
+        for eq in eqs.iter() {
+            self.add_equation(eq, clock);
+        }
+    }
+
+    fn add_equation(&mut self, eq: &SimCode::SimEqSystem, clock: (u32, u32)) {
+        use SimCode::SimEqSystem as Eq;
+        match eq {
+            Eq::SES_LINEAR {
+                lSystem,
+                alternativeTearing,
+                ..
+            } => {
+                for system in std::iter::once(lSystem).chain(alternativeTearing) {
+                    self.systems.insert(system.index, clock);
+                    self.add_equations(&system.residual, clock);
+                    self.add_jacobian(&system.jacobianMatrix, clock);
+                }
+            }
+            Eq::SES_NONLINEAR {
+                nlSystem,
+                alternativeTearing,
+                ..
+            } => {
+                for system in std::iter::once(nlSystem).chain(alternativeTearing) {
+                    self.systems.insert(system.index, clock);
+                    self.add_equations(&system.eqs, clock);
+                    self.add_jacobian(&system.jacobianMatrix, clock);
+                }
+            }
+            Eq::SES_MIXED { cont, .. } => self.add_equation(cont, clock),
+            Eq::SES_IFEQUATION {
+                ifbranches, elsebranch, ..
+            } => {
+                for (_, eqs) in ifbranches.iter() {
+                    self.add_equations(eqs, clock);
+                }
+                self.add_equations(elsebranch, clock);
+            }
+            _ => {}
+        }
+    }
+
+    fn add_jacobian(&mut self, jacobian: &Option<Ref<SimCode::JacobianMatrix>>, clock: (u32, u32)) {
+        let Some(jacobian) = jacobian else { return };
+        self.jacobians.insert(jacobian.matrixName.clone(), clock);
+        for column in jacobian.columns.iter() {
+            self.add_equations(&column.columnEqns, clock);
+            self.add_equations(&column.constantEqns, clock);
+        }
+    }
 }

@@ -9,7 +9,7 @@
 use core::cell::Cell;
 use core::ffi::{c_int, c_long, c_uint};
 
-use openmodelica_sim_meta::delay::DelayState;
+use openmodelica_sim_meta::delay::{DelayState, Phase};
 
 use crate::abi::*;
 
@@ -21,11 +21,12 @@ std::thread_local! {
 }
 
 /// C's `initDelay`: empty buffers for a fresh run, anchored at its start time.
-pub fn init(data: *mut DATA, n_delays: usize, start_time: f64) {
+pub fn init(data: *mut DATA, n_delays: usize, start_time: f64, scale: f64) {
     openmodelica_sim_meta::delay::set_throw_hook(report);
     free(data);
     let si = unsafe { &mut *(*data).simulationInfo };
-    si.delayStructure = Box::into_raw(Box::new(DelayState::new(n_delays, start_time))) as *mut *mut core::ffi::c_void;
+    si.delayStructure =
+        Box::into_raw(Box::new(DelayState::new(n_delays, start_time, scale))) as *mut *mut core::ffi::c_void;
 }
 
 pub fn free(data: *mut DATA) {
@@ -66,6 +67,19 @@ pub fn restore(data: *mut DATA, state: Option<DelayState>) {
     if let Some(s) = state {
         unsafe { (*(*data).simulationInfo).delayStructure = Box::into_raw(Box::new(s)) as *mut *mut core::ffi::c_void };
     }
+}
+
+/// C's `nextDelayEvent` and the `delayRounding` of its result.
+pub fn next_delay_event(data: *mut DATA, time: f64) -> Option<(f64, f64)> {
+    let s = unsafe { ((*(*data).simulationInfo).delayStructure as *const DelayState).as_ref() }?;
+    let event = s.next_event(time);
+    event.is_finite().then(|| (event, s.rounding(event)))
+}
+
+/// C's `delayPhase`.
+pub fn delay_phase(data: *mut DATA) -> Option<&'static mut Phase> {
+    let s = unsafe { ((*(*data).simulationInfo).delayStructure as *mut DelayState).as_mut() };
+    s.map(|s| &mut s.phase)
 }
 
 /// The buffers' `raiseStreamPrint`, on the `threadData` the entry point below

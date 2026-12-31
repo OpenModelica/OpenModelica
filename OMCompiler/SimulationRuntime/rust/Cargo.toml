@@ -1,8 +1,8 @@
 # Builds libSimulationRuntimeRust without the compiler.
 #
 # The crates below are members of the compiler workspace, so that an omc build
-# compiles each of them exactly once -- the wasm-jit target shares the driver,
-# the integrators and the result writers. That workspace cannot be loaded from a
+# compiles each of them exactly once -- omc shares the integrators and the result
+# writers. That workspace cannot be loaded from a
 # clean checkout, though: most of its members only get a src/lib.rs once mmtorust
 # has run. So this is a second workspace, reaching them as ordinary path
 # dependencies, which cargo resolves without loading their own workspace root:
@@ -44,6 +44,9 @@ exclude = [
   "openmodelica_mat_reader",
   "openmodelica_mat_writer",
   "openmodelica_arrow_writer",
+  "openmodelica_c_runtime_wasm",
+  "openmodelica_datarecon",
+  "openmodelica_fmu_runtime_wasm",
   "openmodelica_hdf5_result",
   "openmodelica_init_file",
   "openmodelica_nls",

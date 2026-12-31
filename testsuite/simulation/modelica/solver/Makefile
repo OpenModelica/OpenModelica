@@ -3,6 +3,7 @@ TEST = ../../../rtest -v
 TESTFILES = \
 bug2231-radau1.mos \
 CvodeEventUlpApart.mos \
+CvodeStepGrowth.mos \
 LotkaVolterraWithInput.mos \
 problem1-dasslsteps.mos \
 problem1-gbodeInternal.mos \
@@ -26,8 +27,12 @@ gbodeShorthands.mos \
 problem6-cvode.mos \
 problem6-irksco.mos \
 AlgebraicStepRetry.mos \
+EventStepRetry.mos \
 SchmittTriggerStepRetry.mos \
 StepAfterTimeEvent.mos \
+StiffLoopJacobian.mos \
+SolverWorkQuota.mos \
+AbortSlowSolver.mos \
 Ticket15649.mos
 
 

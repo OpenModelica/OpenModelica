@@ -970,7 +970,6 @@ algorithm
       case DAE.STMT_NORETCALL() then false;
       case DAE.STMT_RETURN() then false;
       case DAE.STMT_BREAK() then false;
-      case DAE.STMT_CONTINUE() then false;
       else true;
     end match;
     if b then
@@ -1663,46 +1662,53 @@ protected function sortVarDecls
   input list<DAE.Element> inVars;
   output list<DAE.Element> outVars = inVars;
 protected
-  list<String> names, seen = {};
+  array<DAE.Element> vars = listArray(inVars);
+  Integer n = arrayLength(vars);
+  UnorderedMap<String, Integer> indices = UnorderedMap.new<Integer>(stringHashDjb2, stringEq, Util.nextPrime(n));
+  array<list<Integer>> users = arrayCreate(n, {});
+  array<Integer> missing = arrayCreate(n, 0) "number of uses that are not initialized yet";
   Boolean sorted = true;
-  list<tuple<DAE.Element, list<DAE.Element>>> cycles;
+  Integer index;
+  list<Integer> ready, next, order = {};
 algorithm
-  names := list(varDeclName(v) for v in inVars);
-  for v in inVars loop
-    for d in varDeclUses(v) loop
-      if listMember(d, names) and not listMember(d, seen) then
-        sorted := false;
-      end if;
-    end for;
-    seen := varDeclName(v) :: seen;
+  for i in 1:n loop
+    UnorderedMap.add(varDeclName(vars[i]), i, indices);
   end for;
 
-  if not sorted then
-    (outVars, cycles) := Graph.topologicalSort(
-      Graph.buildGraph(inVars, varDeclEdges, inVars), varDeclNameEqual);
-    if not listEmpty(cycles) then
-      outVars := inVars;
-    end if;
+  for i in n:-1:1 loop
+    for name in varDeclUses(vars[i]) loop
+      index := UnorderedMap.getOrDefault(name, indices, 0);
+      if index > 0 then
+        users[index] := i :: users[index];
+        missing[i] := missing[i] + 1;
+        sorted := sorted and index < i;
+      end if;
+    end for;
+  end for;
+
+  if sorted then
+    return;
+  end if;
+
+  ready := list(i for i guard missing[i] == 0 in 1:n);
+  while not listEmpty(ready) loop
+    next := {};
+    for i in ready loop
+      order := i :: order;
+      for user in users[i] loop
+        missing[user] := missing[user] - 1;
+        if missing[user] == 0 then
+          next := user :: next;
+        end if;
+      end for;
+    end for;
+    ready := listReverse(next);
+  end while;
+
+  if listLength(order) == n then
+    outVars := list(vars[i] for i in listReverse(order));
   end if;
 end sortVarDecls;
-
-protected function varDeclEdges
-  input DAE.Element inVar;
-  input list<DAE.Element> inVars;
-  output list<DAE.Element> outEdges;
-protected
-  String name = varDeclName(inVar);
-  list<String> uses = varDeclUses(inVar);
-algorithm
-  outEdges := list(v for v guard not stringEq(varDeclName(v), name) and
-    listMember(varDeclName(v), uses) in inVars);
-end varDeclEdges;
-
-protected function varDeclNameEqual
-  input DAE.Element inVar1;
-  input DAE.Element inVar2;
-  output Boolean outEqual = stringEq(varDeclName(inVar1), varDeclName(inVar2));
-end varDeclNameEqual;
 
 protected function varDeclName
   input DAE.Element inVar;
@@ -1715,8 +1721,8 @@ algorithm
 end varDeclName;
 
 protected function varDeclUses
-  "The first identifiers of the crefs in the binding and dimensions of a
-   variable, except its own name."
+  "The first identifiers of the crefs in the binding, the modifiers of record
+   fields and the dimensions of a variable, except its own name."
   input DAE.Element inVar;
   output list<String> outNames = {};
 protected
@@ -1724,12 +1730,25 @@ protected
   DAE.InstDims dims;
   DAE.Type ty;
   list<DAE.Exp> exps = {};
+  DAE.Exp e;
   String name;
 algorithm
   DAE.VAR(binding = binding, dims = dims, ty = ty) := inVar;
   if isSome(binding) then
     exps := {Util.getOption(binding)};
   end if;
+  () := match ty
+    case DAE.T_COMPLEX(complexClassType = ClassInf.RECORD())
+      algorithm
+        for f in ty.varLst loop
+          exps := match f
+            case DAE.TYPES_VAR(binding = DAE.EQBOUND(exp = e), bind_from_outside = true) then e :: exps;
+            else exps;
+          end match;
+        end for;
+      then ();
+    else ();
+  end match;
   for d in listAppend(dims, TypesDump.getDimensions(ty)) loop
     exps := match d
       case DAE.DIM_EXP() then d.exp :: exps;
@@ -1738,8 +1757,8 @@ algorithm
   end for;
 
   name := varDeclName(inVar);
-  for e in exps loop
-    for cr in Expression.extractCrefsFromExp(e) loop
+  for exp in exps loop
+    for cr in Expression.extractCrefsFromExp(exp) loop
       outNames := match cr
         case DAE.CREF_IDENT() guard not stringEq(cr.ident, name) then cr.ident :: outNames;
         case DAE.CREF_QUAL() guard not stringEq(cr.ident, name) then cr.ident :: outNames;
@@ -2062,8 +2081,12 @@ algorithm
           // A wasm run uses either form, so both are looked for and built, unless
           // the module it loads is there already.
           if not (isWasm and max(System.regularFileExists(d + n) for d in "" :: list(d + "/" for d in dirs), n in {name + ".wasm", "lib" + name + ".wasm"})) then
-            if target=="msvc" or Autoconf.os=="Windows_NT" then
-              fullLibNames := {name + Autoconf.dllExt, "lib" + name + ".a", "lib" + name + ".lib", name + ".lib"};
+            if target=="msvc" then
+              fullLibNames := {name + ".lib", name + ".dll"};
+            elseif Autoconf.os=="Windows_NT" then
+              // The names that GNU ld tries for -lname.
+              fullLibNames := {"lib" + name + ".dll.a", name + ".dll.a", "lib" + name + ".a", name + ".lib",
+                "lib" + name + ".lib", "lib" + name + ".dll", name + ".dll"};
             else
               fullLibNames := {"lib" + name + ".a", "lib" + name + Autoconf.dllExt};
             end if;
@@ -2292,7 +2315,7 @@ algorithm
         end matchcontinue;
         str := ProgramUtil.getFullPathFromUri(program, str, false);
         resourcesStr := ProgramUtil.getFullPathFromUri(program, "modelica://" + AbsynUtil.pathFirstIdent(path) + "/Resources", false);
-        isLinux := stringEq("linux",Autoconf.os);
+        isLinux := Autoconf.os == "linux" or Autoconf.os == "freebsd";
         target := Flags.getConfigString(Flags.TARGET);
         // please, take care about ordering these libraries, the most specific should have the highest priority
         libs2 := getLinkerLibraryPaths(str, path, inLibs);
@@ -2404,7 +2427,8 @@ algorithm
     extra := extra + " \"-DMODELICA_UTILITIES_INCLUDE_DIR=" +
              Settings.getInstallationDirectoryPath() + "/include/omc/c\"";
     // -S/-B and `cmake --install` need a newer CMake than RHEL 8's 3.11.
-    cmd := "cmake -DCMAKE_BUILD_TYPE=Release \"-DCMAKE_INSTALL_PREFIX=" +
+    // CMake 4 refuses projects for CMake < 3.5 without this policy version.
+    cmd := "cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \"-DCMAKE_INSTALL_PREFIX=" +
            libdir + "\" -DCMAKE_INSTALL_LIBDIR=." + extra + " \"" + cmakeSourceDir +
            "\" && cmake --build . && cmake --build . --target install";
   else
@@ -2505,6 +2529,10 @@ algorithm
     case Absyn.STRING("fmilib")
       then ({"fmilib.lib","shlwapi.lib"},{});
 
+    // Libraries for Unix, which an annotation for all systems names, too.
+    case Absyn.STRING(str) guard listMember(str, {"pthread", "rt", "X11", "m", "dl"})
+      then ({},{});
+
     // A file is passed as it is, and if the string starts with a -, it's
     // probably a linker flag
     case Absyn.STRING(str)
@@ -2554,24 +2582,17 @@ algorithm
         Error.addCompilerNotification("rt library is not needed under Windows. It is not linked from the external library resource directory.\n");
       then  ({},{});
 
-   //do not link Ws2_32.dll for Modelica Device Drivers as it is not needed under windows
-    case Absyn.STRING("Ws2_32") guard Autoconf.os=="Windows_NT"
-      algorithm
-        Error.addCompilerNotification("Ws2_32 library is not needed under Windows. It is not linked from the external library resource directory.\n");
-      then  ({},{});
-
     //user32 is already linked under windows
     case Absyn.STRING("User32") guard Autoconf.os=="Windows_NT"
       algorithm
         Error.addCompilerNotification("User32 library is already available. It is not linked from the external library resource directory.\n");
       then  ({},{});
 
-    //winmm is a windows system lib
-    case Absyn.STRING(str as "Winmm") guard Autoconf.os=="Windows_NT"
+    // Windows system libraries
+    case Absyn.STRING(str) guard Autoconf.os=="Windows_NT" and (str == "Winmm" or str == "Ws2_32")
       algorithm
-        str := "-l" + str;
-        Error.addCompilerNotification("Winmm library is a windows system library. It is not linked from the external library resource directory.\n");
-      then  ({str},{});
+        Error.addCompilerNotification(str + " library is a windows system library. It is not linked from the external library resource directory.\n");
+      then  ({"-l" + str},{});
 
     //do not link X11.dll for Modelica Device Drivers as it is not needed under windows
     case Absyn.STRING("X11") guard Config.targetIsWindows()
@@ -2874,6 +2895,9 @@ algorithm
             elseif isFMU then Autoconf.ldflags_runtime_fmu
             elseif Config.simCodeRustRuntime() then Autoconf.ldflags_runtime_sim_rust
             else Autoconf.ldflags_runtime_sim;
+  if Flags.getConfigBool(Flags.PARMODAUTO) and not Config.simCodeRustRuntime() and Flags.getConfigString(Flags.TARGET) == "msvc" then
+    rtlibs := "ParModelicaAuto.lib tbb12.lib " + rtlibs;
+  end if;
   platform := System.modelicaPlatform();
   if not isFunction and Config.targetUsesToolchainFile() then
     (cflags, ldflags, exeext, dllext, rtlibs) := targetToolchain(omhome);

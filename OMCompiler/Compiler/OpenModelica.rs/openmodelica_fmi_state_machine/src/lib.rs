@@ -200,14 +200,6 @@ pub mod fmi3 {
             }
             back
         }
-
-        /// fmi3SetFMUState returned `r` under a layer that left its error state
-        /// for `mode`: this instance follows it. No change for mode 0.
-        pub fn adopt(&mut self, r: i32, mode: u32) {
-            if r < DISCARD && mode & self.modes() != 0 {
-                self.state = mode;
-            }
-        }
     }
 }
 

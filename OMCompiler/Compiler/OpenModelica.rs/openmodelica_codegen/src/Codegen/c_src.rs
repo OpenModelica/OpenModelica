@@ -16,7 +16,7 @@ use metamodelica::Result;
 
 use super::native::{Def, Field};
 use crate::Codegen::lower::c_layout::{long_size, ptr_size};
-use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CFn, HashMap, HashSet, Op, VTy};
+use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CArray, CFn, HashMap, HashSet, Op, VTy};
 
 const UNSUPPORTED: &str = "Codegen: operation not lowered to C";
 const BAD_TYPE: &str = "Codegen: operand type not lowered to C";
@@ -30,6 +30,19 @@ const PRELUDE: &str = r#"#include <stddef.h>
 #else
 #define OMC_C_ALIAS
 #define OMC_C_UNLIKELY(c) (c)
+#endif
+/* omc chooses what is fused, the same for all targets. */
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#elif defined(__GNUC__)
+#pragma GCC optimize("fp-contract=off")
+#elif defined(_MSC_VER)
+#pragma fp_contract(off)
+#endif
+#if defined(__FMA__) || defined(__ARM_FEATURE_FMA)
+#define OMC_C_FMA(x, y, z) __builtin_fma(x, y, z)
+#else
+#define OMC_C_FMA(x, y, z) ((x) * (y) + (z))
 #endif
 #if defined(_MSC_VER) && defined(IMPORT_INTO)
 #define OMC_C_IMPORT __declspec(dllimport)
@@ -233,6 +246,7 @@ pub(crate) struct CModule {
     /// Forward declarations of the data this file defines.
     data_decls: Vec<String>,
     constants: HashMap<Vec<u8>, String>,
+    arrays: HashMap<std::sync::Arc<CArray>, String>,
     constant_defs: Vec<String>,
     statics: HashSet<u32>,
     body: String,
@@ -248,6 +262,7 @@ impl CModule {
             runtime: BTreeSet::new(),
             data_decls: Vec::new(),
             constants: HashMap::default(),
+            arrays: HashMap::default(),
             constant_defs: Vec::new(),
             statics: HashSet::default(),
             body: String::new(),
@@ -371,6 +386,23 @@ impl CModule {
         let _ = write!(def, "}} }};\n#define {name} ((char *){name}_u.b)");
         self.constant_defs.push(def);
         self.constants.insert(bytes.to_vec(), name.clone());
+        name
+    }
+
+    /// The name of the read-only `base_array_t` of a constant array.
+    fn array(&mut self, a: &std::sync::Arc<CArray>) -> String {
+        if let Some(name) = self.arrays.get(a) {
+            return name.clone();
+        }
+        let [sizes, data] = a
+            .addresses()
+            .map(|(_, bytes, at)| format!("{} + {at}", self.constant(bytes)));
+        let name = format!("omc_c_array{}", self.arrays.len());
+        self.constant_defs.push(format!(
+            "static const struct {{ int32_t ndims; const char *dim_size, *data; int32_t flexible, owns_data; }} {name} = {{ {}, {sizes}, {data}, 0, 0 }};",
+            a.ndims
+        ));
+        self.arrays.insert(a.clone(), name.clone());
         name
     }
 
@@ -727,7 +759,11 @@ impl<'a> Translator<'a> {
         let x = self.pop()?;
         let (xo, yo) = (x.operand(x.ct)?, y.operand(y.ct)?);
         match (x.ct, y.ct) {
-            (Ct::Ptr, Ct::I32) => self.push(format!("{xo} {op} {yo}"), Ct::Ptr, true),
+            // A word-sized count: C assumes that pointer arithmetic never gives null.
+            (Ct::Ptr, Ct::I32) if op == "-" => {
+                self.push(format!("(char *)((uintptr_t){xo} - (uintptr_t){yo})"), Ct::Ptr, false)
+            }
+            (Ct::Ptr, Ct::I32) => self.push(format!("{xo} + {yo}"), Ct::Ptr, true),
             (Ct::I32, Ct::Ptr) if op == "+" => self.push(format!("{yo} + {xo}"), Ct::Ptr, true),
             (w, Ct::I32) if w.wide() => self.push(format!("{xo} {op} ({})({})", w.name(), y.e), w, true),
             (Ct::I32, w) if w.wide() && op == "+" => self.push(format!("({})({}) + {yo}", w.name(), x.e), w, true),
@@ -900,6 +936,11 @@ impl<'a> Translator<'a> {
                 self.push_const(c, Ct::Ptr);
                 return Ok(());
             }
+            Op::CArray(a) => {
+                let name = self.m.array(a);
+                self.push_const(format!("((char *)&{name})"), Ct::Ptr);
+                return Ok(());
+            }
             Op::CSymbol(name) => {
                 self.fresh.data.push((name.to_string(), true));
                 self.push_const(format!("((char *)&{name})"), Ct::Ptr);
@@ -930,6 +971,23 @@ impl<'a> Translator<'a> {
                 }
                 let base = self.pop_as(Ct::Ptr)?;
                 self.push(format!("{base} + (intptr_t)({}) * {scale}", index.e), Ct::Ptr, true);
+                return Ok(());
+            }
+            Op::F64MulAdd(form) => {
+                let mut v = [self.pop_as(Ct::F64)?, self.pop_as(Ct::F64)?, self.pop_as(Ct::F64)?];
+                v.reverse();
+                if form.addend_first {
+                    v.rotate_left(1);
+                }
+                let [mut x, y, mut z] = v;
+                if form.neg_product {
+                    x = format!("-({x})");
+                }
+                if form.neg_addend {
+                    z = format!("-({z})");
+                }
+                let e = format!("OMC_C_FMA({x}, {y}, {z})");
+                self.push(e, Ct::F64, false);
                 return Ok(());
             }
             Op::CScratch(size) => {
@@ -1173,5 +1231,30 @@ fn clone_fn(f: &CFn) -> CFn {
         params: f.params.clone(),
         result: f.result,
         agg: f.agg.as_ref().map(Arc::clone),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use we::Instruction as I;
+
+    #[test]
+    fn count_of_a_loop_is_not_a_pointer_difference() {
+        let ops: Vec<Op> = [I::LocalGet(0), I::I32Const(1), I::I32Sub, I::LocalSet(0), I::End]
+            .into_iter()
+            .map(Op::Wasm)
+            .collect();
+        let def = Def {
+            name: "f",
+            params: &[VTy::Ptr],
+            result: None,
+            locals: &[],
+            ops: &ops,
+            agg: None,
+        };
+        let mut module = CModule::new();
+        module.define(&[def]).unwrap();
+        assert!(module.body.contains("(uintptr_t)l0 - "), "{}", module.body);
     }
 }

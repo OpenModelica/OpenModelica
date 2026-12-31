@@ -1,0 +1,55 @@
+// name:     StiffLoopJacobian
+// keywords: dassl ida nonlinear loop numerical Jacobian
+// status:   correct
+// teardown_command: rm -rf SmallLoopJacobian SmallLoopJacobian.* SmallLoopJacobian_* StiffLoopJacobian_* StiffLoopJacobian StiffLoopJacobian.exe StiffLoopJacobian.c StiffLoopJacobian.o StiffLoopJacobian.makefile StiffLoopJacobian.libs StiffLoopJacobian.log output.log
+//
+// The perturbation of x in the numerical Jacobian changes y by less than the
+// tolerance of the nonlinear solver, but der(y)/der(x) = -1e4 must not be 0.
+// In SmallLoopJacobian the residual of the accepted solution is much larger than
+// its change. It must not be part of der(y)/der(x) = 1e-3*s.
+
+loadString("
+model StiffLoopJacobian
+  Real x(start = 0, fixed = true);
+  Real y(start = 1e6, nominal = 1e6);
+equation
+  y + 100*sin(1e-6*y) = 1e6 - 1e4*x;
+  der(x) = y - 999915.8 + 0.01*sin(time);
+end StiffLoopJacobian;
+
+model SmallLoopJacobian
+  parameter Real s = 1e-10;
+  Real x(start = 1, fixed = true);
+  Real y(start = 1e-10);
+equation
+  y + 0.1*s*sin(y/s) = s*(1 + 1e-3*x + 0.5*sin(time/50));
+  der(x) = 0.1*y/s - x/100;
+end SmallLoopJacobian;
+"); getErrorString();
+
+echo(false);
+r1 := simulate(StiffLoopJacobian, stopTime = 10, method = "dassl", simflags = "-lv=LOG_STATS");
+y1 := val(y, 10);
+r2 := simulate(StiffLoopJacobian, stopTime = 10, method = "ida", simflags = "-lv=LOG_STATS");
+y2 := val(y, 10);
+r3 := simulate(SmallLoopJacobian, stopTime = 1000, method = "dassl", simflags = "-lv=LOG_STATS");
+r4 := simulate(SmallLoopJacobian, stopTime = 1000, method = "ida", simflags = "-lv=LOG_STATS");
+echo(true);
+// at most 9, it was 67817
+regexBool(r1.messages, " [0-9] convergence test failures");
+regexBool(r2.messages, " [0-9] convergence test failures");
+{abs(y1 - 999915.8) < 0.02, abs(y2 - 999915.8) < 0.02};
+// it was 27 and 9
+regexBool(r3.messages, " [0-3] convergence test failures");
+regexBool(r4.messages, " [0-3] convergence test failures");
+
+// Result:
+// true
+// ""
+// true
+// true
+// true
+// {true, true}
+// true
+// true
+// endResult

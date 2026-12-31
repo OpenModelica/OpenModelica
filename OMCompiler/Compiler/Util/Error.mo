@@ -257,6 +257,10 @@ public constant ErrorTypes.Message ERROR_FLATTENING = ErrorTypes.MESSAGE(89, Err
   "Error occurred while flattening model %s");
 public constant ErrorTypes.Message DUPLICATE_ELEMENTS_NOT_IDENTICAL = ErrorTypes.MESSAGE(90, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Duplicate elements (due to inherited elements) not identical:\n  first element is:  %s\n  second element is: %s");
+public constant ErrorTypes.Message DUPLICATE_ELEMENTS_IGNORED = ErrorTypes.MESSAGE(643, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
+  "Duplicate elements (due to inherited elements) must be identical. Only the first one is used:\n  first element is:  %s\n  second element is: %s");
+public constant ErrorTypes.Message SUB_PARTITION_CYCLE = ErrorTypes.MESSAGE(644, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "The variables %s have the same clock, but only a part of them can be calculated before variables with another sub-clock that depend on them. Only the new backend (--newBackend) can split such a sub-partition.");
 public constant ErrorTypes.Message PACKAGE_VARIABLE_NOT_CONSTANT = ErrorTypes.MESSAGE(91, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Variable %s in package %s is not constant.");
 public constant ErrorTypes.Message RECURSIVE_DEFINITION = ErrorTypes.MESSAGE(92, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
@@ -337,6 +341,8 @@ public constant ErrorTypes.Message DUPLICATE_CLASSES_NOT_EQUIVALENT = ErrorTypes
   "Duplicate class definitions (due to inheritance) not equivalent, first definition is: %s, second definition is: %s.");
 public constant ErrorTypes.Message HIGHER_VARIABILITY_BINDING = ErrorTypes.MESSAGE(130, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Component %s of variability %s has binding %s of higher variability %s.");
+public constant ErrorTypes.Message NON_DISCRETE_EQUATION = ErrorTypes.MESSAGE(637, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "Equation %s is not of type Real, but '%s' is not a discrete-time expression.");
 public constant ErrorTypes.Message IF_EQUATION_WARNING = ErrorTypes.MESSAGE(131, ErrorTypes.SYMBOLIC(), ErrorTypes.WARNING(),
   "If-equations are only partially supported. Ignoring %s.");
 public constant ErrorTypes.Message IF_EQUATION_UNBALANCED_2 = ErrorTypes.MESSAGE(132, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
@@ -417,6 +423,8 @@ public constant ErrorTypes.Message FAILURE_TO_DEDUCE_DIMS_FROM_MOD = ErrorTypes.
   "Failed to deduce dimensions of %s due to unknown dimensions of modifier %s.");
 public constant ErrorTypes.Message REPLACEABLE_BASE_CLASS = ErrorTypes.MESSAGE(172, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Class '%s' in 'extends %s' is replaceable, the base class name must be transitively non-replaceable.");
+public constant ErrorTypes.Message INVALID_BASE_CLASS_KIND = ErrorTypes.MESSAGE(645, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
+  "The kind of the base class is not allowed: %s %s extends %s %s.");
 public constant ErrorTypes.Message NON_REPLACEABLE_CLASS_EXTENDS = ErrorTypes.MESSAGE(173, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Non-replaceable base class %s in class extends.");
 public constant ErrorTypes.Message ERROR_FROM_HERE = ErrorTypes.MESSAGE(174, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
@@ -470,7 +478,7 @@ public constant ErrorTypes.Message DUPLICATE_REDECLARATION = ErrorTypes.MESSAGE(
 public constant ErrorTypes.Message INVALID_FUNCTION_VAR_TYPE = ErrorTypes.MESSAGE(198, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Invalid type %s for function component %s.");
 public constant ErrorTypes.Message IMBALANCED_EQUATIONS = ErrorTypes.MESSAGE(199, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
-  "An independent subset of the model has imbalanced number of equations (%s) and variables (%s).\nvariables:\n%s\nequations:\n%s");
+  "An independent subset of the model has imbalanced number of equations (%s) and variables (%s). Only this part of it is imbalanced:\nvariables:\n%s\nequations:\n%s");
 public constant ErrorTypes.Message EQUATIONS_VAR_NOT_DEFINED = ErrorTypes.MESSAGE(200, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
   "Variable %s is not referenced in any equation (possibly after symbolic manipulations).");
 public constant ErrorTypes.Message NON_FORMAL_PUBLIC_FUNCTION_VAR = ErrorTypes.MESSAGE(201, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
@@ -875,7 +883,7 @@ public constant ErrorTypes.Message PARTIAL_DERIVATIVE_INPUT_NOT_FOUND = ErrorTyp
 public constant ErrorTypes.Message PARTIAL_DERIVATIVE_INPUT_INVALID_TYPE = ErrorTypes.MESSAGE(405, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "'%s' in partial derivative of '%s' is not a scalar Real input parameter of the function.");
 public constant ErrorTypes.Message CONNECT_TYPE_MISMATCH = ErrorTypes.MESSAGE(406, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "The connectors in connect(%s, %s) are not type compatible.");
+  "The connectors in connect(%s, %s) are not type compatible: %s has %s, but %s has %s.");
 public constant ErrorTypes.Message UNSPECIFIED_ENUM_COMPONENT = ErrorTypes.MESSAGE(407, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Component '%s' has an unspecified enumeration type (enumeration(:)).");
 public constant ErrorTypes.Message ELEMENT_REPLACEABLE_NOT_ALLOWED = ErrorTypes.MESSAGE(408, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
@@ -1012,8 +1020,8 @@ public constant ErrorTypes.Message OVERCONSTRAINED_OPERATOR_SIZE_ZERO_RETURN_FAL
   "Returning false from overconstrained operator applied to array components having size zero: %s.");
 public constant ErrorTypes.Message CLASS_NOT_FOUND = ErrorTypes.MESSAGE(555, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
   "Class %s not found inside class %s.");
-public constant ErrorTypes.Message NOTIFY_LOAD_MODEL_FAILED = ErrorTypes.MESSAGE(556, ErrorTypes.SCRIPTING(), ErrorTypes.NOTIFICATION(),
-  "Skipped loading package %s (%s) using OPENMODELICALIBRARY (MODELICAPATH in the language specification) %s (uses-annotation may be wrong).");
+public constant ErrorTypes.Message USED_PACKAGE_NOT_LOADED = ErrorTypes.MESSAGE(556, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
+  "The package %s (%s) that %s uses could not be loaded using OPENMODELICALIBRARY (MODELICAPATH in the language specification) %s.");
 public constant ErrorTypes.Message ROOT_USER_INTERACTIVE = ErrorTypes.MESSAGE(557, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "You are trying to run OpenModelica as a server using the root user.\nThis is a very bad idea:\n* The socket interface does not authenticate the user.\n* OpenModelica allows execution of arbitrary commands.");
 public constant ErrorTypes.Message USES_MISSING_VERSION = ErrorTypes.MESSAGE(558, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
@@ -1038,6 +1046,10 @@ public constant ErrorTypes.Message CONT_CLOCKED_PARTITION_CONFLICT_EQ = ErrorTyp
   "Equation belongs to clocked and continuous partitions.");
 public constant ErrorTypes.Message CLOCK_SOLVERMETHOD = ErrorTypes.MESSAGE(568, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "Applying clock solverMethod %s instead of specified %s. Supported are: ImplicitEuler, SemiImplicitEuler, ExplicitEuler and ImplicitTrapezoid.");
+public constant ErrorTypes.Message CLOCK_NO_SOLVERMETHOD = ErrorTypes.MESSAGE(646, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "The clocked partition of %s contains its derivative, but its clock has no solverMethod. Use sample() if the variable is not clocked, or a clock such as Clock(c, solverMethod = \"ImplicitEuler\").");
+public constant ErrorTypes.Message MODIFIER_WITHOUT_VALUE = ErrorTypes.MESSAGE(647, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
+  "The modifier %s has no value and is ignored.");
 public constant ErrorTypes.Message INVALID_CLOCK_EQUATION = ErrorTypes.MESSAGE(569, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Invalid form of clock equation");
 public constant ErrorTypes.Message SUBCLOCK_CONFLICT = ErrorTypes.MESSAGE(570, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
@@ -1082,6 +1094,12 @@ public constant ErrorTypes.Message UNITFUL_LITERAL_ABSOLUTE_VALUE = ErrorTypes.M
   "The unitful literal %s can only be converted to the unit \"%s\" of %s if it has an absoluteValue annotation.");
 public constant ErrorTypes.Message EVALUATED_ZERO_COEFFICIENT = ErrorTypes.MESSAGE(632, ErrorTypes.SYMBOLIC(), ErrorTypes.NOTIFICATION(),
   "Evaluated the parameters %s, since an equation would be solved by dividing by zero otherwise. Use annotation(Evaluate=false) to keep them changeable after translation.");
+public constant ErrorTypes.Message DISCRETE_ALGEBRAIC_LOOP = ErrorTypes.MESSAGE(639, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
+  "Algebraic loops of discrete variables are not supported, but %s depend on each other. Such a loop can be broken with pre(). The equations are:\n%s");
+public constant ErrorTypes.Message DISCRETE_VAR_IN_REAL_EQUATION = ErrorTypes.MESSAGE(640, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
+  "There is no equation of a discrete type that can be solved for %s. An equation of type Real can not determine a variable of type Integer, Boolean, String or enumeration. The equations are:\n%s");
+public constant ErrorTypes.Message REDUNDANT_EQUALITIES = ErrorTypes.MESSAGE(641, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
+  "The model is structurally singular. These equations are redundant, or they contradict each other:\n%s\nThus, there are not enough equations for other variables. In an electrical circuit, the usual reason is a missing ground.");
 public constant ErrorTypes.Message NON_CAUSAL_BLOCK_CONNECTOR = ErrorTypes.MESSAGE(633, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Public connector %s in a block may only have variables that are input or output, but the following are neither: %s.");
 public constant ErrorTypes.Message POST_OPT_MODULE_DISCARDED_TEARING = ErrorTypes.MESSAGE(635, ErrorTypes.SYMBOLIC(), ErrorTypes.WARNING(),
@@ -1116,6 +1134,8 @@ public constant ErrorTypes.Message STATE_STATESELECT_NEVER_FORCED = ErrorTypes.M
   "Following variables have attribute stateSelect=StateSelect.never, but cant be statically chosen. %s");
 public constant ErrorTypes.Message STATE_STATESELECT_PREFER_REVERT = ErrorTypes.MESSAGE(600, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "Some equations could not be differentiated for following variables having attribute stateSelect=StateSelect.prefer. %s");
+public constant ErrorTypes.Message HIGHER_ORDER_DERIVATIVE = ErrorTypes.MESSAGE(638, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
+  "Derivatives of order > 1 are not supported in %s. Introduce a variable for the inner derivative, or use --newBackend.");
 public constant ErrorTypes.Message ERROR_PKG_NOT_IDENT = ErrorTypes.MESSAGE(601, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "The package manager only accepts simple identifiers (%s has a dot in it).");
 public constant ErrorTypes.Message ERROR_PKG_NOT_FOUND_VERSION = ErrorTypes.MESSAGE(602, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
@@ -1168,6 +1188,8 @@ public constant ErrorTypes.Message TEARING_NOT_WORTH_IT = ErrorTypes.MESSAGE(626
   "Tearing is skipped for linear strong component %s: solving it torn to %s iteration variables is estimated at %s flops against %s for the untorn system of size %s.");
 public constant ErrorTypes.Message TEARING_AMPLIFIES_ERROR = ErrorTypes.MESSAGE(627, ErrorTypes.SYMBOLIC(), ErrorTypes.NOTIFICATION(),
   "Tearing is skipped for linear strong component %s: substituting through its %s inner equations amplifies an error by 1e%s, which double precision cannot carry.");
+public constant ErrorTypes.Message MODIFIER_OF_MEMBER = ErrorTypes.MESSAGE(642, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "Cannot use the modifier %s, because the record %s already has a value.");
 
 public constant ErrorTypes.Message META_POLYMORPHIC = ErrorTypes.MESSAGE(5002, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "%s uses invalid subtypeof syntax. Only subtypeof Any is supported.");
@@ -1275,6 +1297,8 @@ public constant ErrorTypes.Message FMU_EXPORT_WASM_FMI2_AS_FMI3 = ErrorTypes.MES
   "No native platform was selected for the wasm FMU, so it is exported as FMI 3.0 (fmi-ls-wasm) instead of FMI 2.0. An FMI 2.0 FMU needs a native platform to load the wasm binary.");
 public constant ErrorTypes.Message FMU_EXPORT_FMI1 = ErrorTypes.MESSAGE(7034, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "FMI 1.0 is not supported. Export FMI 2.0 or 3.0 instead.");
+public constant ErrorTypes.Message FMU_SAME_PLATFORM = ErrorTypes.MESSAGE(7049, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
+  "The FMU platforms '%s' and '%s' have the same binary in the FMU. Give only one of them.");
 public constant ErrorTypes.Message EXTERNAL_RECORD_ARRAY_COMPONENT = ErrorTypes.MESSAGE(7040, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Record %s cannot be passed to an external function, because its component %s is an array.");
 public constant ErrorTypes.Message EXTERNAL_RECORD_LANGUAGE = ErrorTypes.MESSAGE(7041, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),

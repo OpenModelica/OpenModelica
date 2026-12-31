@@ -87,6 +87,7 @@ constant Expression EQ_ASSERT_STR =
 public
 function generateEquations
   input array<list<Connector>> sets;
+  input ConnectionSets.Sets connectionSets;
   input UnorderedMap<ComponentRef, Variable> variables;
   output list<Equation> equations = {};
   output UnorderedSet<ComponentRef> connectedLocalIOs;
@@ -115,6 +116,7 @@ algorithm
     cty := getSetType(set);
 
     if ConnectorType.isPotential(cty) then
+      checkSignalSources(set);
       (set_eql, connectedLocalIOs) := potfunc(set, connectedLocalIOs);
     elseif ConnectorType.isFlow(cty) then
       set_eql := generateFlowEquations(set);
@@ -125,7 +127,7 @@ algorithm
         unhandledStreamSets := set :: unhandledStreamSets;
         set_eql := {};
       else
-        set_eql := generateStreamEquations(set, flowThreshold, variables, NONE());
+        set_eql := generateStreamEquations(set, flowThreshold, connectionSets, sets, variables, NONE());
       end if;
     else
       Error.addInternalError(getInstanceName() + " got connection set with invalid type '" +
@@ -144,6 +146,8 @@ function generateStreamEquationsList
   "Generates equations for a list of stream sets, for handling the stream sets
    returned by generateEquations when flow alias elimination is used."
   input list<list<Connector>> sets;
+  input ConnectionSets.Sets connectionSets;
+  input array<list<Connector>> setsArray;
   input UnorderedMap<ComponentRef, Variable> variables;
   input StreamFlowAlias.Replacements replacements;
   output list<Equation> equations = {};
@@ -154,7 +158,7 @@ algorithm
   flow_threshold := Expression.REAL(Flags.getConfigReal(Flags.FLOW_THRESHOLD));
 
   for set in sets loop
-    set_eql := generateStreamEquations(set, flow_threshold, variables, SOME(replacements));
+    set_eql := generateStreamEquations(set, flow_threshold, connectionSets, setsArray, variables, SOME(replacements));
     equations := listAppend(set_eql, equations);
   end for;
 end generateStreamEquationsList;
@@ -263,6 +267,52 @@ algorithm
   // All connectors in a set should have the same type, so pick the first.
   Connector.CONNECTOR(cty = cty) :: _ := set;
 end getSetType;
+
+function checkSignalSources
+  "Checks that a connection set has at most one source of a signal, see MLS 3.7
+   section 9.3."
+  input list<Connector> elements;
+protected
+  Option<Connector> source = NONE();
+  Connector other;
+algorithm
+  for c in elements loop
+    if isSignalSource(c) then
+      if isSome(source) then
+        SOME(other) := source;
+        Error.addStrictMessage(Error.CONNECT_TWO_SOURCES,
+          {ComponentRef.toString(other.name), ComponentRef.toString(c.name)}, Connector.getInfo(c));
+        return;
+      end if;
+
+      source := SOME(c);
+    end if;
+  end for;
+end checkSignalSources;
+
+function isSignalSource
+  "An inside output or a public outside input. The direction of the elements of
+   expandable connectors is not known."
+  input Connector conn;
+  output Boolean res;
+protected
+  Boolean inside = Connector.isInside(conn);
+  ComponentRef cref = conn.name;
+  InstNode node;
+algorithm
+  res := if inside then ComponentRef.isOutput(cref) else ComponentRef.isInput(cref);
+
+  while res loop
+    node := ComponentRef.node(cref);
+    res := (inside or not InstNode.isProtected(node)) and
+           not Component.isExpandableConnector(InstNode.component(node));
+    cref := ComponentRef.rest(cref);
+
+    if not ComponentRef.isCref(cref) or not InstNode.isConnector(ComponentRef.node(cref)) then
+      return;
+    end if;
+  end while;
+end isSignalSource;
 
 function generatePotentialEquations
   "Generating the equations for a set of potential variables means equating all
@@ -491,6 +541,8 @@ function generateStreamEquations
   "Generates the equations for a stream connection set."
   input list<Connector> elements;
   input Expression flowThreshold;
+  input ConnectionSets.Sets sets;
+  input array<list<Connector>> setsArray;
   input UnorderedMap<ComponentRef, Variable> variables;
   input Option<StreamFlowAlias.Replacements> replacements;
   output list<Equation> equations;
@@ -501,7 +553,12 @@ protected
   list<Connector> inside, outside;
 algorithm
   (outside, inside) := List.splitOnTrue(elements, Connector.isOutside);
-  inside := list(s for s guard not isNoFlowInside(s, variables, NONE()) in inside);
+
+  // The limits of the flows are not relevant for one inside and one outside
+  // connector, see MLS 3.7, section 15.2.
+  if listLength(inside) <> 1 or listLength(outside) <> 1 then
+    inside := list(s for s guard not isNoFlowInside(s, variables, NONE()) in inside);
+  end if;
 
   equations := match (inside, outside)
     // Unconnected stream connector, do nothing.
@@ -535,7 +592,7 @@ algorithm
         {Equation.makeCrefEquality(cr1, cr2, InstNode.EMPTY_NODE(), src)};
 
     // The general case with N inside connectors and M outside:
-    else streamEquationGeneral(outside, inside, flowThreshold, variables, replacements);
+    else streamEquationGeneral(outside, inside, flowThreshold, sets, setsArray, variables, replacements);
 
   end match;
 end generateStreamEquations;
@@ -545,11 +602,13 @@ function streamEquationGeneral
   input list<Connector> outsideElements;
   input list<Connector> insideElements;
   input Expression flowThreshold;
+  input ConnectionSets.Sets sets;
+  input array<list<Connector>> setsArray;
   input UnorderedMap<ComponentRef, Variable> variables;
   input Option<StreamFlowAlias.Replacements> replacements;
   output list<Equation> equations = {};
 protected
-  list<Connector> reduced_outside, outside;
+  list<Connector> reduced_outside, outside, inside;
   Expression cref_exp, res;
   DAE.ElementSource src;
 algorithm
@@ -557,8 +616,11 @@ algorithm
 
   for e in outsideElements loop
     cref_exp := Expression.fromCref(e.name);
-    outside := removeStreamSetElement(e.name, reduced_outside);
-    res := streamSumEquationExp(outside, insideElements, flowThreshold, Expression.INTEGER(0), variables, replacements);
+    outside := e :: removeStreamSetElement(e.name, reduced_outside);
+    (outside, inside) := List.splitOnTrue(
+      removeUnconnected(listAppend(outside, insideElements), e.name, sets, setsArray), Connector.isOutside);
+    outside := removeStreamSetElement(e.name, outside);
+    res := streamSumEquationExp(outside, inside, flowThreshold, Expression.INTEGER(0), variables, replacements);
     src := ElementSource.addAdditionalComment(e.source, " equation generated from stream connection");
     equations := Equation.makeEquality(cref_exp, res, Type.REAL(), src) :: equations;
   end for;
@@ -588,10 +650,14 @@ protected
 algorithm
   (outside_non_negative, inside_non_negative) := setRequiresPositiveMax(outsideElements, insideElements, variables, replacements);
 
-  sumExp := match (listEmpty(outsideElements), listEmpty(insideElements))
-    case (true, true) then fallback;
+  sumExp := match (outsideElements, insideElements)
+    case ({}, {}) then fallback;
 
-    case (true, false)
+    // Only one connector where the fluid can come from.
+    case ({}, {_}) then Expression.fromCref(Connector.name(listHead(insideElements)));
+    case ({_}, {}) then makeInStreamCall(Expression.fromCref(Connector.name(listHead(outsideElements))));
+
+    case ({}, _)
       algorithm
         // No outside components.
         inside_sum1 := sumMap(insideElements, sumInside1, flowThreshold, inside_non_negative, variables);
@@ -599,7 +665,7 @@ algorithm
         sumExp := Expression.BINARY(inside_sum1, Operator.makeDiv(Type.REAL()), inside_sum2);
       then makeInStreamDivCall(sumExp, fallback);
 
-    case (false, true)
+    case (_, {})
       algorithm
         // No inside components.
         outside_sum1 := sumMap(outsideElements, sumOutside1, flowThreshold, outside_non_negative, variables);
@@ -607,7 +673,7 @@ algorithm
         sumExp := Expression.BINARY(outside_sum1, Operator.makeDiv(Type.REAL()), outside_sum2);
       then makeInStreamDivCall(sumExp, fallback);
 
-    case (false, false)
+    else
       algorithm
         // Both outside and inside components.
         outside_sum1 := sumMap(outsideElements, sumOutside1, flowThreshold, outside_non_negative, variables);
@@ -1093,6 +1159,7 @@ protected
   Face f1, f2;
 algorithm
   reducedStreams := list(s for s guard not isNoFlowMinMax(s, streamCref, variables, replacements) in streams);
+  reducedStreams := removeUnconnected(reducedStreams, streamCref, sets, setsArray);
 
   exp := match reducedStreams
     // Unconnected stream connector:
@@ -1169,6 +1236,53 @@ function isNoFlowOutside
 algorithm
   noFlow := isNoFlow(conn, false, variables, replacements);
 end isNoFlowOutside;
+
+function removeUnconnected
+  "Removes the outside connectors that nothing is connected to from outside, except
+   for the given one. Their flow is zero, so nothing comes from them. If no other
+   connector remains, all flows are zero and the connectors are kept."
+  input list<Connector> connectors;
+  input ComponentRef streamCref;
+  input ConnectionSets.Sets sets;
+  input array<list<Connector>> setsArray;
+  output list<Connector> outConnectors = connectors;
+protected
+  list<Connector> connected;
+algorithm
+  if listLength(connectors) > 2 then
+    connected := list(c for c guard Connector.isInside(c) or ComponentRef.isEqual(c.name, streamCref) or
+      not isUnconnectedOutside(c, sets, setsArray) in connectors);
+
+    if listLength(connected) > 1 then
+      outConnectors := connected;
+    end if;
+  end if;
+end removeUnconnected;
+
+function isUnconnectedOutside
+  "Returns true if the component of an outside connector has no other connections
+   to it, e.g. because it's protected. Its flow is zero then."
+  input Connector conn;
+  input ConnectionSets.Sets sets;
+  input array<list<Connector>> setsArray;
+  output Boolean unconnected;
+protected
+  Connector inside_conn;
+algorithm
+  // The flow is not known to be zero for separate compilation.
+  if Flags.isSet(Flags.DISABLE_SINGLE_FLOW_EQ) then
+    unconnected := false;
+    return;
+  end if;
+
+  inside_conn := Connector.CONNECTOR(conn.name, conn.ty, Face.INSIDE, conn.cty, conn.source);
+
+  try
+    unconnected := listLength(arrayGet(setsArray, ConnectionSets.findSetArrayIndex(inside_conn, sets))) == 1;
+  else
+    unconnected := true;
+  end try;
+end isUnconnectedOutside;
 
 function isNoFlowInside
   "Returns true if the given inside stream connector has no flow, which occurs

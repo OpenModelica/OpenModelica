@@ -11,7 +11,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::driver::{SimEngine, format_g};
 use crate::{ProfInfo, SimMeta, files, omclog, rtclock};
@@ -77,7 +77,6 @@ pub(crate) use state::swap;
 
 static WALL_CLOCK: AtomicUsize = AtomicUsize::new(0);
 static HOME: AtomicUsize = AtomicUsize::new(0);
-static PLOTS_ON_HOST: AtomicBool = AtomicBool::new(false);
 
 /// Install the wall clock C's `time(NULL)` reads for the report's `<date>`. Needed
 /// wherever `std::time::SystemTime::now()` is not available: it panics in the web
@@ -91,14 +90,6 @@ pub fn set_wall_clock(f: fn() -> i64) {
 /// where the environment does not (the web build has no environment at all).
 pub fn set_home(f: fn() -> Option<String>) {
     HOME.store(f as usize, Ordering::Relaxed);
-}
-
-/// The embedder runs `gnuplot` and `xsltproc` over the files it is handed, so this
-/// run only writes them. For an artifact's in-wasm driver, which cannot spawn a
-/// process and would otherwise report C's failure messages for something its
-/// caller does on its behalf.
-pub fn set_plots_on_host(v: bool) {
-    PLOTS_ON_HOST.store(v, Ordering::Relaxed);
 }
 
 /// C's `fmtInit`, at the start of a run whose model was translated with
@@ -666,29 +657,27 @@ fn print_model_info(p: &Profiler, info: &ProfInfo, model: &SimMeta, result_file:
         return;
     }
     let html = p.level & 4 != 0;
-    if !PLOTS_ON_HOST.load(Ordering::Relaxed) {
-        if html {
-            let cmd = format!("gnuplot {plt_name}");
-            if !run_shell(&cmd) {
-                omclog::warning!(omclog::DIVISION, false, "Plot command failed: {cmd}\n");
-            }
+    if html {
+        let cmd = format!("gnuplot {plt_name}");
+        if !run_shell(&cmd) {
+            omclog::warning!(omclog::DIVISION, false, "Plot command failed: {cmd}\n");
         }
-        let (gen_html_failed, cmd) = match openmodelica_home() {
-            Some(omhome) => {
-                let cmd = format!(
-                    "xsltproc -o {out}{prefix}_prof.html {omhome}/share/omc/scripts/default_profiling.xsl {out}{prefix}_prof.xml"
-                );
-                (html && !run_shell(&cmd), cmd)
-            }
-            None => (true, "OPENMODELICAHOME missing".to_string()),
-        };
-        if gen_html_failed {
-            omclog::warning!(
-                omclog::STDOUT,
-                false,
-                "Failed to generate html version of profiling results: {cmd}\n"
+    }
+    let (gen_html_failed, cmd) = match openmodelica_home() {
+        Some(omhome) => {
+            let cmd = format!(
+                "xsltproc -o {out}{prefix}_prof.html {omhome}/share/omc/scripts/default_profiling.xsl {out}{prefix}_prof.xml"
             );
+            (html && !run_shell(&cmd), cmd)
         }
+        None => (true, "OPENMODELICAHOME missing".to_string()),
+    };
+    if gen_html_failed {
+        omclog::warning!(
+            omclog::STDOUT,
+            false,
+            "Failed to generate html version of profiling results: {cmd}\n"
+        );
     }
     if html {
         omclog::info!(
@@ -771,8 +760,7 @@ fn print_model_info_json(p: &Profiler, info: &ProfInfo, model: &SimMeta, result_
     let g = |v: f64| format_g(v, 6);
     let mut j = String::new();
     // C sums the blocks whose equation has no parent -- which is every block: its
-    // `readEquation` skips the `parent` field of `_info.json` and leaves the
-    // `calloc`ed zero behind.
+    // `modelInfoInit` leaves `parent` at zero.
     // `fold` from `0.0`, not `sum()`: its identity is `-0.0`, and C prints `0`.
     let total_eqs = (0..info.blocks.len())
         .map(|k| p.totals[n_fn + k].total)

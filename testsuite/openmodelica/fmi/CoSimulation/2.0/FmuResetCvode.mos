@@ -1,0 +1,38 @@
+// name:     FmuResetCvode
+// keywords: fmu export cvode co-simulation reset memory
+// status: correct
+// suite: fmuCSources
+// cflags: --simCodeTarget=C
+// teardown_command: rm -rf FmuResetCvode_* FmuResetCvode.fmu
+//
+// Reset and DoStep of a Co-Simulation FMU with CVODE free all memory.
+//
+
+setCommandLineOptions("--fmiFlags=s:cvode"); getErrorString();
+loadString("
+model FmuResetCvode
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x + sin(time);
+end FmuResetCvode;
+"); getErrorString();
+buildModelFMU(FmuResetCvode, version="2.0", fmuType="cs", platforms={"static"}); getErrorString();
+
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuResetCvode.py FmuResetCvode_out.txt FmuResetCvode.fmu > FmuResetCvode_py.log 2>&1"); getErrorString();
+readFile("FmuResetCvode_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "FmuResetCvode.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "heap growth < 20 kB: True
+// "
+// ""
+// endResult

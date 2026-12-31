@@ -293,7 +293,7 @@ simulate(nonlinearSolverTests.bug_2841, stopTime=0.0, simflags="-lv=LOG_INIT_V,L
 // |                 | |       | | regular initial point!!!
 // LOG_NLS           | info    | | Solution status: SOLVED
 // |                 | |       | | |  number of iterations           : 0
-// |                 | |       | | |  number of function evaluations : 2
+// |                 | |       | | |  number of function evaluations : 1
 // |                 | |       | | |  number of jacobian evaluations : 0
 // |                 | |       | | | solution values:
 // |                 | |       | | | [ 1]                              x  =       -77390.689

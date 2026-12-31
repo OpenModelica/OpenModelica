@@ -599,7 +599,8 @@ impl Gen<'_> {
                         shift.denom, ".0;\n_clockTime[", i, "] = -DBL_MAX; // determined at runtime\n_clockEventBased[", i, "] = true;");
                 } else {
                     wr!(w; "_clockInterval[", i, "] = ", interval, " * ", factor.nom, ".0 / ", factor.denom, ".0;\n_clockShift[", i, "] = ",
-                        shift.nom, ".0 / ", shift.denom, ".0;\n_clockTime[", i, "] = _simTime + _clockShift[", i, "] * _clockInterval[", i,
+                        shift.nom, ".0 / ", shift.denom, ".0 * ", factor.denom, ".0 / ", factor.nom, ".0;\n_clockTime[", i,
+                        "] = _simTime + _clockShift[", i, "] * _clockInterval[", i,
                         "];");
                 }
                 w.soft_nl();

@@ -37,17 +37,6 @@ pub(super) fn compile_relation(
     let time_event = time_event_trigger(e1, op, e2, index, asub).is_some();
     // `rel.index + (iterator - i)/j` of a relation in a loop.
     let dyn_index = match asub {
-        // A crossing in a loop has one copy per iteration, with the
-        // iterator replaced by its value.
-        Some((iterator, i, j)) if ctx.sim()?.c_context == c_data::CContext::ZeroCrossings => {
-            let DAE::Exp::ICONST { integer } = &**iterator else {
-                return Err("Codegen: relation in a loop not lowered for the C data layout");
-            };
-            if time_event {
-                return compile_relation_fresh(ctx, e1, op, e2);
-            }
-            return c_runtime::emit_relation_zc(ctx, e1, op, e2, index + (integer - i) / j, false);
-        }
         Some((iterator, i, j)) => {
             let w = compile_exp(ctx, iterator)?;
             coerce(ctx, w, WTy::I32);
@@ -68,7 +57,8 @@ pub(super) fn compile_relation(
             c_runtime::emit_relation(ctx, e1, op, e2, index, dyn_index, time_event)
         }
         c_data::CContext::Other => compile_relation_fresh(ctx, e1, op, e2),
-        c_data::CContext::ZeroCrossings => c_runtime::emit_relation_zc(ctx, e1, op, e2, index, time_event),
+        c_data::CContext::ZeroCrossings if time_event && dyn_index.is_some() => compile_relation_fresh(ctx, e1, op, e2),
+        c_data::CContext::ZeroCrossings => c_runtime::emit_relation_zc(ctx, e1, op, e2, index, dyn_index, time_event),
     }
 }
 

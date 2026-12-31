@@ -1,0 +1,26 @@
+// name:      alarmFlag
+// keywords:  simflags alarm
+// status:    correct
+// teardown_command: rm -rf AlarmFlag AlarmFlag.* AlarmFlag_*
+//
+// -alarm ends a simulation that takes too long, in both spellings.
+
+loadString("model AlarmFlag
+  Real x(start=1, fixed=true);
+equation
+  der(x) = -x;
+end AlarmFlag;"); getErrorString();
+echo(false);
+r1 := simulate(AlarmFlag, stopTime=1e10, numberOfIntervals=2000000000, method="euler", outputFormat="empty", simflags="-alarm=1");
+r2 := simulate(AlarmFlag, stopTime=1e10, numberOfIntervals=2000000000, method="euler", outputFormat="empty", simflags="-alarm 1");
+getErrorString();
+echo(true);
+r1.resultFile;
+r2.resultFile;
+// Result:
+// true
+// ""
+// true
+// ""
+// ""
+// endResult

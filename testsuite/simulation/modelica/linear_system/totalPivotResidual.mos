@@ -34,7 +34,7 @@ simulate(TotalPivotInf, stopTime = 1, numberOfIntervals = 4, simflags = "-overri
 //     messages = "Simulation execution failed for model: TotalPivotInf
 // LOG_STDOUT        | warning | You are overriding c with a small value or zero.
 // |                 | |       | This could lead to numerically dirty solutions or divisions by zero if not tearingStrictness=veryStrict.
-// LOG_STDOUT        | warning | The default linear solver fails, the fallback solver with total pivoting is started at time 0.000000. That might raise performance issues, for more information use -lv LOG_LS.
+// LOG_STDOUT        | warning | The default linear solver fails for system 14, the fallback solver with total pivoting is started at time 0.000000. That might raise performance issues, for more information use -lv LOG_LS.
 // LOG_STDOUT        | warning | Error solving linear system of equations (no. 14) at time 0.000000.
 // LOG_STDOUT        | warning | Solving linear system 14 fails at time 0. For more information use -lv LOG_LS.
 // LOG_ASSERT        | debug   | Solving linear system 14 failed at time=0.

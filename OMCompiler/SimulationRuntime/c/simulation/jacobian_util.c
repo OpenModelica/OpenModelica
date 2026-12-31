@@ -466,15 +466,8 @@ void debugPrintSparsePattern(const SPARSE_PATTERN* sp) {
  * evaluation, typically with fewer total colors than coloring both
  * directions independently.
  *
- * Unlike computeColumnColoring()/computeRowColoring(), this has no naive
- * fallback when ColPack is unavailable: independently coloring each side
- * (e.g. by calling computeColumnColoring() and computeRowColoring()
- * separately) does not guarantee every nonzero is recoverable from either
- * direction, so it would silently produce an incomplete/wrong Jacobian
- * rather than merely a slower one. Callers must treat FALSE as "bidirectional
- * evaluation unavailable" and fall back to a single-direction Jacobian
- * instead -- which is exactly what initSymbolicOdeJacobian() already does
- * when the bidirectional path can't be set up.
+ * Without ColPack, the column coloring of fwdSp stays, from which alone every
+ * nonzero is recoverable, and rowSp gets no colors.
  *
  * @param fwdSp   Forward CSC pattern (leadindex, index, colorCols already
  *                allocated); receives the column coloring on success.
@@ -483,9 +476,7 @@ void debugPrintSparsePattern(const SPARSE_PATTERN* sp) {
  *                on success.
  * @param nRows   Number of rows of the Jacobian.
  * @param nCols   Number of columns of the Jacobian.
- * @return modelica_boolean  TRUE if a star bicoloring was computed (fwdSp and
- *                           rowSp updated), FALSE if ColPack is unavailable or
- *                           the algorithm failed (fwdSp and rowSp untouched).
+ * @return int    0 on success, 1 on failure.
  */
 static int computeStarBicoloring(SPARSE_PATTERN* fwdSp, SPARSE_PATTERN* rowSp, unsigned int nRows, unsigned int nCols)
 {
@@ -507,6 +498,8 @@ static int computeStarBicoloring(SPARSE_PATTERN* fwdSp, SPARSE_PATTERN* rowSp, u
           fwdSp->colorCols, &fwdSp->maxColors) == 0) {
     return 1;
   }
+#else
+  rowSp->maxColors = 0;
 #endif
 
   return 0;
@@ -1250,6 +1243,127 @@ void freeSparsePattern(SPARSE_PATTERN *spp)
   }
 }
 
+COLOR_COLUMNS* allocColorColumns(const SPARSE_PATTERN *sp)
+{
+  const unsigned int nColors = sp->maxColors;
+  COLOR_COLUMNS *cc = (COLOR_COLUMNS*) malloc(sizeof(COLOR_COLUMNS));
+  unsigned int *next = (unsigned int*) calloc(nColors + 2, sizeof(unsigned int));
+  unsigned int c, column;
+
+  cc->columns = (unsigned int*) malloc(sp->sizeCols * sizeof(unsigned int));
+  for (column = 0; column < sp->sizeCols; column++) {
+    if (sp->colorCols[column] <= nColors) next[sp->colorCols[column] + 1]++;
+  }
+  next[1] = 0;  /* a column without a color */
+  for (c = 1; c <= nColors; c++) next[c + 1] += next[c];
+  /* next[c] is the start of the 1-based color c, and after the loop its end */
+  for (column = 0; column < sp->sizeCols; column++) {
+    c = sp->colorCols[column];
+    if (c > 0 && c <= nColors) cc->columns[next[c]++] = column;
+  }
+  next[0] = 0;
+  cc->start = next;
+
+  return cc;
+}
+
+void freeColorColumns(COLOR_COLUMNS *cc)
+{
+  if (cc) {
+    free(cc->start);
+    free(cc->columns);
+    free(cc);
+  }
+}
+
+/**
+ * @brief Prepare the evaluation of functionODE for the colors of the numerical Jacobian.
+ *
+ * @param nColors     Number of colors.
+ * @param cc          States of each color.
+ * @return            NULL if all equations are evaluated for each color.
+ */
+ODE_COLORS* allocOdeColors(DATA *data, threadData_t *threadData, unsigned int nColors, const COLOR_COLUMNS *cc)
+{
+  const MODEL_DATA *mData = data->modelData;
+  const double copyCost = 0.3 * mData->nVariablesReal + 0.1 * (mData->nVariablesInteger + mData->nVariablesBoolean);
+
+  if (!mData->dag) data->callback->getDAG_ODE(data, threadData);
+  EVAL_SELECTION *selections = allocStateSelections(mData->dag, nColors, cc->start, cc->columns, copyCost);
+  if (!selections) return NULL;
+
+  ODE_COLORS *oc = (ODE_COLORS*) malloc(sizeof(ODE_COLORS));
+  oc->nColors = nColors;
+  oc->selections = selections;
+  oc->realVars = (modelica_real*) malloc(mData->nVariablesReal * sizeof(modelica_real));
+  oc->integerVars = (modelica_integer*) malloc(mData->nVariablesInteger * sizeof(modelica_integer));
+  oc->booleanVars = (modelica_boolean*) malloc(mData->nVariablesBoolean * sizeof(modelica_boolean));
+  return oc;
+}
+
+void freeOdeColors(ODE_COLORS *oc)
+{
+  if (oc) {
+    freeStateSelections(oc->selections, oc->nColors);
+    free(oc->realVars);
+    free(oc->integerVars);
+    free(oc->booleanVars);
+    free(oc);
+  }
+}
+
+static void restoreOdeVariables(DATA *data, const ODE_COLORS *oc)
+{
+  const MODEL_DATA *mData = data->modelData;
+  SIMULATION_DATA *sData = data->localData[0];
+
+  memcpy(sData->realVars, oc->realVars, mData->nVariablesReal * sizeof(modelica_real));
+  memcpy(sData->integerVars, oc->integerVars, mData->nVariablesInteger * sizeof(modelica_integer));
+  memcpy(sData->booleanVars, oc->booleanVars, mData->nVariablesBoolean * sizeof(modelica_boolean));
+}
+
+/**
+ * @brief Save the variables at the point of the Jacobian.
+ *
+ * @param oc        NULL if all equations are evaluated for each color.
+ * @param time      Time of the Jacobian.
+ * @param states    States of the Jacobian.
+ * @return          oc, or NULL if the solver did not evaluate functionODE there last.
+ */
+ODE_COLORS* startOdeColors(DATA *data, ODE_COLORS *oc, double time, const double *states)
+{
+  const MODEL_DATA *mData = data->modelData;
+  const SIMULATION_DATA *sData = data->localData[0];
+
+  if (!oc || sData->timeValue != time || memcmp(sData->realVars, states, mData->nStates * sizeof(modelica_real))) {
+    return NULL;
+  }
+  memcpy(oc->realVars, sData->realVars, mData->nVariablesReal * sizeof(modelica_real));
+  memcpy(oc->integerVars, sData->integerVars, mData->nVariablesInteger * sizeof(modelica_integer));
+  memcpy(oc->booleanVars, sData->booleanVars, mData->nVariablesBoolean * sizeof(modelica_boolean));
+  return oc;
+}
+
+/**
+ * @brief Select the equations for a color.
+ *
+ * Call this before the states of the color change: the state vector of the
+ * solver can be a part of the variables.
+ */
+void selectOdeColor(DATA *data, const ODE_COLORS *oc, unsigned int color)
+{
+  if (!oc) return;
+  if (color > 0) restoreOdeVariables(data, oc);
+  data->simulationInfo->evalSelection = &oc->selections[color];
+}
+
+void endOdeColors(DATA *data, const ODE_COLORS *oc)
+{
+  if (!oc) return;
+  restoreOdeVariables(data, oc);
+  data->simulationInfo->evalSelection = NULL;
+}
+
 static int compareUnsigned(const void* a, const void* b)
 {
   const unsigned int x = *(const unsigned int*) a, y = *(const unsigned int*) b;
@@ -1281,41 +1395,18 @@ static void sortUniqueSparsePattern(SPARSE_PATTERN* sp, unsigned int nCols)
 }
 
 /**
- * @brief Distance-1 column coloring of a CSC sparse pattern.
+ * @brief Greedy distance-1 column coloring of a CSC sparse pattern.
  *
- * Two columns may share a color only if they have no non-zero row in common.
- * The rows of every column are sorted and made unique first.
- * Uses ColPack's partial distance-two column coloring when available, with
- * a greedy C-only fallback.
- * The fallback uses the existing cscToCsr helper to build the row→columns map, then
- * assigns the smallest available color to each column in order.
- *
- * Needed for the resizable analytic Jacobian path: the C sparsity pattern
- * is built at runtime from WHOLEDIM loops that over-approximate array
- * equations as dense blocks, so the compile-time coloring (derived from the
- * exact symbolic sparsity) is invalid for the runtime pattern.  Recomputing
- * it here guarantees correctness.
+ * Uses the existing cscToCsr helper to build the row→columns map, then assigns
+ * the smallest available color to each column in order. For the rows of a CSR
+ * pattern, exchange nRows and nCols.
  *
  * @param sp     CSC sparse pattern (leadindex, index, colorCols already allocated).
  * @param nRows  Number of rows in the Jacobian.
  * @param nCols  Number of columns (== size of sp->colorCols).
  */
-void computeColumnColoring(SPARSE_PATTERN* sp, unsigned int nRows, unsigned int nCols)
+static void computeGreedyColoring(SPARSE_PATTERN* sp, unsigned int nRows, unsigned int nCols)
 {
-  if (!sp || !sp->colorCols) return;
-  if (nCols == 0) {
-    sp->maxColors = 0;
-    return;
-  }
-  sortUniqueSparsePattern(sp, nCols);
-
-#if defined(OMC_HAVE_COLPACK)
-  if (computeColPackColumnColoring(
-          nRows, nCols, sp->leadindex, sp->index, sp->nnz, sp->colorCols, &sp->maxColors) == 0) {
-    return;
-  }
-#endif
-
   SPARSE_PATTERN* csr = cscToCsr(sp, nRows);
   if (!csr) {
     /* Fallback: trivial one-column-per-color coloring. */
@@ -1377,10 +1468,48 @@ void computeColumnColoring(SPARSE_PATTERN* sp, unsigned int nRows, unsigned int 
 }
 
 /**
+ * @brief Distance-1 column coloring of a CSC sparse pattern.
+ *
+ * Two columns may share a color only if they have no non-zero row in common.
+ * The rows of every column are sorted and made unique first.
+ * Uses ColPack's partial distance-two column coloring when available, with
+ * a greedy C-only fallback.
+ *
+ * Needed for the resizable analytic Jacobian path: the C sparsity pattern
+ * is built at runtime from WHOLEDIM loops that over-approximate array
+ * equations as dense blocks, so the compile-time coloring (derived from the
+ * exact symbolic sparsity) is invalid for the runtime pattern.  Recomputing
+ * it here guarantees correctness.
+ *
+ * @param sp     CSC sparse pattern (leadindex, index, colorCols already allocated).
+ * @param nRows  Number of rows in the Jacobian.
+ * @param nCols  Number of columns (== size of sp->colorCols).
+ */
+void computeColumnColoring(SPARSE_PATTERN* sp, unsigned int nRows, unsigned int nCols)
+{
+  if (!sp || !sp->colorCols) return;
+  if (nCols == 0) {
+    sp->maxColors = 0;
+    return;
+  }
+  sortUniqueSparsePattern(sp, nCols);
+
+#if defined(OMC_HAVE_COLPACK)
+  if (computeColPackColumnColoring(
+          nRows, nCols, sp->leadindex, sp->index, sp->nnz, sp->colorCols, &sp->maxColors) == 0) {
+    return;
+  }
+#endif
+
+  computeGreedyColoring(sp, nRows, nCols);
+}
+
+/**
  * @brief Distance-1 row coloring of a CSR sparse pattern.
  *
  * Two rows may share a color only if they have no non-zero column in common.
- * Uses ColPack's partial distance-two row coloring.
+ * Uses ColPack's partial distance-two row coloring when available, with a
+ * greedy C-only fallback.
  *
  * @param sp     CSR sparse pattern (leadindex, index, colorCols already allocated).
  * @param nRows  Number of rows in the Jacobian (== size of sp->colorCols).
@@ -1400,6 +1529,8 @@ static void computeRowColoring(SPARSE_PATTERN* sp, unsigned int nRows, unsigned 
     return;
   }
 #endif
+
+  computeGreedyColoring(sp, nCols, nRows);
 }
 
 

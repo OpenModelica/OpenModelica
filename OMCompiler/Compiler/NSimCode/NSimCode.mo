@@ -371,7 +371,7 @@ public
             // so the generated C would lose its #include.
             literals_idx := Pointer.create(0);
             collect_literals := function Expression.fakeMap(func = function Expression.replaceLiteral(map = literals_map, idx_ptr = literals_idx));
-            UnorderedMap.apply(funcMap, function Function.mapExp(mapFn = collect_literals, mapFnFields = collect_literals, mapParameters = true, mapBody = true));
+            UnorderedMap.apply(funcMap, function Function.mapExp(mapFn = collect_literals, mapParameters = true, mapBody = true));
 
             // create sim vars before everything else
             residual_vars                       := BackendDAE.getLoopResiduals(bdae);
@@ -423,13 +423,18 @@ public
             // create clocked partitions
             (clockedPartitions, event_clocks, simCodeIndices) := SimStrongComponent.Block.createClockedBlocks(bdae.clocked, simCodeIndices, simcode_map, equation_map, bdae.clockedInfo);
 
-            // add no return equations (without clocks) to algebraics
-            if not listEmpty(no_ret) then
-              algebraic := listReverse(no_ret :: listReverse(algebraic));
-            end if;
+            if isSome(daeModeData) then
+              daeModeData := DaeModeData.addNoReturnBlocks(daeModeData, listAppend(event_clocks, no_ret));
+              no_ret := {};
+            else
+              // add no return equations (without clocks) to algebraics
+              if not listEmpty(no_ret) then
+                algebraic := listReverse(no_ret :: listReverse(algebraic));
+              end if;
 
-            // append event_clocks to no_return after adding them to algebraic
-            no_ret := listAppend(event_clocks, no_ret);
+              // append event_clocks to no_return after adding them to algebraic
+              no_ret := listAppend(event_clocks, no_ret);
+            end if;
 
             if not listEmpty(no_ret) then
               // append them to the end, compiler won't let me do it unless i double reverse the lists
@@ -461,7 +466,7 @@ public
             // equations and before the Jacobians in the info file, so they need indices in that order
             (param, simCodeIndices) := SimStrongComponent.Block.createParameterBlocks(bdae.parameters, simCodeIndices, simcode_map, equation_map);
 
-            (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := collectAlgebraicLoops(init, init_0, ode, algebraic, daeModeData, simCodeIndices, simcode_map);
+            (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := collectAlgebraicLoops(init, init_0, ode, algebraic, clockedPartitions, daeModeData, simCodeIndices, simcode_map);
 
             if isSome(daeModeData) then
               (jacA, jacAdjoint, simCodeIndices) := SimJacobian.createSimulationJacobian(Util.getOption(bdae.dae), simCodeIndices,
@@ -935,12 +940,13 @@ public
     end hasExternalObjectArrayType;
 
     function collectAlgebraicLoops
-      "Collects algebraic loops from all systems (ode, init, init_0, dae, ...).
+      "Collects algebraic loops from all systems (ode, init, init_0, clocked, dae, ...).
       ToDo: Add other systems once implemented!"
       input list<SimStrongComponent.Block> init;
       input list<SimStrongComponent.Block> init_0;
       input list<list<SimStrongComponent.Block>> ode;
       input list<list<SimStrongComponent.Block>> algebraic;
+      input list<SimPartition> clockedPartitions;
       input Option<DaeModeData> daeModeData;
       output list<SimStrongComponent.Block> linearLoops = {};
       output list<SimStrongComponent.Block> nonlinearLoops = {};
@@ -953,6 +959,7 @@ public
       (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := SimStrongComponent.Block.collectAlgebraicLoops({init, init_0}, linearLoops, nonlinearLoops, jacobians, simCodeIndices, simcode_map);
       (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := SimStrongComponent.Block.collectAlgebraicLoops(ode, linearLoops, nonlinearLoops, jacobians, simCodeIndices, simcode_map);
       (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := SimStrongComponent.Block.collectAlgebraicLoops(algebraic, linearLoops, nonlinearLoops, jacobians, simCodeIndices, simcode_map);
+      (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := SimStrongComponent.Block.collectAlgebraicLoops(SimPartition.getBlocks(clockedPartitions), linearLoops, nonlinearLoops, jacobians, simCodeIndices, simcode_map);
       if isSome(daeModeData) then
         SOME(DAE_MODE_DATA(blcks = dae_mode_blcks)) := daeModeData;
         (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := SimStrongComponent.Block.collectAlgebraicLoops(dae_mode_blcks, linearLoops, nonlinearLoops, jacobians, simCodeIndices, simcode_map);
@@ -1171,6 +1178,21 @@ public
       algebraicVars := List.sort(algebraicVars, simVarIndexGreater);
       data := SOME(DAE_MODE_DATA(blcks, NONE(), residualVars, algebraicVars, {}, DaeModeConfig.ALL));
     end create;
+
+    function addNoReturnBlocks
+      "They can use the variables of all partitions, so they come last."
+      input output Option<DaeModeData> data;
+      input list<SimStrongComponent.Block> no_ret;
+    algorithm
+      data := match data
+        local
+          DaeModeData dmd;
+        case SOME(dmd) guard(not listEmpty(no_ret)) algorithm
+          dmd.blcks := listAppend(dmd.blcks, {no_ret});
+        then SOME(dmd);
+        else data;
+      end match;
+    end addNoReturnBlocks;
 
     function addResidualVars
       input DaeModeData data;

@@ -117,6 +117,11 @@ function newRoots
   output Roots roots = ROOTS();
 end newRoots;
 
+function currentRoots
+  "The set that `root` adds to."
+  output Roots roots = ROOTS();
+end currentRoots;
+
 function useRoots
   "Adds to `roots` again, for re-entering a structure built by an earlier run.
    Inlined to nothing in the C compiler."
@@ -133,10 +138,31 @@ algorithm
   annotation(__OpenModelica_EarlyInline = true);
 end root;
 
+function releaseRoots
+  "Empties all sets except `keep`, which becomes the current one. Their cells
+   die with them, and a reference into them outlives the tree by design, so only
+   a caller that knows it is done with them may do this. Inlined to nothing in
+   the C compiler."
+  input Roots keep;
+algorithm
+  annotation(__OpenModelica_EarlyInline = true);
+end releaseRoots;
+
+function numRoots
+  "The number of cells in a set."
+  input Roots roots;
+  output Integer n = 0;
+end numRoots;
+
+function sameRoots
+  "referenceEq is always true for a record without fields."
+  input Roots roots1;
+  input Roots roots2;
+  output Boolean same = true;
+end sameRoots;
+
 function clearRoots
-  "Empties the current set. Its cells die with it, and a reference into them
-   outlives the tree by design, so only a caller that knows it is done with
-   them may do this. Inlined to nothing in the C compiler."
+  "As releaseRoots, without a set to keep."
 algorithm
   annotation(__OpenModelica_EarlyInline = true);
 end clearRoots;

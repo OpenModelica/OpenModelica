@@ -3,8 +3,8 @@
 # been.
 #
 # Linux only for now: elsewhere this would define HAVE_HDF5 on ModelicaMatIO
-# without the Windows and macOS link lines having been checked.
-if(UNIX AND NOT APPLE)
+# without the link lines of the other systems having been checked.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(_om_hdf5_default ON)
 else()
   set(_om_hdf5_default OFF)

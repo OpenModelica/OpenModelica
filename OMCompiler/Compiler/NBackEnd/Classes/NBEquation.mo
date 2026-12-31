@@ -1702,7 +1702,7 @@ public
             rhs         = rhs,
             source      = DAE.emptyElementSource,
             attr        = attr,
-            recordSize  = NONE()
+            recordSize  = Type.complexSize(ty)
           );
         case Type.TUPLE() then RECORD_EQUATION(
             ty          = ty,
@@ -2224,7 +2224,7 @@ public
       algorithm
         e := func(e);
       end apply;
-      Equation old_eq;
+      Equation old_eq, original_eq = eq;
     algorithm
       if Flags.isSet(Flags.DUMP_SIMPLIFY) and not stringEqual(indent, "") then
         print("\n");
@@ -2259,6 +2259,11 @@ public
             eq.lhs := Differentiate.makeZero(eq.ty);
             eq.rhs := Differentiate.makeZero(eq.ty);
           end if;
+        then eq;
+
+        // the evaluated outputs of a function cannot be assigned as a tuple, keep the call
+        case RECORD_EQUATION(lhs = Expression.TUPLE(), rhs = Expression.TUPLE()) algorithm
+          eq.rhs := Util.getOption(Equation.getRHS(original_eq));
         then eq;
 
         case RECORD_EQUATION() algorithm
@@ -2762,7 +2767,9 @@ public
       EquationAttributes attr;
     algorithm
       attr := getAttributes(Pointer.access(eqn_ptr));
-      b := attr.kind == EquationKind.DISCRETE;
+      b := if attr.kind == EquationKind.CLOCKED
+        then not Type.isContinuous(getType(Pointer.access(eqn_ptr)))
+        else attr.kind == EquationKind.DISCRETE;
     end isDiscrete;
 
     function isContinuous extends checkEqn;
@@ -2788,7 +2795,7 @@ public
     algorithm
       b := match eqn
         case RECORD_EQUATION() then Type.isContinuous(eqn.ty);
-        else isContinuous(eqn_ptr);
+        else if isClocked(eqn_ptr) then Type.isContinuous(getType(eqn)) else isContinuous(eqn_ptr);
       end match;
     end isContinousRecordAware;
 
@@ -2823,6 +2830,18 @@ public
         else false;
       end match;
     end isExternalObject;
+
+    // a when-equation with several assignments in the first branch
+    function isGroupedWhen extends checkEqn;
+    protected
+      Equation eqn = Pointer.access(eqn_ptr);
+    algorithm
+      b := match eqn
+        case WHEN_EQUATION()
+          then listLength(eqn.body.when_stmts) > 1 and List.all(eqn.body.when_stmts, WhenStatement.isAssign);
+        else false;
+      end match;
+    end isGroupedWhen;
 
     function isWhenEquation extends checkEqn;
     protected
@@ -3475,6 +3494,10 @@ public
           Expression e1, e2;
           Operator op;
 
+        // an element of a matrix product needs rows and columns of the operands
+        case Expression.BINARY() guard Operator.reduction(exp.operator)
+        then Expression.applySubscripts(subs, exp);
+
         case Expression.BINARY() algorithm
           e1 := if Type.isArray(Expression.typeOf(exp.exp1)) then scalarizeElement(exp.exp1, subs) else exp.exp1;
           e2 := if Type.isArray(Expression.typeOf(exp.exp2)) then scalarizeElement(exp.exp2, subs) else exp.exp2;
@@ -3554,6 +3577,8 @@ public
           Iterator.createLocationReplacements(eqn.iter, listArray(location), replacements);
           // replace iterators, on a copy because map updates nested equation pointers in place
           sliced_eqn := map(copyNested(listHead(eqn.body)), function Replacements.applySimpleExp(replacements = replacements));
+          // x[1 + 5] must become x[6], the form of the cref to solve for
+          sliced_eqn := simplify(sliced_eqn);
           // remove the branches made unreachable by the iterator value, one nesting level at a time
           for i in 1:maxIfDepth(sliced_eqn) loop
             if not isIfEquation(Pointer.create(sliced_eqn)) then break; end if;
@@ -4324,7 +4349,6 @@ public
     end size;
 
     function getType
-      "only works if properly split up"
       input WhenEquationBody body;
       output Type ty;
     algorithm
@@ -4334,6 +4358,9 @@ public
         case {stmt} then WhenStatement.getType(stmt);
         // allow multiple statements for no-return-value when statements
         case _ guard(List.all(list(WhenStatement.getType(st) for st in body.when_stmts), Type.isAny)) then Type.ANY();
+        // the assignments that belong to a tuple assignment in another branch
+        case _ guard(List.all(body.when_stmts, WhenStatement.isAssign))
+          then Type.TUPLE(list(WhenStatement.getType(st) for st in body.when_stmts), NONE());
         else algorithm
           Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because of not properly split up when equation body: " + toString(body)});
         then fail();
@@ -4468,6 +4495,7 @@ public
             UnorderedSet.add(marked, discr_marks);
           end for;
           flat_new := {};
+          acc_condition := Expression.EMPTY(Type.INTEGER());
           for tpl in flat_when loop
             (condition, stmts) := tpl;
             assigns := getAssignments(set, stmts);
@@ -4497,6 +4525,7 @@ public
       // create a when equation for each state
       for state in states loop
         flat_new := {};
+        acc_condition := Expression.EMPTY(Type.INTEGER());
         for tpl in flat_when loop
           (condition, stmts) := tpl;
           // get first reinit - each branch should only have one
@@ -4525,6 +4554,7 @@ public
       end for;
 
       flat_new := {};
+      acc_condition := Expression.EMPTY(Type.INTEGER());
       // collect all statements that are not assign or reinit and combine them
       for tpl in flat_when loop
         (condition, stmts) := tpl;
@@ -4536,15 +4566,15 @@ public
           condition := combineConditions(acc_condition, condition, false);
           acc_condition := Expression.EMPTY(Type.INTEGER());
           flat_new := (condition, stmts) :: flat_new;
-          // create body from flat list and add to new bodies
-          new_body := fromFlatList(flat_new);
-          if isSome(new_body) then
-            bodies := Util.getOption(new_body) :: bodies;
-          end if;
         else
           acc_condition := combineConditions(acc_condition, condition, true);
         end if;
       end for;
+      // create body from flat list and add to new bodies
+      new_body := fromFlatList(flat_new);
+      if isSome(new_body) then
+        bodies := Util.getOption(new_body) :: bodies;
+      end if;
 
       bodies := listReverse(bodies);
     end split;
@@ -4717,7 +4747,33 @@ public
           else ();
         end match;
       end for;
+      assigns := sortAssignments(listReverse(assigns));
     end getAssignments;
+
+    function sortAssignments
+      "Sorts the assignments of a branch, so that a variable is assigned before it is used."
+      input list<WhenStatement> stmts;
+      output list<WhenStatement> sorted = {};
+    protected
+      list<WhenStatement> ready, rest = stmts;
+      list<ComponentRef> unassigned;
+    algorithm
+      if listEmpty(stmts) or List.hasOneElement(stmts) then
+        sorted := stmts;
+        return;
+      end if;
+      while not listEmpty(rest) loop
+        unassigned := List.flatten(list(WhenStatement.assignedCrefs(stmt) for stmt in rest));
+        (ready, rest) := List.splitOnTrue(rest, function WhenStatement.usesNoneOf(crefs = unassigned));
+        if listEmpty(ready) then
+          Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName()
+            + " failed because the equations of a branch of a when-equation depend on each other:\n"
+            + stringDelimitList(list(WhenStatement.toString(stmt, "  ") for stmt in rest), "\n")});
+          fail();
+        end if;
+        sorted := listAppend(sorted, ready);
+      end while;
+    end sortAssignments;
 
     function getFirstReinit
       "returns the first reinit in the list that reinitializes cref"
@@ -4872,6 +4928,62 @@ public
                       else 0;
       end match;
     end size;
+
+    function assignedCrefs
+      input WhenStatement stmt;
+      output list<ComponentRef> crefs;
+    algorithm
+      crefs := match stmt
+        case ASSIGN() then UnorderedSet.toList(Expression.extractCrefs(stmt.lhs));
+        else {};
+      end match;
+    end assignedCrefs;
+
+    function usesNoneOf
+      "True if the right side does not use the current value of one of the variables."
+      input WhenStatement stmt;
+      input list<ComponentRef> crefs;
+      output Boolean b;
+    protected
+      function removePre
+        input output Expression exp;
+      algorithm
+        exp := if Expression.isCallNamed(exp, "pre") then Expression.BOOLEAN(false) else exp;
+      end removePre;
+
+      function isLiteralElement
+        input ComponentRef cref;
+        output Boolean b = List.all(ComponentRef.subscriptsAllFlat(cref), Subscript.isLiteral);
+      end isLiteralElement;
+
+      function overlap
+        input ComponentRef cref1;
+        input ComponentRef cref2;
+        output Boolean b;
+      algorithm
+        b := if ComponentRef.isEqualStrip(cref1, cref2)
+          then ComponentRef.isEqual(cref1, cref2)
+            or not (ComponentRef.hasSubscripts(cref1) and ComponentRef.hasSubscripts(cref2))
+            or not (isLiteralElement(cref1) and isLiteralElement(cref2))
+          else ComponentRef.isPrefix(cref1, cref2) or ComponentRef.isPrefix(cref2, cref1);
+      end overlap;
+
+      function overlapsAny
+        input ComponentRef cref;
+        input list<ComponentRef> crefs;
+        output Boolean b = List.any(crefs, function overlap(cref2 = cref));
+      end overlapsAny;
+
+      Expression rhs;
+    algorithm
+      b := match stmt
+        case ASSIGN()
+          algorithm
+            rhs := Expression.map(stmt.rhs, removePre);
+          then not List.any(UnorderedSet.toList(Expression.extractCrefs(rhs)), function overlapsAny(crefs = crefs));
+        else true;
+      end match;
+    end usesNoneOf;
 
     function isAssign
       input WhenStatement stmt;
@@ -5052,13 +5164,14 @@ public
     end setKind;
 
     function element
-      "the attributes of an element of a record or tuple equation. a discrete element
-      of a continuous equation is discrete, other kinds (e.g. clocked) stay."
+      "the attributes of an element of a record or tuple equation. the type of the
+      element decides if it is discrete or continuous, because a record can have both.
+      other kinds (e.g. clocked) stay."
       input output EquationAttributes attr;
       input Type ty "the type of the element";
     algorithm
-      if attr.kind == EquationKind.CONTINUOUS and Type.isDiscrete(ty) then
-        attr.kind := EquationKind.DISCRETE;
+      if attr.kind == EquationKind.CONTINUOUS or attr.kind == EquationKind.DISCRETE then
+        attr.kind := if Type.isDiscrete(ty) then EquationKind.DISCRETE else EquationKind.CONTINUOUS;
       end if;
     end element;
 

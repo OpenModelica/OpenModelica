@@ -593,6 +593,40 @@ integer_array add_alloc_integer_array(const integer_array a, const integer_array
     return dest;
 }
 
+void add_integer_array_scalar(const integer_array *arr, modelica_integer sc, integer_array *dest)
+{
+    size_t nr_of_elements = base_array_nr_of_elements(*arr);
+    size_t i;
+    for(i = 0; i < nr_of_elements; ++i) {
+        integer_set(dest, i, sc + integer_get(*arr, i));
+    }
+}
+
+integer_array add_alloc_integer_array_scalar(const integer_array arr, modelica_integer sc)
+{
+    integer_array dest;
+    omc_array_alloc_like(&dest, &arr, sizeof(modelica_integer));
+    add_integer_array_scalar(&arr, sc, &dest);
+    return dest;
+}
+
+void sub_scalar_integer_array(modelica_integer sc, const integer_array *arr, integer_array *dest)
+{
+    size_t nr_of_elements = base_array_nr_of_elements(*arr);
+    size_t i;
+    for(i = 0; i < nr_of_elements; ++i) {
+        integer_set(dest, i, sc - integer_get(*arr, i));
+    }
+}
+
+integer_array sub_alloc_scalar_integer_array(modelica_integer sc, const integer_array arr)
+{
+    integer_array dest;
+    omc_array_alloc_like(&dest, &arr, sizeof(modelica_integer));
+    sub_scalar_integer_array(sc, &arr, &dest);
+    return dest;
+}
+
 void sub_integer_array(const integer_array * a, const integer_array * b, integer_array* dest)
 {
     size_t nr_of_elements;
@@ -1031,7 +1065,10 @@ void size_integer_array(const integer_array * a, integer_array* dest)
 modelica_integer scalar_integer_array(const integer_array * a)
 {
     omc_check_return(base_array_ok(a), 0);
-    omc_check_return(base_array_one_element_ok(a), 0);
+    if (!base_array_one_element_ok(a)) {
+        raise_not_scalar_array(a);
+        return 0;
+    }
 
     return integer_get(*a, 0);
 }

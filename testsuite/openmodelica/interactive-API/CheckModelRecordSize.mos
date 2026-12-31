@@ -1,0 +1,28 @@
+// name: CheckModelRecordSize
+// keywords: checkModel record parameter without value array size
+// status: correct
+//
+// The size of the array c depends on a parameter without a value.
+//
+
+loadString("
+record Cell
+  parameter Integer n = 1 annotation(Evaluate = true);
+  parameter Real rc[n] = {0};
+end Cell;
+
+record Stack
+  parameter Integer ns;
+  parameter Cell a;
+  parameter Cell c[ns] = {a for k in 1:ns};
+end Stack;
+"); getErrorString();
+
+regexBool(checkModel(Stack), "Check of Stack completed successfully"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// endResult

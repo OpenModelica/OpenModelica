@@ -967,6 +967,10 @@ The local copy and its synchronisation state are removed. Nothing in the cloud i
         <source>Specify the indexes below to connect to the parts of the connectors.</source>
         <translation>指定下标以的连接器连接。</translation>
     </message>
+    <message>
+        <source>The size of &lt;b&gt;%1&lt;/b&gt; is not known, so the number of connections can not be set. Select one element or declare &lt;b&gt;%1&lt;/b&gt; with a size.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>CreateModelDialog</name>
@@ -3415,6 +3419,12 @@ Select the models for which you want to discard the local translation flag and a
         <translation>平台</translation>
     </message>
     <message>
+        <source>Note: With the target language cranelift, the FMU contains only the native binaries of the selected platforms.
+With wasm-jit, it also contains the WebAssembly binary, and a platform is optional.
+With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Comma separated list of additional platforms</source>
         <translation>附加平台列表（逗号分隔）</translation>
     </message>
@@ -3457,12 +3467,6 @@ Select the models for which you want to discard the local translation flag and a
     <message>
         <source>Note: No native platform is available here, the FMU only contains the WebAssembly binary
 and is exported as FMI 3.0 (fmi-ls-wasm).</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Note: The FMU always contains the WebAssembly binary.
-The listed platforms have a precompiled FMU driver and are added as native binaries.
-With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6801,10 +6805,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>OMSens is not supported on macOS</source>
-        <translation>OMSens 不支持 macOS 系统</translation>
-    </message>
-    <message>
         <source>CRML Testsuite</source>
         <translation>CRML 测试套件</translation>
     </message>
@@ -8282,6 +8282,13 @@ Set the Python executable that has omuq installed in Tools &gt; Options &gt; OMS
     </message>
 </context>
 <context>
+    <name>OutputPlainTextEdit</name>
+    <message>
+        <source>Wrap Lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>Parameter</name>
     <message>
         <source>Edit</source>
@@ -9064,6 +9071,10 @@ Set the value to 0 if you don&apos;t want any delay.</source>
         <translation>间隔：</translation>
     </message>
     <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida, cvode and gbode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>C/C++ Compiler Flags (Optional):</source>
         <translation>C/C++ 编译器选项（可选）：</translation>
     </message>
@@ -9125,10 +9136,6 @@ Can cause high overhead but values will not be missed.</source>
     <message>
         <source>Specifies the embedded server port.</source>
         <translation>只读嵌入式服务器端口。</translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation>在执行事件后激活积分方法的重新启动使用：dassl、ida</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -9239,12 +9246,12 @@ Can cause high overhead but values will not be missed.</source>
         <translation>根查找</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>结束后重启</translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, gbode</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Initial Step Size:</source>
@@ -10166,6 +10173,14 @@ Variability: %4</source>
     <message>
         <source>Open debugger for the equation</source>
         <translation>为方程开启调试器</translation>
+    </message>
+    <message>
+        <source>Show all variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removes the filter of the variables</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>No plot window is active for plotting. Please select a plot window or open a new one.</source>

@@ -2,8 +2,8 @@
 // keywords: NewBackend
 // status: correct
 // The removed initial equations are numbered before the regular ones, and a
-// when-equation with several calls is one entry of the _info.json.
-// -lv LOG_SOLVER makes the C runtime read the _info.json.
+// when-equation with several calls is one entry of the _info.json. OMEdit
+// expects the entries in the order of their indices.
 
 loadString("
 model InfoJsonEquationOrder
@@ -20,17 +20,15 @@ equation
 end InfoJsonEquationOrder;
 "); getErrorString();
 
-setCommandLineOptions("--newBackend"); getErrorString();
-echo(false);
-res := simulate(InfoJsonEquationOrder, simflags="-lv LOG_SOLVER");
-echo(true);
-res.resultFile; getErrorString();
+setCommandLineOptions("--newBackend -d=infoXmlOperations"); getErrorString();
+translateModel(InfoJsonEquationOrder); getErrorString();
+system("grep -o '\"eqIndex\":[0-9]*' InfoJsonEquationOrder_info.json | grep -o '[0-9]*' | sort -n -c -u");
 // Result:
 // true
 // ""
 // true
 // ""
 // true
-// "InfoJsonEquationOrder_res.mat"
 // ""
+// 0
 // endResult

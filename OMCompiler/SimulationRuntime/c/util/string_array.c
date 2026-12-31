@@ -143,6 +143,11 @@ void omc_string_array_copy_data(const string_array source, string_array *dest)
     size_t i, nr_of_elements;
 
     omc_check(base_array_ok(&source));
+    // A member of a new record in generic_array_alloc_copy.
+    if (!dest->dim_size) {
+        omc_string_array_alloc_copy(source, dest);
+        return;
+    }
     omc_check(base_array_ok(dest));
 
     nr_of_elements = base_array_nr_of_elements(source);
@@ -635,7 +640,10 @@ void size_string_array(const string_array * a, integer_array* dest)
 modelica_string scalar_string_array(const string_array * a)
 {
     omc_check_return(base_array_ok(a), NULL);
-    omc_check_return(base_array_one_element_ok(a), NULL);
+    if (!base_array_one_element_ok(a)) {
+        raise_not_scalar_array(a);
+        return NULL;
+    }
 
     return string_get(*a, 0);
 }

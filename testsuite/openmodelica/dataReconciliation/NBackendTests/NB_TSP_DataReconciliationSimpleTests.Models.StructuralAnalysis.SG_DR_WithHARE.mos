@@ -2,12 +2,6 @@
 // keywords: extraction algorithm
 // status:   correct
 // teardown_command: rm -rf TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR_WithHARE TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR_WithHARE_* Reconciled_TSP_DataReconciliationSimpleTests_Models_StructuralAnalysis_SG_DR_WithHARE.mo TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR_WithHARE.html
-//
-// TODO: fails in NSimCode because a tuple equation is not solved:
-//   NSimStrongComponent.Block.createEquation failed with status Solve.UNPROCESSED for
-//   (GV.staticDrum.lsat, GV.staticDrum.vsat) = ThermoSysPro.Properties.WaterSteam.IF97.Water_sat_P(GV.staticDrum.P)
-// The extraction algorithm and its verification succeed, the failure comes later in
-// the new backend.
 
 setCommandLineOptions("--newBackend");
 getErrorString();
@@ -2066,9 +2060,15 @@ getErrorString();
 //  Set_S has 63 equations and 63 variables
 //
 // record SimulationResult
-//     resultFile = "",
+//     resultFile = "TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR_WithHARE_res.mat",
 //     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR_WithHARE', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/SG_DR_WithHARE_OS.csv -variableFilter=.*'",
-//     messages = "Failed to build model: TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR_WithHARE"
+//     messages = "LOG_STDOUT        | warning | Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// LOG_STDOUT        | info    | DataReconciliation Starting!
+// LOG_STDOUT        | info    | TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR_WithHARE
+// LOG_STDOUT        | info    | DataReconciliation Completed!
+// "
 // end SimulationResult;
 // "[TSP_DataReconciliationSimpleTests 4.0.0-master/Components/BoundaryConditions/SourcePQ.mo:27:3-28:82:writable] Warning: Connector C is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
 // [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/BoundaryConditions/Sink.mo:17:3-18:84:writable] Warning: Connector C is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
@@ -2139,10 +2139,18 @@ getErrorString();
 // [Modelica 4.1.0+maint.om/Media/Water/IF97_Utilities.mo:6568:5-6568:38:writable] Warning: Variable $fDER_d_vap of the generated function $fDER0.Modelica.Media.Water.IF97_Utilities.waterBaseProp_ph will be initialized to 0.0 because it could not be proven that it is always assigned before it is used.
 // [Modelica 4.1.0+maint.om/Media/Water/IF97_Utilities.mo:6579:5-6580:67:writable] Warning: Variable $fDER_t1 of the generated function $fDER0.Modelica.Media.Water.IF97_Utilities.waterBaseProp_ph will be initialized to 0.0 because it could not be proven that it is always assigned before it is used.
 // [Modelica 4.1.0+maint.om/Media/Water/IF97_Utilities.mo:6581:5-6582:67:writable] Warning: Variable $fDER_t2 of the generated function $fDER0.Modelica.Media.Water.IF97_Utilities.waterBaseProp_ph will be initialized to 0.0 because it could not be proven that it is always assigned before it is used.
-// Error: Internal error NSimStrongComponent.Block.createEquation failed with status Solve.UNPROCESSED for
-// [TUPL] (14) (GV.staticDrum.lsat, GV.staticDrum.vsat) = ThermoSysPro.Properties.WaterSteam.IF97.Water_sat_P(GV.staticDrum.P); ($RES_AUX_164)
+// "
+// "Variable to be Estimated ,Initial Measured Value ,Estimated Value ,Initial Uncertainty ,Estimated Uncertainty,Result of Local Test ,Local Quality  ,
+// GV.Puit_purge.Q,5,5,0.5,0.5,TRUE,5.20758e-08,
+// GV.staticDrum.Cth.W,1e+09,9.81051e+08,1e+12,9.3861e+06,TRUE,1.89494e-05,
+// GV.singularPressureLoss_ARE.C1.h,980000,976493,1e+07,4625.35,TRUE,0.000350707,
+// GV.singularPressureLoss_ARE.T,500,500,1,1,TRUE,3.97828e-07,
+// GV.Puit_VVP.C.P,6.8e+06,6.8e+06,100000,99999.6,TRUE,3.0122e-05,
+// GV.Source_ARE.C.P,7e+06,7e+06,100000,99999.6,TRUE,3.06017e-05,
+// GV.Source_ARE.Q,550,550,5,5,TRUE,1.83075e-06,
+// GV.singularPressureLoss_ARE.K,650,299.157,100000,396.374,TRUE,0.00350846,
+// GV.staticDrum.x,1,1,1e-06,1e-06,TRUE,0,
+// GV.singularPressureLoss_VVP.K,11,11,3.6,3.6,TRUE,9.29655e-06,
 // "
 // ""
-// "Error: Error opening file: TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR_WithHARE_Outputs.csv: No such file or directory.
-// "
 // endResult

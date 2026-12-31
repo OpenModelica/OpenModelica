@@ -109,33 +109,39 @@ pub(crate) fn model_name_prefix(sc: &SimCode::SimCode) -> ArcStr {
     System::makeC89Identifier(sc.fileNamePrefix.clone())
 }
 
+pub(crate) fn function_name_part(name: &str) -> ArcStr {
+    let name = if name.starts_with('\'') {
+        name.replace('_', "__")
+    } else {
+        name.replace('.', "_").replace('_', "__")
+    };
+    System::unquoteIdentifier(name.into())
+}
+
 /// The path with underscores between the components. Dots in a component
 /// become underscores, except in a quoted one: there they are part of the
 /// name and unquoteIdentifier replaces them.
 pub(crate) fn underscore_path(mut path: &Path) -> String {
-    fn push(s: &mut String, name: &str) {
-        let name = if name.starts_with('\'') {
-            name.replace('_', "__")
-        } else {
-            name.replace('.', "_").replace('_', "__")
-        };
-        s.push_str(&System::unquoteIdentifier(name.into()));
-    }
     let mut s = String::new();
     loop {
         match path {
             Path::QUALIFIED { name, path: p } => {
-                push(&mut s, name);
+                s.push_str(&function_name_part(name));
                 s.push('_');
                 path = p;
             }
             Path::IDENT { name } => {
-                push(&mut s, name);
+                s.push_str(&function_name_part(name));
                 return s;
             }
             Path::FULLYQUALIFIED { path: p } => path = p,
         }
     }
+}
+
+/// A member of a record in C.
+pub(crate) fn record_member(record: &str, name: &ArcStr) -> String {
+    cat!(record, "._", System::unquoteIdentifier(name.clone()))
 }
 
 pub(crate) fn flag(f: &Flags::DebugFlag) -> Result<bool> {

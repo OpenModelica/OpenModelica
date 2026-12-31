@@ -302,9 +302,6 @@ impl Dumper<'_> {
                 self.push("(");
                 self.exp(expr, delim)?;
                 self.push(" for ");
-                if matches!(reductionInfo.iterType, Absyn::ReductionIterType::THREAD) {
-                    self.push("threaded ");
-                }
                 self.list(iterators, ", ", |d, it| {
                     d.push(&it.id);
                     if let Some(guard) = &it.guardExp {
@@ -424,7 +421,6 @@ impl Dumper<'_> {
             O::GREATEREQ { .. } => (">=", ">="),
             O::EQUAL { .. } => ("==", "=="),
             O::NEQUAL { .. } => ("<>", "<>"),
-            O::USERDEFINED { .. } => ("USERDEFINED", "USERDEFINED"),
         };
         if self.typeinfo { typed } else { plain }
     }

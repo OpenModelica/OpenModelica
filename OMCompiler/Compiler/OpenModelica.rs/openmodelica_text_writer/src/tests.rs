@@ -64,7 +64,15 @@ fn modelica_lines_become_line_directives() {
         "a\n/*#modelicaLine [M.mo:7:3-8:9]*/\nb\n/*#endModelicaLine*/\nc\n",
         "M.c",
     );
-    let (head, rest) = s.split_once("#endif\n").unwrap();
-    assert!(head.contains("#define OMC_FILE \"M.c\""));
-    assert_eq!(rest, "a\n#line 7 \"M.mo\"\nb\n#line 9 OMC_FILE\nc\n");
+    assert_eq!(s, "a\n#line 7 \"M.mo\"\nb\n#line 5 \"M.c\"\nc\n");
+}
+
+#[test]
+fn modelica_line_files_may_contain_colons() {
+    let file = if cfg!(windows) { "C:/m/a:b/M.mo" } else { "/m/a:b/M.mo" };
+    let s = convert_lines(
+        &format!("/*#modelicaLine [{file}:7:3-8:9]*/\nb\n/*#endModelicaLine*/\n"),
+        "M.c",
+    );
+    assert!(s.contains(&format!("#line 7 \"{file}\"\nb\n")));
 }

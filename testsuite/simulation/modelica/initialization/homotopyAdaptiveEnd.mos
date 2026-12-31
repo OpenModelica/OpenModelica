@@ -1,0 +1,48 @@
+// name:     homotopyAdaptiveEnd
+// keywords: homotopy, initialization, adaptive
+// status:   correct
+//
+// The path of the adaptive homotopy methods ends at lambda = 1, also if the
+// corrector goes beyond it. The other initial equations use this solution.
+//
+
+loadString("package homotopyAdaptiveEnd
+  model Global
+    parameter Real p(fixed = false);
+    Real x(start = 1000);
+    Real z;
+  equation
+    homotopy(exp(50*x) - 1, 10*(x - 10)) = 0;
+    der(z) = 0;
+  initial equation
+    p = x + 1;
+    z = x + 2;
+    annotation(__OpenModelica_commandLineOptions = \"--homotopyApproach=adaptiveGlobal\");
+  end Global;
+
+  model Local
+    extends Global;
+    annotation(__OpenModelica_commandLineOptions = \"--homotopyApproach=adaptiveLocal\");
+  end Local;
+end homotopyAdaptiveEnd;"); getErrorString();
+
+echo(false);
+simulate(homotopyAdaptiveEnd.Global, simflags = "-homotopyOnFirstTry");
+ok1 := abs(val(x, 0.0)) < 1e-9 and abs(val(p, 0.0) - 1) < 1e-9 and abs(val(z, 0.0) - 2) < 1e-9;
+simulate(homotopyAdaptiveEnd.Local, simflags = "-homotopyOnFirstTry");
+ok2 := abs(val(x, 0.0)) < 1e-9 and abs(val(p, 0.0) - 1) < 1e-9 and abs(val(z, 0.0) - 2) < 1e-9;
+simulate(homotopyAdaptiveEnd.Global, simflags = "-homotopyOnFirstTry -homBacktraceStrategy=orthogonal");
+ok3 := abs(val(x, 0.0)) < 1e-9 and abs(val(p, 0.0) - 1) < 1e-9 and abs(val(z, 0.0) - 2) < 1e-9;
+echo(true);
+ok1;
+ok2;
+ok3;
+
+// Result:
+// true
+// ""
+// true
+// true
+// true
+// true
+// endResult

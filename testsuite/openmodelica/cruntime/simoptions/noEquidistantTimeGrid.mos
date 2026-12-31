@@ -1,0 +1,36 @@
+// name:     noEquidistantTimeGrid
+// keywords: solver, noEquidistantTimeGrid, ida, cvode, dassl
+// status: correct
+// teardown_command: rm -rf noEquidistantTimeGridModel*
+//
+// Each step is one output point, and the last point is at the stop time.
+//
+loadString("
+model noEquidistantTimeGridModel
+  Real x(start=1, fixed=true);
+equation
+  der(x) = -x;
+end noEquidistantTimeGridModel;"); getErrorString();
+buildModel(noEquidistantTimeGridModel, stopTime=1.0); getErrorString();
+echo(false);
+simulate(noEquidistantTimeGridModel, resimulateExecutable="noEquidistantTimeGridModel", simflags="-s=ida -noEquidistantTimeGrid");
+n1 := readSimulationResultSize("noEquidistantTimeGridModel_res.mat"); x1 := val(x, 1.0);
+simulate(noEquidistantTimeGridModel, resimulateExecutable="noEquidistantTimeGridModel", simflags="-s=cvode -noEquidistantTimeGrid");
+n2 := readSimulationResultSize("noEquidistantTimeGridModel_res.mat"); x2 := val(x, 1.0);
+simulate(noEquidistantTimeGridModel, resimulateExecutable="noEquidistantTimeGridModel", simflags="-s=dassl -noEquidistantTimeGrid");
+n3 := readSimulationResultSize("noEquidistantTimeGridModel_res.mat"); x3 := val(x, 1.0);
+echo(true);
+{n > 20 and n < 60 for n in {n1, n2, n3}};
+{abs(xi - 0.367879) < 1e-4 for xi in {x1, x2, x3}};
+getErrorString();
+
+// Result:
+// true
+// ""
+// {"noEquidistantTimeGridModel", "noEquidistantTimeGridModel_init.bin"}
+// ""
+// true
+// {true, true, true}
+// {true, true, true}
+// ""
+// endResult

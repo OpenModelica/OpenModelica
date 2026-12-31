@@ -1,0 +1,50 @@
+// name: inlinedNoInputs
+// keywords: NewBackend, inline, function without inputs
+// status: correct
+// cflags: --newBackend
+// teardown_command: rm -rf InlinedNoInputs*
+//
+// Functions without inputs that are inlined.
+
+loadString("
+model InlinedNoInputs
+  impure function count
+    output Integer n;
+  algorithm
+    n := 3;
+  end count;
+  impure function twice
+    output Real r;
+  protected
+    Integer n = count();
+  algorithm
+    r := 2*n;
+  end twice;
+  parameter Integer k = count();
+  Real x(start = 0, fixed = true);
+  discrete Real d(start = 0, fixed = true);
+equation
+  der(x) = k;
+  when time > 0.5 then
+    d = twice() + count();
+  end when;
+end InlinedNoInputs;
+"); getErrorString();
+simulate(InlinedNoInputs); getErrorString();
+val(x, 1.0);
+val(d, 1.0);
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "InlinedNoInputs_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'InlinedNoInputs', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.9999999999999982
+// 9.0
+// endResult

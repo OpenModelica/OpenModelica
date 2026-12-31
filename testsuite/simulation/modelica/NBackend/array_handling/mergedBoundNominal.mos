@@ -1,0 +1,107 @@
+// name: mergedBoundNominal
+// keywords: NewBackend mergeComponents nominal min
+// status: correct
+// cflags: --newBackend -d=mergeComponents
+// teardown_command: rm -f mergedBoundNominal_*
+//
+// The elements of a merged array variable get the nominal and min
+// attributes that depend on parameters, also on parameters that are
+// computed from other parameters. Scalarized code sets them in one loop
+// per array, code that is not scalarized sets the attribute arrays.
+
+loadString("
+model Load
+  parameter Real SBase = 1e8;
+  final parameter Real PMax = 10*SBase;
+  Real P(nominal = SBase, min = -PMax, start = 1e8);
+  Real U(nominal = 1e4, start = 1e4);
+equation
+  P*U = 2e12;
+  U^2 + P*1e-4 = 1.0002e8;
+end Load;
+
+model mergedBoundNominal
+  Load l1(SBase = 1e8);
+  Load l2(SBase = 2e8);
+  Load l3(SBase = 3e8);
+end mergedBoundNominal;
+"); getErrorString();
+simulate(mergedBoundNominal, stopTime = 0, simflags = "-lv=LOG_INIT_V"); getErrorString();
+setCommandLineOptions("--simCodeScalarize=false"); getErrorString();
+simulate(mergedBoundNominal, stopTime = 0, simflags = "-lv=LOG_INIT_V"); getErrorString();
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "mergedBoundNominal_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'mergedBoundNominal', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-lv=LOG_INIT_V'",
+//     messages = "LOG_INIT          | info    | ### START INITIALIZATION ###
+// LOG_INIT          | info    | updating min-values
+// LOG_INIT_V        | info    | $Load1[1].P(min=-1e+09)
+// LOG_INIT_V        | info    | $Load1[2].P(min=-2e+09)
+// LOG_INIT_V        | info    | $Load1[3].P(min=-3e+09)
+// LOG_INIT          | info    | updating max-values
+// LOG_INIT          | info    | updating nominal-values
+// LOG_INIT_V        | info    | $Load1[1].P(nominal=1e+08)
+// LOG_INIT_V        | info    | $Load1[2].P(nominal=2e+08)
+// LOG_INIT_V        | info    | $Load1[3].P(nominal=3e+08)
+// LOG_INIT          | info    | updating primary start-values
+// LOG_INIT          | info    | initialization method: symbolic        [solves the initialization problem symbolically - default]
+// LOG_INIT_V        | info    | parameter values
+// |                 | |       | | real parameters
+// |                 | |       | | | [1] parameter Real $Load1[1].SBase(start=1e+08, fixed=true) = 1e+08
+// |                 | |       | | | [2] parameter Real $Load1[2].SBase(start=2e+08, fixed=true) = 2e+08
+// |                 | |       | | | [3] parameter Real $Load1[3].SBase(start=3e+08, fixed=true) = 3e+08
+// |                 | |       | | | [4] parameter Real $Load1[1].PMax(start=0, fixed=true) = 1e+09
+// |                 | |       | | | [5] parameter Real $Load1[2].PMax(start=0, fixed=true) = 2e+09
+// |                 | |       | | | [6] parameter Real $Load1[3].PMax(start=0, fixed=true) = 3e+09
+// LOG_SOTI          | info    | ### SOLUTION OF THE INITIALIZATION ###
+// |                 | |       | | other real variables
+// |                 | |       | | | [1] Real $Load1[1].P(start=1e+08, nominal=1e+08) = 2e+08 (pre: 1e+08)
+// |                 | |       | | | [2] Real $Load1[2].P(start=1e+08, nominal=2e+08) = 2e+08 (pre: 1e+08)
+// |                 | |       | | | [3] Real $Load1[3].P(start=1e+08, nominal=3e+08) = 2e+08 (pre: 1e+08)
+// |                 | |       | | | [4] Real $Load1[1].U(start=10000, nominal=10000) = 10000 (pre: 10000)
+// |                 | |       | | | [5] Real $Load1[2].U(start=10000, nominal=10000) = 10000 (pre: 10000)
+// |                 | |       | | | [6] Real $Load1[3].U(start=10000, nominal=10000) = 10000 (pre: 10000)
+// LOG_INIT          | info    | ### END INITIALIZATION ###
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "mergedBoundNominal_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'mergedBoundNominal', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-lv=LOG_INIT_V'",
+//     messages = "LOG_INIT          | info    | ### START INITIALIZATION ###
+// LOG_INIT          | info    | updating min-values
+// LOG_INIT_V        | info    | $Load1.P(min={-1e+09, -2e+09, -3e+09})
+// LOG_INIT          | info    | updating max-values
+// LOG_INIT          | info    | updating nominal-values
+// LOG_INIT_V        | info    | $Load1.P(nominal={1e+08, 2e+08, 3e+08})
+// LOG_INIT          | info    | updating primary start-values
+// LOG_INIT          | info    | initialization method: symbolic        [solves the initialization problem symbolically - default]
+// LOG_INIT_V        | info    | parameter values
+// |                 | |       | | real parameters
+// |                 | |       | | | [1] parameter Real $Load1.SBase[1](start=1e+08, fixed=true) = 1e+08
+// |                 | |       | | | [2] parameter Real $Load1.SBase[2](start=2e+08, fixed=true) = 2e+08
+// |                 | |       | | | [3] parameter Real $Load1.SBase[3](start=3e+08, fixed=true) = 3e+08
+// |                 | |       | | | [4] parameter Real $Load1.PMax[1](start=0, fixed=true) = 1e+09
+// |                 | |       | | | [5] parameter Real $Load1.PMax[2](start=0, fixed=true) = 2e+09
+// |                 | |       | | | [6] parameter Real $Load1.PMax[3](start=0, fixed=true) = 3e+09
+// LOG_SOTI          | info    | ### SOLUTION OF THE INITIALIZATION ###
+// |                 | |       | | other real variables
+// |                 | |       | | | [1] Real $Load1.P[1](start=1e+08, nominal=1e+08) = 2e+08 (pre: 1e+08)
+// |                 | |       | | | [2] Real $Load1.P[2](start=1e+08, nominal=2e+08) = 2e+08 (pre: 1e+08)
+// |                 | |       | | | [3] Real $Load1.P[3](start=1e+08, nominal=3e+08) = 2e+08 (pre: 1e+08)
+// |                 | |       | | | [4] Real $Load1.U[1](start=10000, nominal=10000) = 10000 (pre: 10000)
+// |                 | |       | | | [5] Real $Load1.U[2](start=10000, nominal=10000) = 10000 (pre: 10000)
+// |                 | |       | | | [6] Real $Load1.U[3](start=10000, nominal=10000) = 10000 (pre: 10000)
+// LOG_INIT          | info    | ### END INITIALIZATION ###
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// endResult

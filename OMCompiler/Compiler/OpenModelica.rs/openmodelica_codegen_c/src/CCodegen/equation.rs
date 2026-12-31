@@ -2,23 +2,29 @@
 
 use super::prelude::*;
 
+/// The base and sub-clock of an equation in a clocked partition.
+pub(crate) type Clock = Option<(u32, u32)>;
+
+/// The indexes that `interval()` and `firstTick()` use.
+pub(crate) fn clock_indexes(clock: Clock) -> W {
+    match clock {
+        Some((base, sub)) => txt!(
+            "const int baseClockIndex = ", base, ";\n"
+            "const int subClockIndex = ", sub, ";"
+        ),
+        None => W::buffer(),
+    }
+}
+
 /// Not for a SES_RESIDUAL.
-pub(crate) fn equation_impl(
-    w: &mut W,
-    base_idx: i32,
-    sub_idx: i32,
-    eq: &Ref<Eq>,
-    ctx: &Context,
-    prefix: &str,
-) -> Result<()> {
-    equation_impl2(w, base_idx, sub_idx, eq, ctx, prefix, false, false)
+pub(crate) fn equation_impl(w: &mut W, clock: Clock, eq: &Ref<Eq>, ctx: &Context, prefix: &str) -> Result<()> {
+    equation_impl2(w, clock, eq, ctx, prefix, false, false)
 }
 
 /// Not for a SES_RESIDUAL.
 pub(crate) fn equation_impl2(
     w: &mut W,
-    base_idx: i32,
-    sub_idx: i32,
+    clock: Clock,
     eq: &Ref<Eq>,
     ctx: &Context,
     prefix: &str,
@@ -80,6 +86,7 @@ pub(crate) fn equation_impl2(
                         &mut Decls::new(&mut l.vars, &mut l.frees, &mut W::buffer()),
                         &mut l.aux,
                         prefix,
+                        clock,
                     )?;
                 }
                 Eq::SES_ALGORITHM { .. } | Eq::SES_INVERSE_ALGORITHM { .. } => {
@@ -112,7 +119,7 @@ pub(crate) fn equation_impl2(
                 }
                 Eq::SES_MIXED { .. } => {
                     let mut eqs = W::buffer();
-                    let res = text(|w| equation_mixed(w, eq, ctx, &mut eqs, prefix))?;
+                    let res = text(|w| equation_mixed(w, eq, ctx, &mut eqs, prefix, clock))?;
                     wr!(x; &eqs, &res);
                 }
                 Eq::SES_FOR_LOOP { .. } => {
@@ -148,16 +155,7 @@ pub(crate) fn equation_impl2(
                 _ => {}
             }
             wr!(l.vars; add_roots_temp_array()?);
-            let base_clock_index = if base_idx >= 0 {
-                cat!("const int baseClockIndex = ", base_idx, ";")
-            } else {
-                String::new()
-            };
-            let sub_clock_index = if sub_idx >= 0 {
-                cat!("const int subClockIndex = ", sub_idx, ";")
-            } else {
-                String::new()
-            };
+            let clock_indexes = clock_indexes(clock);
             match &**eq {
                 Eq::SES_LINEAR {
                     lSystem: _,
@@ -179,8 +177,7 @@ pub(crate) fn equation_impl2(
                         symbol_name(prefix, "eqFunction"), "_", &ix, "(DATA *data, threadData_t *threadData)\n"
                         "{\n",
                         in 2 {
-                            &base_clock_index, SNL,
-                            &sub_clock_index, SNL,
+                            &clock_indexes, SNL,
                             "const int equationIndexes[2] = {1,", &ix, "};\n",
                             &l.vars, SNL,
                             @equation_with_profile(&ix, x.str()), SNL,
@@ -197,8 +194,7 @@ pub(crate) fn equation_impl2(
                         symbol_name(prefix, "eqFunction"), "_", ix2, "(DATA *data, threadData_t *threadData)\n"
                         "{\n",
                         in 2 {
-                            &base_clock_index, SNL,
-                            &sub_clock_index, SNL,
+                            &clock_indexes, SNL,
                             "const int equationIndexes[2] = {1,", ix2, "};\n",
                             &l.vars, SNL,
                             @equation_with_profile(&istr(ix2), x2.str()), SNL,
@@ -221,8 +217,7 @@ pub(crate) fn equation_impl2(
                             "(DATA *data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian)\n"
                             "{\n",
                             in 2 {
-                                &base_clock_index, SNL,
-                                &sub_clock_index, SNL,
+                                &clock_indexes, SNL,
                                 "const int equationIndexes[2] = {1,", &ix, "};\n",
                                 &l.vars, SNL,
                                 @equation_with_profile(&ix, x.str()), SNL,
@@ -242,8 +237,7 @@ pub(crate) fn equation_impl2(
                             symbol_name(prefix, "eqFunction"), "_", &ix, "(DATA *data, threadData_t *threadData)\n"
                             "{\n",
                             in 2 {
-                                &base_clock_index, SNL,
-                                &sub_clock_index, SNL,
+                                &clock_indexes, SNL,
                                 "const int equationIndexes[2] = {1,", &ix, "};\n",
                                 &l.vars, SNL,
                                 @equation_with_profile(&ix, x.str()), SNL,
@@ -304,11 +298,7 @@ pub(crate) fn equations_call(
         } else {
             "DATA*, threadData_t*"
         };
-        let params = if let Context::JACOBIAN_CONTEXT { .. } = ctx {
-            "DATA *data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian"
-        } else {
-            "DATA *data, threadData_t *threadData"
-        };
+        let params = equation_params(ctx);
         let calls = text(|w| {
             w.try_lines(L::partition(eqs.clone(), 500)?.iter(), |w, part| {
                 let chunk = cat!(symbol_name(prefix, "eqChunk"), "_", System::tmpTickIndex(2));
@@ -384,7 +374,16 @@ pub(crate) fn equation_with_profile(w: &mut W, index: &str, body: &str) -> Resul
     Ok(())
 }
 
-pub(crate) fn equation_forward(eq: &Ref<Eq>, prefix: &str) -> Result<String> {
+/// The parameters of the equation functions in the context.
+fn equation_params(ctx: &Context) -> &'static str {
+    if let Context::JACOBIAN_CONTEXT { .. } = ctx {
+        "DATA *data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian"
+    } else {
+        "DATA *data, threadData_t *threadData"
+    }
+}
+
+pub(crate) fn equation_forward(eq: &Ref<Eq>, prefix: &str, ctx: &Context) -> Result<String> {
     if let Eq::SES_ALGORITHM { statements, .. } = &**eq
         && statements.is_empty()
     {
@@ -396,33 +395,26 @@ pub(crate) fn equation_forward(eq: &Ref<Eq>, prefix: &str) -> Result<String> {
             symbol_name(prefix, "eqFunction"),
             "_",
             &ix,
-            "(DATA* data, threadData_t *threadData);"
+            "(",
+            equation_params(ctx),
+            ");"
         ))
     }
 }
 
 /// The calls of `evaluateDAEResiduals`, with one test for equations that have
 /// the same stages: in most evaluations most equations are skipped.
-pub(crate) fn dae_mode_calls(w: &mut W, eqs: &List<Ref<Eq>>, prefix: &str) -> Result<()> {
-    let mut open: Option<(String, &str)> = None;
-    for eq in eqs.iter() {
-        if matches!(&**eq, Eq::SES_ALGORITHM { statements, .. } if statements.is_empty()) {
-            continue;
+pub(crate) fn dae_mode_calls(w: &mut W, groups: &[U::DaeModeGroup], prefix: &str) -> Result<()> {
+    for group in groups {
+        let stages = std::format!("(0x{:x} & currentEvalStage)", group.stages);
+        wr!(w; "if (", &stages, when (group.discrete) { " && currentEvalStage == EVAL_DISCRETE" }, ") {\n");
+        for eq in &group.equations {
+            let ix = equation_index_general(eq)?;
+            let body = cat!(symbol_name(prefix, "eqFunction"), "_", &ix, "(data, threadData);");
+            wr!(w; in 2 { @equation_with_profile(&ix, &body), SNL });
         }
-        let test = (sim_eq_attr_eval(eq)?, sim_eq_attr_is_discrete_kind(eq)?);
-        if open.as_ref() != Some(&test) {
-            wr!(w;
-                when (open.is_some()) { "}\n" },
-                &test.0, SNL,
-                "if ((evalStages & currentEvalStage) && !((currentEvalStage!=EVAL_DISCRETE)?(", test.1, "):0)) {\n"
-            );
-            open = Some(test);
-        }
-        let ix = equation_index_general(eq)?;
-        let body = cat!(symbol_name(prefix, "eqFunction"), "_", &ix, "(data, threadData);");
-        wr!(w; in 2 { @equation_with_profile(&ix, &body), SNL });
+        wr!(w; "}\n");
     }
-    wr!(w; when (open.is_some()) { "}\n" });
     Ok(())
 }
 
@@ -608,7 +600,22 @@ pub(crate) fn equation_array_call_assign(w: &mut W, eq: &Ref<Eq>, ctx: &Context,
             if F::crefSubIsScalar(componentRef)? && CR::isStartCref(componentRef) {
                 let scatter =
                     text(|w| start_array_scatter(w, componentRef, &exp_type_from_exp_short(exp)?, &exp_part, d))?;
-                let txt_ = txt!(&pre, SNL, &scatter);
+                // like a scalar start value, it is the value of the variable too
+                let var = Expression::makeCrefExp(CR::popCref(componentRef.clone()), CR::crefTypeFull(componentRef)?)?;
+                let dest = dae_exp_cref_lhs(&var, ctx, &mut pre, d, false)?;
+                let txt_ = txt!(
+                    &pre,
+                    SNL,
+                    &scatter,
+                    SNL,
+                    "if (!OMC_ERROR_RAISED()) ",
+                    exp_type_from_exp_short(exp)?,
+                    "_array_copy_data(",
+                    &exp_part,
+                    ", ",
+                    &dest,
+                    ");"
+                );
                 skip_start_equation(w, componentRef, &txt_)?;
             } else {
                 if F::crefSubIsScalar(componentRef)? {
@@ -1192,7 +1199,16 @@ pub(crate) fn when_operators(w: &mut W, when_ops: &List<WhenOperator>, ctx: &Con
                         when (!Util::isCIdentifier(ArcStr::from(&*exp_part))) { &exp_part, ";" }
                     );
                 }
-                _ => {}
+                WhenOperator::ASSIGN { left, right, .. } => {
+                    wr!(w;
+                        error(
+                            &cat!(
+                                "No runtime support for this assignment in a when-equation: ", exp_str(left)?, " = ",
+                                exp_str(right)?
+                            )
+                        )?
+                    );
+                }
             }
             Ok(())
         })
@@ -1258,6 +1274,7 @@ pub(crate) fn equation_if_equation_assign(
     d: &mut Decls,
     eqns_decls: &mut W,
     prefix: &str,
+    clock: Clock,
 ) -> Result<()> {
     if let Eq::SES_IFEQUATION {
         ifbranches, elsebranch, ..
@@ -1267,7 +1284,7 @@ pub(crate) fn equation_if_equation_assign(
         let if_equation = text(|w| {
             w.try_iter_idx(ifbranches.iter(), 0, "\n", |w, index0, (e, eqns)| {
                 let condition = dae_exp(e, ctx, &mut pre, &mut Decls::new(d.vars, d.frees, eqns_decls))?;
-                eqns_decls.try_lines(eqns.iter(), |w, eqn| equation_impl(w, -1, -1, eqn, ctx, prefix))?;
+                eqns_decls.try_lines(eqns.iter(), |w, eqn| equation_impl(w, clock, eqn, ctx, prefix))?;
                 match index0 {
                     0 => {
                         wr!(w; "if(", &condition, ")");
@@ -1285,7 +1302,7 @@ pub(crate) fn equation_if_equation_assign(
                 Ok(())
             })
         })?;
-        eqns_decls.try_lines(elsebranch.iter(), |w, eqn| equation_impl(w, -1, -1, eqn, ctx, prefix))?;
+        eqns_decls.try_lines(elsebranch.iter(), |w, eqn| equation_impl(w, clock, eqn, ctx, prefix))?;
         wr!(w;
             &pre, SNL,
             &if_equation, "else\n"
@@ -1295,74 +1312,4 @@ pub(crate) fn equation_if_equation_assign(
         );
     }
     Ok(())
-}
-
-pub(crate) fn sim_eq_attr_is_discrete_kind(eq: &Ref<Eq>) -> Result<&'static str> {
-    match &**eq {
-        Eq::SES_RESIDUAL { eqAttr, .. }
-        | Eq::SES_FOR_RESIDUAL { eqAttr, .. }
-        | Eq::SES_GENERIC_RESIDUAL { eqAttr, .. }
-        | Eq::SES_SIMPLE_ASSIGN { eqAttr, .. }
-        | Eq::SES_SIMPLE_ASSIGN_CONSTRAINTS { eqAttr, .. }
-        | Eq::SES_ARRAY_CALL_ASSIGN { eqAttr, .. }
-        | Eq::SES_RESIZABLE_ASSIGN { eqAttr, .. }
-        | Eq::SES_GENERIC_ASSIGN { eqAttr, .. }
-        | Eq::SES_ENTWINED_ASSIGN { eqAttr, .. }
-        | Eq::SES_IFEQUATION { eqAttr, .. }
-        | Eq::SES_ALGORITHM { eqAttr, .. }
-        | Eq::SES_LINEAR { eqAttr, .. }
-        | Eq::SES_NONLINEAR { eqAttr, .. }
-        | Eq::SES_MIXED { eqAttr, .. }
-        | Eq::SES_WHEN { eqAttr, .. }
-        | Eq::SES_FOR_LOOP { eqAttr, .. } => eq_attribute_is_discrete_kind(eqAttr),
-        Eq::SES_ALIAS { .. } => Ok("0"),
-        _ => Ok(""),
-    }
-}
-
-pub(crate) fn eq_attribute_is_discrete_kind(eq_att: &BackendDAE::EquationAttributes) -> Result<&'static str> {
-    eq_is_discrete_kind(&eq_att.kind)
-}
-
-pub(crate) fn eq_is_discrete_kind(eq_kind: &BackendDAE::EquationKind) -> Result<&'static str> {
-    if let BackendDAE::EquationKind::DISCRETE_EQUATION { .. } = eq_kind {
-        Ok("1")
-    } else {
-        Ok("0")
-    }
-}
-
-pub(crate) fn sim_eq_attr_eval(eq: &Ref<Eq>) -> Result<String> {
-    match &**eq {
-        Eq::SES_RESIDUAL { eqAttr, .. }
-        | Eq::SES_FOR_RESIDUAL { eqAttr, .. }
-        | Eq::SES_GENERIC_RESIDUAL { eqAttr, .. }
-        | Eq::SES_SIMPLE_ASSIGN { eqAttr, .. }
-        | Eq::SES_SIMPLE_ASSIGN_CONSTRAINTS { eqAttr, .. }
-        | Eq::SES_ARRAY_CALL_ASSIGN { eqAttr, .. }
-        | Eq::SES_RESIZABLE_ASSIGN { eqAttr, .. }
-        | Eq::SES_GENERIC_ASSIGN { eqAttr, .. }
-        | Eq::SES_ENTWINED_ASSIGN { eqAttr, .. }
-        | Eq::SES_IFEQUATION { eqAttr, .. }
-        | Eq::SES_ALGORITHM { eqAttr, .. }
-        | Eq::SES_LINEAR { eqAttr, .. }
-        | Eq::SES_NONLINEAR { eqAttr, .. }
-        | Eq::SES_MIXED { eqAttr, .. }
-        | Eq::SES_WHEN { eqAttr, .. }
-        | Eq::SES_FOR_LOOP { eqAttr, .. } => eq_attributes_eval(eqAttr),
-        Eq::SES_ALIAS { .. } => Ok("evalStages = 0+1+2+8;".to_string()),
-        _ => Ok(String::new()),
-    }
-}
-
-pub(crate) fn eq_attributes_eval(eq_att: &BackendDAE::EquationAttributes) -> Result<String> {
-    eq_eval(&eq_att.evalStages)
-}
-
-pub(crate) fn eq_eval(eq_eval_: &BackendDAE::EvaluationStages) -> Result<String> {
-    let dy = if eq_eval_.dynamicEval { "+1" } else { "" };
-    let al = if eq_eval_.algebraicEval { "+2" } else { "" };
-    let zc = if eq_eval_.zerocrossEval { "+4" } else { "" };
-    let di = if eq_eval_.discreteEval { "+8" } else { "" };
-    Ok(cat!("evalStages = 0", dy, al, zc, di, ";"))
 }

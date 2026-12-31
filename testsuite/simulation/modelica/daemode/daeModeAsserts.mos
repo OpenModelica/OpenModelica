@@ -1,0 +1,168 @@
+// name: daeModeAsserts
+// keywords: daeMode assert #19056
+// status: correct
+// teardown_command: rm -rf DAEModeAsserts*
+//
+// A violated assert must stop the simulation in DAE mode, too: between two
+// events, at the stop time and after the event that causes the violation. A
+// violation directly before a delayed jump must not change the delay history.
+// The min and max attributes are checked with a warning.
+
+setCommandLineOptions("--daeMode"); getErrorString();
+loadString("
+package DAEModeAsserts
+  model BetweenEvents
+    Real x(start = 0, fixed = true);
+  equation
+    der(x) = sin(10*time);
+    assert(x < 0.15, \"x too large\");
+  end BetweenEvents;
+
+  model AtStopTime
+    Real x(start = 0, fixed = true);
+  equation
+    der(x) = 1;
+    assert(x < 0.9999, \"x too large\");
+  end AtStopTime;
+
+  model AfterEvent
+    Real x(start = 0, fixed = true);
+    discrete Real d(start = 0, fixed = true);
+  equation
+    der(x) = 1;
+    when x > 0.3 then
+      d = 1;
+    end when;
+    assert(d < 0.5, \"d too large\");
+  end AfterEvent;
+
+  model OnlyInEventIteration
+    Real x(start = 0, fixed = true);
+    discrete Integer i(start = 0, fixed = true);
+    discrete Integer j(start = 0, fixed = true);
+  equation
+    der(x) = 1;
+    when time > 0.3 then
+      i = pre(i) + 1;
+    end when;
+    when pre(i) > 0 then
+      j = 1;
+    end when;
+    assert(i == j, \"i and j differ\");
+  end OnlyInEventIteration;
+
+  model BeforeDelayedJump
+    Real x(start = 0, fixed = true);
+    Real u = if time < 0.25 then 1 else 2;
+    Real y = delay(u, 0.5);
+    Real z = delay(y + x, 0.1);
+  equation
+    der(x) = y;
+    assert(noEvent(time < 0.75 - 1e-9 or y > 1.5), \"y too small\");
+  end BeforeDelayedJump;
+
+  model MinMax
+    Real x(start = 0, fixed = true, max = 0.15);
+    Integer i(start = 0, fixed = true, max = 2);
+  equation
+    der(x) = sin(10*time);
+    when sample(0.1, 0.1) then
+      i = pre(i) + 1;
+    end when;
+  end MinMax;
+end DAEModeAsserts;
+"); getErrorString();
+
+simulate(DAEModeAsserts.BetweenEvents, stopTime = 0.628318530718); getErrorString();
+simulate(DAEModeAsserts.AtStopTime); getErrorString();
+echo(false);
+r := simulate(DAEModeAsserts.AfterEvent, numberOfIntervals = 10); getErrorString();
+echo(true);
+r.resultFile == ""; getErrorString();
+simulate(DAEModeAsserts.OnlyInEventIteration, numberOfIntervals = 10); getErrorString();
+val(j, 1); getErrorString();
+simulate(DAEModeAsserts.BeforeDelayedJump, numberOfIntervals = 20); getErrorString();
+abs(val(z, 0.85) - 2.75) < 1e-6; getErrorString();
+simulate(DAEModeAsserts.MinMax, stopTime = 0.628318530718, numberOfIntervals = 50); getErrorString();
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.628318530718, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'DAEModeAsserts.BetweenEvents', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: DAEModeAsserts.BetweenEvents
+// LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_ASSERT        | info    | [<interactive>:7:5-7:36:writable]
+// |                 | |       | The following assertion has been violated at time 0.209858
+// |                 | |       | ((x < 0.15), x=0.1503569683478548) --> \"x too large\"
+// LOG_ASSERT        | error   | No event found, but assert was triggered. Throwing now!
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'DAEModeAsserts.AtStopTime', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: DAEModeAsserts.AtStopTime
+// LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_ASSERT        | info    | [<interactive>:14:5-14:38:writable]
+// |                 | |       | The following assertion has been violated at time 1.000000
+// |                 | |       | ((x < 0.9999), x=1) --> \"x too large\"
+// LOG_ASSERT        | error   | No event found, but assert was triggered. Throwing now!
+// "
+// end SimulationResult;
+// ""
+// true
+// true
+// ""
+// record SimulationResult
+//     resultFile = "DAEModeAsserts.OnlyInEventIteration_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 10, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'DAEModeAsserts.OnlyInEventIteration', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_ASSERT        | info    | [<interactive>:40:5-40:37:writable]
+// |                 | |       | The following assertion has been violated at time 0.300000
+// |                 | |       | ((i == j), i=1, j=0) --> \"i and j differ\"
+// LOG_ASSERT        | info    | [<interactive>:40:5-40:37:writable]
+// |                 | |       | The following assertion has been violated at time 0.300000
+// |                 | |       | ((i == j), i=1, j=0) --> \"i and j differ\"
+// LOG_ASSERT        | info    | Found event, previous asserts are ignored.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.0
+// ""
+// record SimulationResult
+//     resultFile = "DAEModeAsserts.BeforeDelayedJump_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 20, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'DAEModeAsserts.BeforeDelayedJump', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_ASSERT        | info    | [<interactive>:50:5-50:66:writable]
+// |                 | |       | The following assertion has been violated at time 0.750000
+// |                 | |       | ((noEvent(time < 0.749999999) or noEvent(y > 1.5)), y=1) --> \"y too small\"
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "DAEModeAsserts.MinMax_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.628318530718, numberOfIntervals = 50, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'DAEModeAsserts.MinMax', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_ASSERT        | info    | [<interactive>:54:5-54:48:writable]
+// |                 | |       | The following assertion has been violated at time 0.213628
+// |                 | |       | ((x <= 0.15), x=0.1535735424374359) --> \"Variable violating max constraint: x <= 0.15, has value: 0.153574\"
+// LOG_ASSERT        | info    | [<interactive>:55:5-55:48:writable]
+// |                 | |       | The following assertion has been violated at time 0.300000
+// |                 | |       | ((i <= 2), i=3) --> \"Variable violating max constraint: i <= 2, has value: 3\"
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// endResult

@@ -1,0 +1,88 @@
+// name: ConstantArrayInFunction
+// keywords: function constant array subscript
+// status: correct
+// teardown_command: rm -rf ConstantArrayInFunction.M* ConstantArrayInFunction.Bounds* output.log
+//
+// Constant arrays that a function only reads, and a subscript out of bounds.
+
+loadString("
+package ConstantArrayInFunction
+  function poly
+    input Real c[:];
+    input Real u;
+    output Real y;
+  algorithm
+    y := c[size(c, 1)];
+    for j in size(c, 1)-1:-1:1 loop
+      y := c[j] + u*y;
+    end for;
+  end poly;
+
+  function count
+    input Real a[:,:];
+    output Integer n = size(a, 1) + 10*size(a, 2);
+  end count;
+
+  function f
+    input Real u;
+    input Integer i;
+    output Real y;
+    output Integer k;
+    output Real copy[3];
+  protected
+    constant Real c[3] = {1, -2, 0.5};
+    constant Real m[2,3] = {{1, 2, 3}, {4, 5, 6}};
+    constant Integer n[4] = {4, 3, 2, 1};
+    constant Boolean b[2] = {false, true};
+    constant Real none[0,3] = fill(0.0, 0, 3);
+    Real w[3] = {1, 2, 3};
+  algorithm
+    w[2] := u;
+    y := poly(c, u) + poly(m[2,:], u) + m[2,3]*m[i,2] + w[2];
+    k := n[i] + n[4] + (if b[i] then 100 else 0) + 1000*count(none) + count(m);
+    copy := c;
+  end f;
+
+  model M
+    Real y, copy[3];
+    Integer k;
+  equation
+    (y, k, copy) = f(time, if time < 0.5 then 1 else 2);
+  end M;
+
+  model Bounds
+    Real y = f(time, if time < 0.5 then 2 else 3);
+  end Bounds;
+end ConstantArrayInFunction;
+"); getErrorString();
+
+simulate(ConstantArrayInFunction.M, numberOfIntervals=4); getErrorString();
+{val(y, t) for t in {0.0, 0.25, 1.0}};
+{val(k, t) for t in {0.0, 1.0}};
+{val(copy[1], 1.0), val(copy[2], 1.0), val(copy[3], 1.0)};
+simulate(ConstantArrayInFunction.Bounds, numberOfIntervals=4); getErrorString();
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ConstantArrayInFunction.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 4, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ConstantArrayInFunction.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {17.0, 18.40625, 45.5}
+// {30037.0, 30136.0}
+// {1.0, -2.0, 0.5}
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 4, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ConstantArrayInFunction.Bounds', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: ConstantArrayInFunction.Bounds
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_ASSERT        | error   | Dimension 1 has bounds 1..2, got array subscript 3
+// "
+// end SimulationResult;
+// ""
+// endResult

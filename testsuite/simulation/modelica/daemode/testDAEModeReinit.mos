@@ -1,0 +1,109 @@
+// name: testDAEModeReinit
+// keywords: daeMode, ida, reinit, events
+// status: correct
+// teardown_command: rm -rf ReinitAlg* ReinitCross* ReinitBall* output.log
+//
+// #19113: An event evaluates the when-clauses before and after IDACalcIC. Each
+// one must have its effect once, with the algebraic variables of the event.
+
+loadString("
+model ReinitAlg
+  Real u;
+  Boolean d = w > 0.25;
+  Real v;
+  Real w(start = 0, fixed = true);
+  Real x(start = 0, fixed = true);
+  Real y(start = 0, fixed = true);
+  Real z(start = 0, fixed = true);
+  discrete Integer n(start = 0, fixed = true);
+equation
+  u + 0.1*sin(u) = if time >= 0.5 then 1 else 0;
+  v + 0.1*sin(v) = if d then 1 else 0;
+  der(w) = 1;
+  der(x) = 0;
+  der(y) = 0;
+  der(z) = 0;
+  when time >= 0.5 then
+    reinit(x, x + 1);
+  end when;
+  when u > 0.4 then
+    reinit(y, y + 1);
+  end when;
+  when d and v < 0.2 then
+    n = pre(n) + 1;
+    reinit(z, z + 1);
+  end when;
+end ReinitAlg;
+
+model ReinitCross
+  Real u;
+  Real x(start = 0, fixed = true);
+  discrete Integer n(start = 0, fixed = true);
+equation
+  u + 0.3*sin(3*u) = 2*sin(40*time);
+  der(x) = 0;
+  when u > 0.37 then
+    n = pre(n) + 1;
+    reinit(x, x + 1);
+  end when;
+end ReinitCross;
+
+model ReinitBall
+  Real h(start = 1, fixed = true);
+  Real v(start = 0, fixed = true);
+  discrete Integer n(start = 0, fixed = true);
+equation
+  der(h) = v;
+  der(v) = -9.81;
+  when h < 0 then
+    n = pre(n) + 1;
+    reinit(v, -0.7*v);
+  end when;
+end ReinitBall;
+"); getErrorString();
+
+setCommandLineOptions("--daeMode"); getErrorString();
+
+res := simulate(ReinitAlg, stopTime = 1); getErrorString();
+{val(x, 1), val(y, 1), val(z, 1), val(n, 1)};
+res := simulate(ReinitCross, stopTime = 1); getErrorString();
+{val(x, 1), val(n, 1)};
+res := simulate(ReinitBall, stopTime = 1); getErrorString();
+{val(h, 1) > 0, val(n, 1) == 1};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ReinitAlg_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'ReinitAlg', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 1.0, 0.0, 0.0}
+// record SimulationResult
+//     resultFile = "ReinitCross_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'ReinitCross', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {7.0, 7.0}
+// record SimulationResult
+//     resultFile = "ReinitBall_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'ReinitBall', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {true, true}
+// endResult

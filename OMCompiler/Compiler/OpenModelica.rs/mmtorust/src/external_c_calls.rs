@@ -197,7 +197,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("CCodegen_modelFiles", Infallible);
         m.insert("CCodegen_writeModelFile", Fallible);
         m.insert("CCodegen_writeMakefile", Fallible);
-        m.insert("CCodegen_linearModelCode", Fallible);
 
         // ── CppCodegen.mo: CppCodegen.handwritten.rs ───────────────────────
         m.insert("CppCodegen_translateModel", Fallible);
@@ -500,8 +499,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_getLoadLibraryError", Infallible); // pure read of the last message
         m.insert("System_lookupFunction", Fallible); // -1 → throw
         m.insert("System_makeC89Identifier", Infallible);
-        m.insert("System_moFiles", Infallible);
-        m.insert("System_mocFiles", Infallible);
+        m.insert("System_classFiles", Infallible);
         m.insert("System_modelicaPlatform", Infallible);
         m.insert("System_numProcessors", Infallible);
         m.insert("System_openModelicaPlatform", Infallible);

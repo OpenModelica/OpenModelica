@@ -8,7 +8,8 @@
 //
 // The external library has no SONAME, and it needs a second library in its
 // directory. A simulation finds both there. An FMU contains both, thus it runs
-// without that directory.
+// without that directory. The library calls ModelicaFormatWarning, a function
+// of the FMU.
 
 loadString("
 model FmuLibraryDependency

@@ -104,6 +104,7 @@ protected
   import ASSC = NBASSC;
 
   // Util imports
+  import Flags;
   import MetaModelica.Dangerous;
   import Slice = NBSlice;
   import StringUtil;
@@ -536,7 +537,7 @@ protected
       local
         UnorderedSet<VariablePointer> new_iters = UnorderedSet.new(BVariable.hash, BVariable.equalName);
         list<Pointer<Variable>> alias_vars, const_vars, non_trivial_alias;
-        list<Pointer<Equation>> non_trivial_eqs, changed, aux_eqns = auxEquations;
+        list<Pointer<Equation>> non_trivial_eqs, changed, start_eqs, aux_eqns = auxEquations;
         Pointer<list<Pointer<Variable>>> acc_discrete_states = Pointer.create({});
         Pointer<list<Pointer<Variable>>> acc_previous = Pointer.create({});
 
@@ -593,7 +594,12 @@ protected
           // update constant start values and add to parameters
           // otherwise they would not show in the result file
           (const_vars, alias_vars) := List.splitOnTrue(alias_vars, BVariable.hasConstOrParamAliasBinding);
+          start_eqs := {};
           for var in const_vars loop
+            // a record field can be in the list twice, the second time it already is a parameter
+            if not BVariable.isParamOrConst(var) and BVariable.isFixed(var) and BVariable.hasUnfixedParameterBinding(var) then
+              start_eqs := createStartEquation(var, eqData.uniqueIndex, start_eqs);
+            end if;
             BVariable.setVarKind(var, VariableKind.PARAMETER(NONE()));
             BVariable.setBindingAsStart(var);
             // the binding defines the parameter, fixed = false of the variable no longer applies
@@ -609,6 +615,8 @@ protected
           // add non trivial alias to removed
           non_trivial_eqs := list(Equation.generateBindingEquation(var, eqData.uniqueIndex, false, new_iters) for var in non_trivial_alias);
           eqData.removed := EquationPointers.addList(non_trivial_eqs, eqData.removed);
+          eqData.equations := EquationPointers.addList(start_eqs, eqData.equations);
+          eqData.initials := EquationPointers.addList(start_eqs, eqData.initials);
           // add all new iterators
       then (VarData.addTypedList(varData, UnorderedSet.toList(new_iters), NBVariable.VarData.VarType.ITERATOR), EqData.addUntypedList(eqData, aux_eqns, false));
 
@@ -617,6 +625,31 @@ protected
       then fail();
     end match;
   end aliasDefaultUpdateData;
+
+  function createStartEquation
+    "The initial equation v = v.start of a variable that is no longer an unknown."
+    input Pointer<Variable> var;
+    input Pointer<Integer> idx;
+    input output list<Pointer<Equation>> eqs;
+  protected
+    Expression lhs = Expression.fromCref(BVariable.getVarName(var)), rhs;
+    EquationKind kind;
+    Type ty = Expression.typeOf(lhs);
+  algorithm
+    () := match BVariable.getStartAttribute(var)
+      case SOME(rhs)
+        algorithm
+          if Type.isArray(ty) and not Type.isArray(Expression.typeOf(rhs)) then
+            rhs := Expression.fillType(ty, rhs);
+          end if;
+          kind := if BVariable.isContinuous(var, true) then EquationKind.CONTINUOUS else EquationKind.DISCRETE;
+          eqs := Equation.makeAssignment(lhs, rhs, idx, NBEquation.START_STR, Iterator.EMPTY(),
+            EquationAttributes.default(kind, true)) :: eqs;
+        then ();
+
+      else ();
+    end match;
+  end createStartEquation;
 
   type ElementStarts = UnorderedMap<Integer, Expression> "start values of array elements by flat index";
   type SymbolicStarts = list<tuple<list<Expression>, Expression>> "start values of array elements by parameter subscripts (e.g. x[n] of a resizable array)";
@@ -1029,6 +1062,16 @@ protected
       case Equation.WHEN_EQUATION() algorithm
         filterExceptionsWhenBody(eqn.body, acc);
       then ();
+      case Equation.FOR_EQUATION() algorithm
+        for body_eqn in eqn.body loop
+          () := match body_eqn
+            case Equation.WHEN_EQUATION() algorithm
+              filterExceptionsWhenBody(body_eqn.body, acc);
+            then ();
+            else ();
+          end match;
+        end for;
+      then ();
       else ();
     end match;
     Equation.map(eqn, function filterExceptions(acc = acc));
@@ -1044,6 +1087,9 @@ protected
       () := match stmt
         case WhenStatement.ASSIGN(lhs = Expression.CREF(cref = cref)) algorithm
           UnorderedMap.tryAdd(cref, ExceptionKind.CREF_ALIAS, acc);
+        then ();
+        case WhenStatement.REINIT() algorithm
+          UnorderedMap.tryAdd(ComponentRef.stripSubscriptsAll(stmt.stateVar), ExceptionKind.CREF_ALIAS, acc);
         then ();
         else ();
       end match;
@@ -1065,7 +1111,7 @@ protected
 
       // [PRE] all variables in pre() call shall not be replaced
       case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {Expression.CREF(cref = cref)}))
-      guard(AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "pre" or AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "previous") algorithm
+      guard(AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "pre") algorithm
         UnorderedMap.add(cref, ExceptionKind.NO_ALIAS, acc);
       then ();
 
@@ -1087,6 +1133,12 @@ protected
       // [ALL] cannot replace toplevel inputs
       case Expression.CREF() guard(Variable.isTopLevelInput(BVariable.getVar(exp.cref, sourceInfo()))) algorithm
         UnorderedMap.add(exp.cref, ExceptionKind.NO_ALIAS, acc);
+      then ();
+
+      // previous(x) is the start value of x at the first tick
+      case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {Expression.CREF(cref = cref)}))
+      guard(AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "previous") algorithm
+        UnorderedMap.add(ComponentRef.stripSubscriptsAll(cref), ExceptionKind.NO_ALIAS, acc);
       then ();
 
       case Expression.CREF() algorithm
@@ -1159,6 +1211,10 @@ protected
           changed := applyReplacements(eqData.equations, varData, replacements);
           simplifyEquations(listAppend(filterEquations(changed, eqData.equations), Pointer.access(auxEquations)), acc_discrete_states, acc_previous);
           alias_vars := list(BVariable.getVarPointer(cref, sourceInfo()) for cref in UnorderedMap.keyList(replacements));
+
+          // the clocked equations are not part of eqData.equations
+          _ := EquationPointers.mapExp(newEquations, function Replacements.applySimpleExp(replacements = replacements),
+            SOME(function Replacements.applySimpleCref(replacements = replacements)));
 
           // save new equations and compress affected arrays(some might have been removed)
           eqData.clocked    := EquationPointers.compress(newEquations);
@@ -1601,6 +1657,17 @@ protected
       crefTpl := EMPTY_CREF_TPL;
     end if;
 
+    // time has no value reference in an FMU
+    if Flags.getConfigBool(Flags.BUILDING_FMU) and not listEmpty(crefTpl.cr_lst) and containsTime(eq) then
+      crefTpl := EMPTY_CREF_TPL;
+    end if;
+
+    // the start value of a fixed discrete-time variable v is the value of pre(v), and
+    // pre(v) does not have to fulfil the alias equation at initialization, MLS 3.7 section 8.6
+    if List.any(crefTpl.cr_lst, isFixedDiscreteCref) then
+      crefTpl := EMPTY_CREF_TPL;
+    end if;
+
     // no alias between an Integer variable and a Real expression: replacing the Integer variable changes its type
     if List.any(crefTpl.cr_lst, isIntegerCref) and Type.isReal(Type.arrayElementType(Equation.getType(eq))) then
       crefTpl := EMPTY_CREF_TPL;
@@ -1974,6 +2041,15 @@ protected
     output Boolean b = isSome(BVariable.getParent(BVariable.getVarPointer(cref, sourceInfo())));
   end isRecordElement;
 
+  function isFixedDiscreteCref
+    input ComponentRef cref;
+    output Boolean b;
+  protected
+    Pointer<Variable> var = BVariable.getVarPointer(cref, sourceInfo());
+  algorithm
+    b := (BVariable.isDiscrete(var) or BVariable.isDiscreteState(var)) and BVariable.isFixed(var);
+  end isFixedDiscreteCref;
+
   function isIntegerCref
     input ComponentRef cref;
     output Boolean b = Type.isInteger(Type.arrayElementType(ComponentRef.getSubscriptedType(cref)));
@@ -2183,6 +2259,7 @@ protected
     output Boolean same = Type.isArray(Expression.typeOf(exp1)) == Type.isArray(Expression.typeOf(exp2));
   end sameArrayness;
 
+public
   function isSimpleExp
     "checks if an expression can be considered simple."
     input Expression exp;
@@ -2251,6 +2328,7 @@ protected
     end match;
   end isSimpleExp;
 
+protected
   function knownArrayFactors
     "array-scalar products are only simple if they are known, e.g. not z = c * w or z = 2 * u"
     input Operator op;
@@ -2490,9 +2568,11 @@ protected
   protected
     Option<ComponentRef> new_cref;
     Option<Expression> new_min, new_max, new_start;
+    Binding new_nominal;
     Option<StateSelect> new_stateSelect;
     Option<TearingSelect> new_tearingSelect;
-    Pointer<Variable> fixed_var, var_to_keep = Pointer.access(var_to_keep_ptr);
+    Pointer<Variable> var_to_keep = Pointer.access(var_to_keep_ptr);
+    ComponentRef keep_name;
     UnorderedMap<ComponentRef, Expression> fixed_start_map;
   algorithm
   // function calls of different set functions in NBVariable.mo
@@ -2506,6 +2586,11 @@ protected
       Pointer.update(var_to_keep, BVariable.setMax(Pointer.access(var_to_keep), new_max, true));
       UnorderedMap.add(BVariable.getVarName(var_to_keep), Util.getOption(new_max), attrcollector.max_val_map); // update attribute collector
     end if;
+    new_cref := selectNominalByConfidence(attrcollector.nominal_binding_map, BVariable.getVarName(var_to_keep));
+    if isSome(new_cref) then
+      new_nominal := UnorderedMap.getSafe(Util.getOption(new_cref), attrcollector.nominal_binding_map, sourceInfo());
+      Pointer.update(var_to_keep, BVariable.setNominal(Pointer.access(var_to_keep), new_nominal));
+    end if;
     fixed_start_map := setStartFixed(attrcollector.start_map, attrcollector.fixed_map, set);
     if UnorderedMap.isEmpty(fixed_start_map) and not UnorderedMap.isEmpty(attrcollector.start_map) then
       // no fixed variable in the set: select the start value with the
@@ -2516,11 +2601,14 @@ protected
         Pointer.update(var_to_keep, BVariable.setStartAttribute(Pointer.access(var_to_keep), Util.getOption(new_start), true));
         UnorderedMap.add(BVariable.getVarName(var_to_keep), Util.getOption(new_start), attrcollector.start_map); // update attribute collector
       end if;
-    elseif UnorderedMap.size(fixed_start_map) == 1 then
-      new_start := SOME(listHead(UnorderedMap.valueList(fixed_start_map)));
-      fixed_var := BVariable.getVarPointer(UnorderedMap.firstKey(fixed_start_map), sourceInfo());
-      BVariable.setFixed(fixed_var, false, true); // avoid having two fixed variables
-      UnorderedMap.add(BVariable.getVarName(fixed_var), Expression.BOOLEAN(false), attrcollector.fixed_map); // update attribute collector
+    elseif not UnorderedMap.isEmpty(fixed_start_map) then
+      keep_name := BVariable.getVarName(var_to_keep);
+      new_start := if UnorderedMap.contains(keep_name, fixed_start_map) then UnorderedMap.get(keep_name, fixed_start_map)
+                   else SOME(listHead(UnorderedMap.valueList(fixed_start_map)));
+      for cref in UnorderedMap.keyList(fixed_start_map) loop
+        BVariable.setFixed(BVariable.getVarPointer(cref, sourceInfo()), false, true); // avoid having two fixed variables
+        UnorderedMap.add(cref, Expression.BOOLEAN(false), attrcollector.fixed_map); // update attribute collector
+      end for;
       BVariable.setFixed(var_to_keep, overwrite=true);
       UnorderedMap.add(BVariable.getVarName(var_to_keep), Expression.BOOLEAN(true), attrcollector.fixed_map); // update attribute collector
       Pointer.update(var_to_keep, BVariable.setStartAttribute(Pointer.access(var_to_keep), Util.getOption(new_start), true));
@@ -2557,6 +2645,7 @@ protected
       UnorderedMap.new<Binding>(ComponentRef.hash, ComponentRef.isEqual),
       UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual),
       UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual),
+      UnorderedMap.new<Binding>(ComponentRef.hash, ComponentRef.isEqual),
       UnorderedMap.new<StateSelect>(ComponentRef.hash, ComponentRef.isEqual),
       UnorderedMap.new<TearingSelect>(ComponentRef.hash, ComponentRef.isEqual));
   protected
@@ -2752,6 +2841,25 @@ protected
       end if;
     end if;
   end selectStartByConfidence;
+
+  function selectNominalByConfidence
+    "Selects the nominal value with the strongest (lowest) confidence, as
+     selectStartByConfidence. NONE() if this is the value of the kept variable."
+    input UnorderedMap<ComponentRef, Binding> binding_map;
+    input ComponentRef kept;
+    output Option<ComponentRef> best = NONE();
+  protected
+    ComponentRef cref;
+    Binding b;
+    Option<Binding> best_b = UnorderedMap.get(kept, binding_map);
+  algorithm
+    for tpl in UnorderedMap.toList(binding_map) loop
+      (cref, b) := tpl;
+      if isNone(best_b) or Binding.compareStartConfidence(b, Util.getOption(best_b)) < 0 then
+        (best, best_b) := (SOME(cref), SOME(b));
+      end if;
+    end for;
+  end selectNominalByConfidence;
 
   function checkNominalThreshold
     "Calculates quotient of greatest and lowest nominal value and checks if quotient is above the constant NOMINAL_THRESHOLD."
@@ -3059,6 +3167,7 @@ protected
         if isSome(attr.nominal) then
           nominal_val := Binding.getTypedExp(Util.getOption(attr.nominal));
           UnorderedMap.add(BVariable.getVarName(var_ptr), nominal_val, attrcollector.nominal_map);
+          UnorderedMap.add(BVariable.getVarName(var_ptr), Util.getOption(attr.nominal), attrcollector.nominal_binding_map);
         end if;
         if isSome(attr.stateSelect) then
           stateSelect_val := Util.getOption(attr.stateSelect);
@@ -3096,6 +3205,7 @@ protected
       UnorderedMap<ComponentRef,Binding> start_binding_map          "start bindings, for their confidence";
       UnorderedMap<ComponentRef,Expression> fixed_map               "set containing all fixed values";
       UnorderedMap<ComponentRef,Expression> nominal_map             "set containing all nominal values";
+      UnorderedMap<ComponentRef,Binding> nominal_binding_map       "nominal bindings, for their confidence";
       UnorderedMap<ComponentRef,StateSelect> stateSelect_map        "set containing all stateSelect values";
       UnorderedMap<ComponentRef,TearingSelect> tearingSelect_map    "set containing all tearingSelect values";
     end ATTRIBUTE_COLLECTOR;
@@ -3207,6 +3317,12 @@ protected
         // normalize the nominal values (remove negations)
         new_rhs := Expression.getNominal(new_rhs);
         UnorderedMap.add(var_cref, new_rhs, attrcollector.nominal_map);
+
+        // the value for the kept variable, with the absolute value of the alias factor
+        new_rhs := Expression.map(rhs, Expression.removeNegation);
+        new_rhs := Expression.map(new_rhs, function Replacements.applySimpleExp(replacements = repl));
+        UnorderedMap.add(var_cref, Binding.setTypedExp(SimplifyExp.simplify(new_rhs), UnorderedMap.getSafe(var_cref, attrcollector.nominal_binding_map, sourceInfo())),
+          attrcollector.nominal_binding_map);
       end if;
     end fixValues;
 

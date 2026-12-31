@@ -9,8 +9,10 @@
 # links.
 
 string(REPLACE "|" ";" _srcs "${SRC}")
+get_filename_component(DST "${DST}" ABSOLUTE)
 file(REMOVE_RECURSE "${DST}")
 foreach(_src IN LISTS _srcs)
+  get_filename_component(_src "${_src}" ABSOLUTE)
   file(GLOB _files RELATIVE "${_src}" "${_src}/lib/*/omc/*.a" "${_src}/lib/*/omc/*.lib"
        "${_src}/lib/*/omc/libopenblas.so.0" "${_src}/lib/*/omc/libopenblas.dll")
   foreach(_f IN LISTS _files)
@@ -22,6 +24,10 @@ foreach(_src IN LISTS _srcs)
     endif()
   endforeach()
 endforeach()
+file(GLOB _runtimes "${DST}/lib/*/omc/*SimulationRuntimeFMI.*")
+if(NOT _runtimes)
+  message(FATAL_ERROR "No FMU runtime libraries in ${SRC}")
+endif()
 file(GLOB _defs "${DEFS}/*.def" "${DEFS}/oldnames.txt")
 file(COPY ${_defs} DESTINATION "${DST}/share/omc/runtime/c/windows")
 

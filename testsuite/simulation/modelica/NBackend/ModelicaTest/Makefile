@@ -4,6 +4,7 @@ TESTFILES = \
 ModelicaTest.Tables.CombiTable2Ds.OneSidedDerivative2D.mos \
 ModelicaTest.Blocks.Exponentiation.mos \
 ModelicaTest.Fluid.TestComponents.Pipes.IdealMixing1.mos \
+ModelicaTest.Fluid.TestComponents.Vessels.TestVolume.mos \
 ModelicaTest.Media.TestOnly.WaterIF97_dewEnthalpy.mos \
 ModelicaTest.Tables.CombiTable1Ds.Test1.mos \
 ModelicaTest.Math.TestMatrices.mos \
