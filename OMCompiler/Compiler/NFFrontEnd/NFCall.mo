@@ -403,8 +403,9 @@ public
     MatchedFunction matchedFunc;
     Variability var, arg_var;
     Purity pur, arg_pur;
-    Type ty;
+    Type ty, arg_ty;
     Expression arg_exp;
+    Boolean no_event_arg = false "true for e.g. f(noEvent(x > 0))";
   algorithm
     matchedFunc := checkMatchingFunctions(call, context, info, vectorize);
 
@@ -416,10 +417,11 @@ public
     pur := if Function.isImpure(func) then Purity.IMPURE else Purity.PURE;
 
     for a in typed_args loop
-      TypedArg.TYPED_ARG(value = arg_exp, var = arg_var, purity = arg_pur) := a;
+      TypedArg.TYPED_ARG(value = arg_exp, ty = arg_ty, var = arg_var, purity = arg_pur) := a;
       args := arg_exp :: args;
       var := Prefixes.variabilityMax(var, arg_var);
       pur := Prefixes.purityMin(pur, arg_pur);
+      no_event_arg := no_event_arg or arg_var == Variability.CONTINUOUS and Type.isDiscrete(arg_ty);
     end for;
     args := listReverseInPlace(args);
 
@@ -440,7 +442,8 @@ public
       var := Variability.NON_STRUCTURAL_PARAMETER;
     end if;
 
-    if Type.isDiscrete(ty) and var == Variability.CONTINUOUS and not InstContext.inNoEvent(context) then
+    if Type.isDiscrete(ty) and var == Variability.CONTINUOUS and
+       not (no_event_arg or InstContext.inNoEvent(context)) then
       // Functions that return a discrete type, e.g. Integer, should probably be
       // treated as implicitly discrete if the arguments are continuous.
       var := Variability.IMPLICITLY_DISCRETE;

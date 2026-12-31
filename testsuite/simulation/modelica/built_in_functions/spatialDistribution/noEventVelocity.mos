@@ -1,0 +1,37 @@
+// name:                noEventVelocity
+// keywords:            spatialDistribution noEvent
+// status:              correct
+// teardown_command:    rm -f NoEventVelocity*
+//
+// positiveVelocity does not have to be a discrete-time expression. The result
+// must be the same with and without events when the flow changes direction.
+
+loadString("
+model NoEventVelocity
+  Real v = cos(5*time);
+  Real x(start = 0, fixed = true);
+  Real left, right, leftNoEvent, rightNoEvent;
+  Real difference(start = 0, fixed = true);
+equation
+  der(x) = v;
+  (left, right) = spatialDistribution(sin(time), 1 + time, x, v >= 0, {0, 1}, {0, 0});
+  (leftNoEvent, rightNoEvent) = spatialDistribution(sin(time), 1 + time, x, noEvent(v >= 0), {0, 1}, {0, 0});
+  der(difference) = abs(left - leftNoEvent) + abs(right - rightNoEvent);
+end NoEventVelocity;
+"); getErrorString();
+
+echo(false);
+simulate(NoEventVelocity, stopTime = 4, tolerance = 1e-8);
+echo(true);
+getErrorString();
+abs(val(left, 4.0)) > 0.1;
+val(difference, 4.0) < 1e-5;
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// true
+// endResult
