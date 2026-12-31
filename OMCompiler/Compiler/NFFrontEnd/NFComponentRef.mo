@@ -320,6 +320,12 @@ public
         then
           ();
 
+      case CREF()
+        algorithm
+          cref.restCref := stripGeneratedInnerScope(cref.restCref);
+        then
+          ();
+
       else ();
     end match;
   end stripGeneratedInnerScope;
