@@ -3080,6 +3080,46 @@ uniontype Function
     end match;
   end foldExpParameter;
 
+  function usedRecordFields
+    "The names of the fields of a record input that the function itself uses.
+     NONE() if it can use all of them, e.g. if it uses the record as a whole."
+    input Function fn;
+    input Integer index "position of the input";
+    output Option<UnorderedSet<String>> fields = NONE();
+  protected
+    UnorderedSet<String> used;
+    String name;
+
+    function addUsed
+      input Expression exp;
+      input output UnorderedSet<String> used;
+      input String name;
+    protected
+      list<ComponentRef> parts;
+    algorithm
+      () := match exp
+        case Expression.CREF() algorithm
+          parts := ComponentRef.toListReverse(exp.cref);
+          if not listEmpty(parts) and ComponentRef.firstName(listHead(parts)) == name then
+            // the empty name stands for the whole record
+            UnorderedSet.add(if listLength(parts) > 1 then ComponentRef.firstName(listGet(parts, 2)) else "", used);
+          end if;
+        then ();
+        else ();
+      end match;
+    end addUsed;
+  algorithm
+    if index > listLength(fn.inputs) or isBuiltin(fn) or isDefaultRecordConstructor(fn) or fn.attributes.isFunctionPointer or isExternal(fn) then
+      return;
+    end if;
+    name := InstNode.name(listGet(fn.inputs, index));
+    used := UnorderedSet.new(stringHashDjb2, stringEq);
+    used := foldExp(fn, function Expression.fold(func = function addUsed(name = name)), used);
+    if not UnorderedSet.contains("", used) then
+      fields := SOME(used);
+    end if;
+  end usedRecordFields;
+
   function isPartial
     input Function fn;
     output Boolean isPartial = InstNode.isPartial(InstNode.fromHandle(fn.node));

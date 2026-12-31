@@ -1,0 +1,73 @@
+// name: earlierDummyStates
+// keywords: NewBackend, index reduction
+// status: correct
+// Two phases of the machine are shorted, the third phase is open. The second
+// index reduction pass finds a constraint in the dummy states of the first
+// pass only. The dummy states are selected again together with the
+// constraints of the first pass.
+
+loadModel(Modelica, {"4.1.0"}); getErrorString();
+loadString("
+model earlierDummyStates
+  import Modelica.Constants.pi;
+  parameter Integer m = 3;
+  parameter Modelica.Electrical.Machines.Utilities.SynchronousMachineData smeeData(SNominal = 30000, VsNominal = 100,
+    fsNominal = 50, IeOpenCircuit = 10, x0 = 0.1, xd = 1.6, xq = 1.1, xdTransient = 0.1375, xdSubtransient = 0.121429,
+    xqSubtransient = 0.109901, Ta = 0.0122419, Td0Transient = 0.261177, Td0Subtransient = 0.00696303,
+    Tq0Subtransient = 0.0803732, effectiveStatorTurns = 59.2, TsSpecification = 373.15, TsRef = 373.15,
+    TrSpecification = 373.15, TrRef = 373.15, TeSpecification = 373.15, TeRef = 373.15,
+    alpha20s = 0, alpha20r = 0, alpha20e = 0);
+  Modelica.Magnetic.FundamentalWave.BasicMachines.SynchronousMachines.SM_ElectricalExcited smee(
+    phiMechanical(start = -pi/smee.p, fixed = true), fsNominal = smeeData.fsNominal, TsRef = smeeData.TsRef,
+    Lrsigmad = smeeData.Lrsigmad, Lrsigmaq = smeeData.Lrsigmaq, Rrd = smeeData.Rrd, Rrq = smeeData.Rrq,
+    TrRef = smeeData.TrRef, VsNominal = smeeData.VsNominal, IeOpenCircuit = smeeData.IeOpenCircuit,
+    Re = smeeData.Re, TeRef = smeeData.TeRef, p = 2, Jr = 0.29, Js = 0.29, useDamperCage = true,
+    statorCoreParameters(VRef = 100), strayLoadParameters(IRef = 100), brushParameters(ILinear = 0.01),
+    ir(each fixed = true), m = m, Rs = smeeData.Rs, Lssigma = smeeData.Lssigma, Lmd = smeeData.Lmd,
+    Lmq = smeeData.Lmq, sigmae = smeeData.sigmae, TsOperational = smeeData.TsRef, alpha20s = smeeData.alpha20s,
+    effectiveStatorTurns = smeeData.effectiveStatorTurns, alpha20r = smeeData.alpha20r,
+    TrOperational = smeeData.TrRef, TeOperational = smeeData.TeRef, alpha20e = smeeData.alpha20e);
+  Modelica.Electrical.Analog.Basic.Ground ground;
+  Modelica.Electrical.Polyphase.Sensors.VoltageSensor voltageSensor(m = m);
+  Modelica.Electrical.Machines.Utilities.TerminalBox terminalBox(terminalConnection = \"Y\", m = m);
+  Modelica.Electrical.Polyphase.Ideal.IdealClosingSwitch switch(final m = m, Ron = fill(1e-5, m), Goff = fill(1e-5, m));
+  Modelica.Blocks.Sources.BooleanStep booleanStep[m](each startTime = 0.02);
+  Modelica.Electrical.Polyphase.Basic.PlugToPin_p pin1(m = m, k = 1);
+  Modelica.Electrical.Polyphase.Basic.PlugToPin_p pin2(m = m, k = 2);
+  Modelica.Electrical.Polyphase.Basic.PlugToPin_p pin3(m = m, k = 3);
+  Modelica.Mechanics.Rotational.Sources.ConstantSpeed constantSpeed(useSupport = false, final w_fixed = 2*pi*smeeData.fsNominal/2);
+  Modelica.Electrical.Analog.Sources.ConstantVoltage constantVoltage(V = smeeData.Re*smeeData.IeOpenCircuit);
+initial equation
+  smee.is[1] = 0;
+  smee.ie = constantVoltage.V/smee.Re;
+equation
+  connect(switch.plug_n, terminalBox.plugSupply);
+  connect(voltageSensor.plug_p, switch.plug_n);
+  connect(voltageSensor.plug_n, terminalBox.plug_sn);
+  connect(terminalBox.plug_sn, smee.plug_sn);
+  connect(terminalBox.plug_sp, smee.plug_sp);
+  connect(booleanStep.y, switch.control);
+  connect(pin1.plug_p, switch.plug_p);
+  connect(pin2.plug_p, switch.plug_p);
+  connect(pin3.plug_p, switch.plug_p);
+  connect(terminalBox.starpoint, ground.p);
+  connect(smee.flange, constantSpeed.flange);
+  connect(constantVoltage.p, smee.pin_ep);
+  connect(constantVoltage.n, smee.pin_en);
+  connect(constantVoltage.n, ground.p);
+  connect(pin1.pin_p, pin2.pin_p);
+end earlierDummyStates;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+translateModel(earlierDummyStates); getErrorString();
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// endResult

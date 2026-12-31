@@ -3367,10 +3367,8 @@ protected
       input Boolean init;
       output Boolean b;
     algorithm
-      b := if not UnorderedMap.contains(var, v) then false else match UnorderedMap.getSafe(var, sol, sourceInfo())
-        case Solvability.UNSOLVABLE() then BVariable.checkCref(var, function BVariable.isContinuous(staticAsContinuous = init), sourceInfo());
-        else false;
-      end match;
+      b := UnorderedMap.contains(var, v) and Solvability.isUnsolvable(UnorderedMap.getSafe(var, sol, sourceInfo()))
+        and BVariable.checkCref(var, function BVariable.isContinuous(staticAsContinuous = init), sourceInfo());
     end isUnsolvableContinuous;
 
     function eqnIsLinear

@@ -66,6 +66,7 @@ protected
   import NBEquation.{Equation, EqData, EquationAttributes, EquationKind, EquationPointer, EquationPointers, IfEquationBody, SlicingStatus, Iterator};
   import Initialization = NBInitialization;
   import Matching = NBMatching;
+  import Partition = NBPartition;
   import Resizable = NBResizable;
   import Variable = NFVariable;
   import BVariable = NBVariable;
@@ -122,28 +123,26 @@ public
   extends Module.resolveSingularitiesInterface;
   protected
     Adjacency.Mapping mapping;
-    array<Boolean> excluded_eqns;
+    array<Boolean> excluded_eqns, differentiated_eqns;
+    list<Integer> old_indices;
+    Integer constraint_size;
+    Boolean enough;
+    EquationPointers joint_constraints, old_constraints;
+    VariablePointers joint_candidates, old_candidates;
+    list<Slice<EquationPointer>> old_sliced;
     array<list<Integer>> msss;
     list<Integer> marked_eqns;
     Pointer<Equation> constraint, diffed_eqn;
     list<Slice<VariablePointer>> states, dummy_states;
     list<Pointer<Variable>> sliced_states, sliced_dummy_states, state_derivatives, dummy_derivatives = {}, dummy_slice_vars, dummy_discrete_vars, dummy_algebraic_vars;
-    list<Pointer<Variable>> current_candidates, rest_candidates;
-    list<Slice<EquationPointer>> constraint_eqns, matched_eqns, unmatched_eqns;
+    list<Slice<EquationPointer>> constraint_eqns, unmatched_eqns;
     list<Pointer<Equation>> new_eqns = {}, der_alias_eqns;
-    list<Pointer<Variable>> der_aliases;
+    list<Pointer<Variable>> der_aliases, all_der_aliases = {};
     Differentiate.DifferentiationArguments diffArguments;
     Pointer<Differentiate.DifferentiationArguments> diffArguments_ptr;
     VariablePointers candidate_ptrs;
     EquationPointers constraint_ptrs;
-    Adjacency.Matrix set_adj, full_local;
-    Matching set_matching;
-    UnorderedMap<ComponentRef, Integer> vo, vn, eo, en;
     list<tuple<String, BVariable.checkVar>> stages;
-    Option<list<Pointer<Variable>>> numeric_dummies;
-    UnorderedSet<ComponentRef> dummy_set;
-    BVariable.checkVar stageFunc;
-    String stageStr;
 
     // slice handling
     type SliceSet = UnorderedSet<Integer>;
@@ -158,8 +157,6 @@ public
     list<Pointer<Equation>> alias_eqns, dummy_alias_eqns;
     UnorderedSet<ComponentRef> dummy_aliased;
     UnorderedMap<ComponentRef, SliceSet> unreferenced;
-
-    Boolean debug = false;
   algorithm
     // get the mapping and fail if there is none
     mapping := match mapping_opt
@@ -171,10 +168,13 @@ public
 
     // mark the forbidden equations (discrete and already differentiated in previous index reduction steps)
     excluded_eqns := listArray(list(Equation.isDiscrete(eqn) or Equation.hasDerivative(eqn) for eqn in EquationPointers.toList(equations)));
+    differentiated_eqns := listArray(list(Equation.hasDerivative(eqn) and not Equation.isDiscrete(eqn) for eqn in EquationPointers.toList(equations)));
 
     // get the minimally structurally singular subset
     msss := match adj
-      case Adjacency.FINAL() then getMSSS(adj.m, adj.mT, matching, excluded_eqns, mapping);
+      case Adjacency.FINAL() algorithm
+        (msss, old_indices) := getMSSS(adj.m, adj.mT, matching, excluded_eqns, differentiated_eqns, mapping);
+      then msss;
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " expected final matrix as adj input but got :\n"
           + Adjacency.Matrix.toString(adj)});
@@ -185,56 +185,6 @@ public
       changed := true;
       // msss to flat unique list (via UnorderedSet)
       marked_eqns := UnorderedSet.unique_list(List.flatten(arrayList(msss)), Util.id, intEq);
-      marked_eqns := addDeterminingConstraints(marked_eqns, variables, excluded_eqns, adj, matching, mapping);
-      // --------------------------------------------------------
-      //      1. BASIC INDEX REDUCTION
-      // --------------------------------------------------------
-
-      // get all unmatched eqns and state candidates
-      // state candidates and constraint equations are lists of slices
-      // adjacency matrix and arrays are only full based
-      // slice them before matching
-      (constraint_ptrs, candidate_ptrs, constraint_eqns) := getConstraintsAndCandidates(equations, marked_eqns, mapping);
-
-      for eq in constraint_eqns loop
-        UnorderedMap.add(Equation.getEqnName(Slice.getT(eq)), UnorderedSet.fromList(eq.indices, Util.id, intEq), slice_map);
-      end for;
-
-      // a state derivative has to stay the derivative of its state, its state order partner or an alias takes its place as candidate
-      (candidate_ptrs, constraint_ptrs, der_aliases, der_alias_eqns) := aliasStateDerivatives(candidate_ptrs, constraint_ptrs, VarData.getStateOrder(varData), VarData.getUniqueIndex(varData));
-      constraint_eqns := list(eq for eq guard(EquationPointers.getEqnIndex(constraint_ptrs, Equation.getEqnName(Slice.getT(eq))) > 0) in constraint_eqns);
-      if not listEmpty(der_aliases) then
-        varData := VarData.addTypedList(varData, der_aliases, NBVariable.VarData.VarType.ALGEBRAIC);
-        variables := VariablePointers.addList(der_aliases, variables);
-        new_eqns := listAppend(der_alias_eqns, new_eqns);
-      end if;
-
-      if VariablePointers.scalarSize(candidate_ptrs, true) < sum(Slice.size(eq, function Equation.size(resize = true)) for eq in constraint_eqns) then
-        Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because there was not enough state candidates to balance out the constraint equations.\n"
-          + EquationPointers.toString(constraint_ptrs, "Constraint") + "\n" + VariablePointers.toString(candidate_ptrs, "State Candidate")});
-       fail();
-      end if;
-
-      // ToDo: differ between user dumping and developer dumping
-      if Flags.isSet(Flags.DUMMY_SELECT) then
-        print(StringUtil.headline_1("Index Reduction") + "\n"
-            + VariablePointers.toString(candidate_ptrs, "State Candidate")
-            + EquationPointers.toString(constraint_ptrs, "Constraint"));
-      end if;
-
-      // --------------------------------------------------------
-      //  2. DUMMY DERIVATIVE
-      // --------------------------------------------------------
-      // create full adjacency matrix and prepare data
-      full_local      := Adjacency.Matrix.createFull(candidate_ptrs, constraint_ptrs, kind);
-      set_adj         := Adjacency.Matrix.EMPTY(NBAdjacency.MatrixStrictness.LINEAR);
-      rest_candidates := VariablePointers.toList(candidate_ptrs);
-      eo              := constraint_ptrs.map;
-      en              := UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
-      vo              := UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
-      vn              := UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
-      set_matching    := NBMatching.EMPTY_MATCHING;
-
       // order of importance for variables to not be states:
       stages := {
         ("1. StateSelect.NEVER",    function BVariable.isStateSelect(stateSelect = StateSelect.NEVER)),
@@ -245,56 +195,89 @@ public
         ("6. StateSelect.PREFER",   function BVariable.isStateSelect(stateSelect = StateSelect.PREFER))
       };
 
-      // linear constraints with constant coefficients: choose the dummy states numerically,
-      // a structural matching can choose dummy states with a singular Jacobian
-      numeric_dummies := numericDummySelection(constraint_ptrs, candidate_ptrs, orderCandidates(rest_candidates, stages), full_local);
-      if isSome(numeric_dummies) then
-        SOME(current_candidates) := numeric_dummies;
-        dummy_set := UnorderedSet.fromList(list(BVariable.getVarName(var) for var in current_candidates), ComponentRef.hash, ComponentRef.isEqual);
-        dummy_states := list(Slice.SLICE(var, {}) for var guard(UnorderedSet.contains(BVariable.getVarName(var), dummy_set)) in VariablePointers.toList(candidate_ptrs));
-        states := list(Slice.SLICE(var, {}) for var guard(not UnorderedSet.contains(BVariable.getVarName(var), dummy_set)) in VariablePointers.toList(candidate_ptrs));
-        unmatched_eqns := {};
-        if Flags.isSet(Flags.DUMMY_SELECT) then
-          print("[dummyselect] numeric selection of dummy states for linear constraints with constant coefficients\n");
-        end if;
-      else
-        for stage in stages loop
-          (stageStr, stageFunc) := stage;
-          // split the candidates to get all currently relevant ones
-          (current_candidates, rest_candidates) := List.splitOnTrue(rest_candidates, stageFunc);
+      // The derivative of r = resolve1(R, r_rel) does not need the derivative of R (noDerivative). The equations
+      // of R are only necessary if there are not enough dummy states without them, e.g. the angles of a planar loop.
+      for strictness in {NBAdjacency.MatrixStrictness.DERIVATIVE, NBAdjacency.MatrixStrictness.SORTING} loop
+        (marked_eqns, old_indices) := addDeterminingConstraints(marked_eqns, old_indices, variables, excluded_eqns, differentiated_eqns,
+          Adjacency.Matrix.fullToFinal(full, variables.map, equations.map, equations, strictness), matching, mapping);
 
-          if listEmpty(current_candidates) then
-            // nothing to do, no candidates for this stage or matching is already perfect
-            if debug then
-              print(StringUtil.headline_2("Nothing done for (" + stageStr + ") Index Reduction") + "\n");
-            end if;
-          else
-            // prepare the current maps
-            vo := UnorderedMap.merge(vo, UnorderedMap.copy(vn), sourceInfo());
-            vn := UnorderedMap.subMap(candidate_ptrs.map, list(BVariable.getVarName(var) for var in current_candidates));
-            // expand the adjacency matrix
-            (set_adj, full_local)   := Adjacency.Matrix.expand(set_adj, full_local, vo, vn, eo, en, candidate_ptrs, constraint_ptrs, kind);
-            // continue matching
-            set_matching            := Matching.regular(set_matching, set_adj, false, true, false);
+        // --------------------------------------------------------
+        //      1. BASIC INDEX REDUCTION
+        // --------------------------------------------------------
 
-            if debug then
-              print(Adjacency.Matrix.toString(set_adj, "(" + stageStr + ") Index Reduction"));
-              print(Matching.toString(set_matching, "(" + stageStr + ") Index Reduction"));
-            end if;
+        // get all unmatched eqns and state candidates
+        // state candidates and constraint equations are lists of slices
+        // adjacency matrix and arrays are only full based
+        // slice them before matching
+        (constraint_ptrs, candidate_ptrs, constraint_eqns) := getConstraintsAndCandidates(equations, marked_eqns, mapping);
 
-            if Matching.isEmpty(set_matching) and Matching.isPerfect(set_matching) then
-              if debug then
-                print(StringUtil.headline_2("Finished with perfect matching in stage " + stageStr + ".") + "\n");
-              end if;
-              break;
-            end if;
-          end if;
+        UnorderedMap.clear(slice_map);
+        for eq in constraint_eqns loop
+          UnorderedMap.add(Equation.getEqnName(Slice.getT(eq)), UnorderedSet.fromList(eq.indices, Util.id, intEq), slice_map);
         end for;
 
-        // parse the result of the matching
-        (dummy_states, states, matched_eqns, unmatched_eqns) := Matching.getMatches(set_matching, Adjacency.Matrix.getMappingOpt(set_adj), candidate_ptrs, constraint_ptrs);
+        // a state derivative has to stay the derivative of its state, its state order partner or an alias takes its place as candidate
+        (candidate_ptrs, constraint_ptrs, der_aliases, der_alias_eqns) := aliasStateDerivatives(candidate_ptrs, constraint_ptrs, VarData.getStateOrder(varData), VarData.getUniqueIndex(varData));
+        constraint_eqns := list(eq for eq guard(EquationPointers.getEqnIndex(constraint_ptrs, Equation.getEqnName(Slice.getT(eq))) > 0) in constraint_eqns);
+        if not listEmpty(der_aliases) then
+          varData := VarData.addTypedList(varData, der_aliases, NBVariable.VarData.VarType.ALGEBRAIC);
+          new_eqns := listAppend(der_alias_eqns, new_eqns);
+          all_der_aliases := listAppend(der_aliases, all_der_aliases);
+        end if;
+
+        // ToDo: differ between user dumping and developer dumping
+        if Flags.isSet(Flags.DUMMY_SELECT) then
+          print(StringUtil.headline_1("Index Reduction") + "\n"
+              + VariablePointers.toString(candidate_ptrs, "State Candidate")
+              + EquationPointers.toString(constraint_ptrs, "Constraint"));
+        end if;
+
+        // --------------------------------------------------------
+        //  2. DUMMY DERIVATIVE
+        // --------------------------------------------------------
+        unmatched_eqns := {};
+        constraint_size := constraintSize(constraint_eqns);
+        enough := VariablePointers.scalarSize(candidate_ptrs, true) >= constraint_size;
+        if enough then
+          (dummy_states, states, unmatched_eqns, unreferenced) := selectDummyStates(candidate_ptrs, constraint_ptrs, stages, kind);
+        end if;
+
+        // the constraints can depend on the dummy states of constraints differentiated in an
+        // earlier pass. Select again for all of them, the earlier dummy states stay dummy states.
+        if (not enough or not listEmpty(unmatched_eqns)) and not listEmpty(old_indices) then
+          if Flags.isSet(Flags.DUMMY_SELECT) then
+            print("[dummyselect] select again with the constraints of earlier passes\n");
+          end if;
+          (old_constraints, old_candidates, old_sliced) := getConstraintsAndCandidates(equations, old_indices, mapping);
+          joint_constraints := EquationPointers.fromList(listAppend(EquationPointers.toList(old_constraints), EquationPointers.toList(constraint_ptrs)));
+          joint_candidates := VariablePointers.fromList(UnorderedSet.unique_list(List.flatten({VariablePointers.toList(candidate_ptrs),
+            VariablePointers.toList(old_candidates), getDummyStates(EquationPointers.toList(joint_constraints))}), BVariable.hash, BVariable.equalName));
+          enough := VariablePointers.scalarSize(joint_candidates, true) >= constraint_size + constraintSize(old_sliced);
+          if enough then
+            (dummy_states, states, unmatched_eqns, unreferenced) := selectDummyStates(joint_candidates, joint_constraints,
+              ("0. Dummy States", BVariable.isDummyState) :: stages, kind);
+            dummy_states := list(dummy for dummy guard(not BVariable.isDummyState(Slice.getT(dummy))) in dummy_states);
+            states := list(state for state guard(not BVariable.isDummyState(Slice.getT(state))) in states);
+            for eq in old_sliced loop
+              UnorderedMap.add(Equation.getEqnName(Slice.getT(eq)), UnorderedSet.fromList(eq.indices, Util.id, intEq), slice_map);
+            end for;
+            // the dummy states have to balance out the constraint equations
+            enough := not listEmpty(unmatched_eqns) or sum(Slice.size(dummy, function BVariable.size(resize = true)) for dummy in dummy_states) == constraint_size;
+          end if;
+        end if;
+
+        unmatched_eqns := resolveSlicedUnmatched(unmatched_eqns, slice_map);
+        if enough and listEmpty(unmatched_eqns) then
+          break;
+        end if;
+      end for;
+      variables := VariablePointers.addList(all_der_aliases, variables);
+
+      if not enough then
+        Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because there was not enough state candidates to balance out the constraint equations.\n"
+          + EquationPointers.toString(constraint_ptrs, "Constraint") + "\n" + VariablePointers.toString(candidate_ptrs, "State Candidate")});
+        fail();
       end if;
-      unmatched_eqns := resolveSlicedUnmatched(unmatched_eqns, slice_map);
 
       // sliced state/dummy candidates have to be resolved before differentiation, so the
       // constraint equations reference the whole alias rather than a slice of the
@@ -304,7 +287,6 @@ public
       // slice(s) cover the rest, and only gets an alias if the rest occurs in no
       // constraint equation (resolveSlicedDummyStates) -- see their docstrings.
       // Elements that occur in no constraint equation are never selected as states.
-      unreferenced := getUnreferencedElements(Adjacency.Matrix.fullToFinal(full_local, candidate_ptrs.map, constraint_ptrs.map, constraint_ptrs, NBAdjacency.MatrixStrictness.SORTING), candidate_ptrs);
       states := removeUnreferencedElements(states, unreferenced);
       (dummy_states, dummy_alias_eqns, dummy_aliased) := resolveSlicedDummyStates(dummy_states, states, unreferenced, alias_subst, VarData.getUniqueIndex(varData), VarData.getUniqueIndex(varData));
       new_eqns := listAppend(dummy_alias_eqns, new_eqns);
@@ -578,8 +560,10 @@ protected
     input Adjacency.IntMatrix mT              "var -> eqns";
     input Matching matching;
     input array<Boolean> excluded_eqns;
+    input array<Boolean> differentiated_eqns;
     input Adjacency.Mapping mapping;
     output array<list<Integer>> msss;
+    output list<Integer> old_eqns = {} "the differentiated equations in the subsets, scalar indices";
   protected
     list<Integer> eqn_candidates = {};
     array<Integer> color_clustering;
@@ -611,6 +595,8 @@ protected
       if eqn_coloring[eqn] <> -1 and not excluded_eqns[mapping.eqn_StA[eqn]] then
         color := color_clustering[eqn_coloring[eqn]];
         msss[color] := eqn :: msss[color];
+      elseif eqn_coloring[eqn] <> -1 and differentiated_eqns[mapping.eqn_StA[eqn]] then
+        old_eqns := eqn :: old_eqns;
       end if;
     end for;
 
@@ -857,6 +843,167 @@ protected
     end match;
   end substituteDerivativeAlias;
 
+  function constraintSize
+    input list<Slice<EquationPointer>> constraints;
+    output Integer size = sum(Slice.size(eq, function Equation.size(resize = true)) for eq in constraints);
+  end constraintSize;
+
+  function selectDummyStates
+    "matches the constraints to the candidates stage by stage, the matched candidates are the dummy states"
+    input VariablePointers candidate_ptrs;
+    input EquationPointers constraint_ptrs;
+    input list<tuple<String, BVariable.checkVar>> stages;
+    input Partition.Kind kind;
+    output list<Slice<VariablePointer>> dummy_states, states;
+    output list<Slice<EquationPointer>> unmatched_eqns;
+    output UnorderedMap<ComponentRef, UnorderedSet<Integer>> unreferenced;
+  protected
+    Adjacency.Matrix set_adj, full_local;
+    Matching set_matching;
+    UnorderedMap<ComponentRef, Integer> vo, vn, eo, en;
+    list<Pointer<Variable>> current_candidates, rest_candidates;
+    Option<list<Pointer<Variable>>> numeric_dummies;
+    UnorderedSet<ComponentRef> dummy_set;
+    BVariable.checkVar stageFunc;
+    String stageStr;
+    Boolean debug = false;
+  algorithm
+    // create full adjacency matrix and prepare data
+    full_local      := Adjacency.Matrix.createFull(candidate_ptrs, constraint_ptrs, kind);
+    set_adj         := Adjacency.Matrix.EMPTY(NBAdjacency.MatrixStrictness.LINEAR);
+    rest_candidates := VariablePointers.toList(candidate_ptrs);
+    eo              := constraint_ptrs.map;
+    en              := UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
+    vo              := UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
+    vn              := UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
+    set_matching    := NBMatching.EMPTY_MATCHING;
+
+    // linear constraints with constant coefficients: choose the dummy states numerically,
+    // a structural matching can choose dummy states with a singular Jacobian
+    numeric_dummies := numericDummySelection(constraint_ptrs, candidate_ptrs, orderCandidates(rest_candidates, stages), full_local);
+    if isSome(numeric_dummies) then
+      SOME(current_candidates) := numeric_dummies;
+      dummy_set := UnorderedSet.fromList(list(BVariable.getVarName(var) for var in current_candidates), ComponentRef.hash, ComponentRef.isEqual);
+      dummy_states := list(Slice.SLICE(var, {}) for var guard(UnorderedSet.contains(BVariable.getVarName(var), dummy_set)) in VariablePointers.toList(candidate_ptrs));
+      states := list(Slice.SLICE(var, {}) for var guard(not UnorderedSet.contains(BVariable.getVarName(var), dummy_set)) in VariablePointers.toList(candidate_ptrs));
+      unmatched_eqns := {};
+      if Flags.isSet(Flags.DUMMY_SELECT) then
+        print("[dummyselect] numeric selection of dummy states for linear constraints with constant coefficients\n");
+      end if;
+    else
+      for stage in stages loop
+        (stageStr, stageFunc) := stage;
+        // split the candidates to get all currently relevant ones
+        (current_candidates, rest_candidates) := List.splitOnTrue(rest_candidates, stageFunc);
+
+        if listEmpty(current_candidates) then
+          // nothing to do, no candidates for this stage or matching is already perfect
+          if debug then
+            print(StringUtil.headline_2("Nothing done for (" + stageStr + ") Index Reduction") + "\n");
+          end if;
+        else
+          // prepare the current maps
+          vo := UnorderedMap.merge(vo, UnorderedMap.copy(vn), sourceInfo());
+          vn := UnorderedMap.subMap(candidate_ptrs.map, list(BVariable.getVarName(var) for var in current_candidates));
+          // expand the adjacency matrix
+          (set_adj, full_local)   := Adjacency.Matrix.expand(set_adj, full_local, vo, vn, eo, en, candidate_ptrs, constraint_ptrs, kind);
+          // continue matching
+          set_matching            := Matching.regular(set_matching, set_adj, false, true, false);
+
+          if debug then
+            print(Adjacency.Matrix.toString(set_adj, "(" + stageStr + ") Index Reduction"));
+            print(Matching.toString(set_matching, "(" + stageStr + ") Index Reduction"));
+          end if;
+
+          if Matching.isEmpty(set_matching) and Matching.isPerfect(set_matching) then
+            if debug then
+              print(StringUtil.headline_2("Finished with perfect matching in stage " + stageStr + ".") + "\n");
+            end if;
+            break;
+          end if;
+        end if;
+      end for;
+
+      if not Matching.isEmpty(set_matching) and Array.any(set_matching.eqn_to_var, function intLt(i2 = 1)) then
+        vn := UnorderedMap.merge(vo, UnorderedMap.copy(vn), sourceInfo());
+        set_matching := matchNonlinear(set_matching, set_adj,
+          Adjacency.Matrix.fullToFinal(full_local, vn, constraint_ptrs.map, constraint_ptrs, NBAdjacency.MatrixStrictness.SORTING), vn, candidate_ptrs);
+      end if;
+
+      // parse the result of the matching
+      (dummy_states, states, _, unmatched_eqns) := Matching.getMatches(set_matching, Adjacency.Matrix.getMappingOpt(set_adj), candidate_ptrs, constraint_ptrs);
+    end if;
+    unreferenced := getUnreferencedElements(Adjacency.Matrix.fullToFinal(full_local, candidate_ptrs.map, constraint_ptrs.map, constraint_ptrs, NBAdjacency.MatrixStrictness.SORTING), candidate_ptrs);
+  end selectDummyStates;
+
+  function matchNonlinear
+    "Matches the remaining constraints to candidates that occur nonlinearly, e.g. the angles of a planar loop.
+    The dummy states can only be chosen statically if there is no other choice: no candidate that is left as
+    state can take the place of a nonlinear one. Otherwise the linear matching is returned, the remaining
+    constraints need dynamic state selection."
+    input output Matching matching;
+    input Adjacency.Matrix linear;
+    input Adjacency.Matrix nonlinear;
+    input UnorderedMap<ComponentRef, Integer> vars_map  "the candidates that can be dummy states";
+    input VariablePointers candidates;
+  protected
+    Adjacency.IntMatrix l, m, mT;
+    Adjacency.Mapping mapping;
+    Matching full_matching;
+    array<Boolean> visited;
+    list<Integer> open = {};
+    Integer var;
+  algorithm
+    Adjacency.FINAL(m = l) := linear;
+    Adjacency.FINAL(m = m, mT = mT, mapping = mapping) := nonlinear;
+    full_matching := Matching.regular(NBMatching.MATCHING(arrayCopy(matching.var_to_eqn), arrayCopy(matching.eqn_to_var)), nonlinear, false, true, false);
+    visited := arrayCreate(arrayLength(full_matching.eqn_to_var), false);
+    for v in 1:arrayLength(full_matching.var_to_eqn) loop
+      if full_matching.var_to_eqn[v] < 1 and UnorderedMap.contains(BVariable.getVarName(VariablePointers.getVarAt(candidates, mapping.var_StA[v])), vars_map) then
+        open := v :: open;
+      end if;
+    end for;
+    while not listEmpty(open) loop
+      var :: open := open;
+      for eqn in Adjacency.IntMatrix.toList(mT, var) loop
+        if not visited[eqn] then
+          visited[eqn] := true;
+          var := full_matching.eqn_to_var[eqn];
+          if var > 0 then
+            if not listMember(var, Adjacency.IntMatrix.toList(l, eqn)) then
+              return;
+            end if;
+            open := var :: open;
+          end if;
+        end if;
+      end for;
+    end while;
+    matching := full_matching;
+  end matchNonlinear;
+
+  function getDummyStates
+    "the dummy states of the equations"
+    input list<Pointer<Equation>> eqns;
+    output list<Pointer<Variable>> dummies;
+  protected
+    UnorderedSet<ComponentRef> crefs = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    function getDummyState
+      input output ComponentRef cref;
+      input UnorderedSet<ComponentRef> acc;
+    algorithm
+      if BVariable.isDummyState(BVariable.getVarPointer(cref, sourceInfo())) then
+        UnorderedSet.add(cref, acc);
+      end if;
+    end getDummyState;
+  algorithm
+    for eqn in eqns loop
+      for cref in Equation.collectCrefs(Pointer.access(eqn), getDummyState) loop
+        UnorderedSet.add(cref, crefs);
+      end for;
+    end for;
+    dummies := list(BVariable.getVarPointer(cref, sourceInfo()) for cref in UnorderedSet.toList(crefs));
+  end getDummyStates;
+
   function getConstraintsAndCandidates
     input EquationPointers equations;
     input list<Integer> marked_eqns;
@@ -899,24 +1046,26 @@ protected
   end getConstraintsAndCandidates;
 
   function addDeterminingConstraints
-    "A sliced constraint equation is differentiated as a whole and its variables become dummy states as a whole.
-    Adds the equations that determine the additional algebraic variables, follows the matching like getMSSS."
+    "Adds the equations that determine the algebraic variables of the constraints, follows the matching like getMSSS.
+    A sliced constraint equation is differentiated as a whole and its variables become dummy states as a whole."
     input output list<Integer> marked_eqns    "scalar equation indices";
+    input output list<Integer> old_eqns       "the same for differentiated equations";
     input VariablePointers variables;
     input array<Boolean> excluded_eqns;
+    input array<Boolean> differentiated_eqns;
     input Adjacency.Matrix adj;
     input Matching matching;
     input Adjacency.Mapping mapping;
   protected
     Adjacency.IntMatrix m;
-    UnorderedSet<Integer> marked = UnorderedSet.fromList(marked_eqns, Util.id, intEq);
+    UnorderedSet<Integer> marked = UnorderedSet.fromList(listAppend(old_eqns, marked_eqns), Util.id, intEq);
     UnorderedSet<Integer> arr_eqns = UnorderedSet.new(Util.id, intEq);
     UnorderedSet<Integer> visited = UnorderedSet.new(Util.id, intEq);
     list<Integer> open;
     Integer arr, start, size, eqn;
   algorithm
     Adjacency.FINAL(m = m) := adj;
-    open := list(mapping.eqn_StA[e] for e in marked_eqns);
+    open := list(mapping.eqn_StA[e] for e in UnorderedSet.toList(marked));
     while not listEmpty(open) loop
       arr :: open := open;
       if not UnorderedSet.contains(arr, arr_eqns) then
@@ -928,9 +1077,15 @@ protected
             if eqn > 0 and not UnorderedSet.contains(var, visited)
               and BVariable.isContinuous(VariablePointers.getVarAt(variables, mapping.var_StA[var]), false) then
               UnorderedSet.add(var, visited);
-              if not (excluded_eqns[mapping.eqn_StA[eqn]] or UnorderedSet.contains(eqn, marked)) then
+              if UnorderedSet.contains(eqn, marked) then
+                // already added
+              elseif not excluded_eqns[mapping.eqn_StA[eqn]] then
                 UnorderedSet.add(eqn, marked);
                 marked_eqns := eqn :: marked_eqns;
+                open := mapping.eqn_StA[eqn] :: open;
+              elseif differentiated_eqns[mapping.eqn_StA[eqn]] then
+                UnorderedSet.add(eqn, marked);
+                old_eqns := eqn :: old_eqns;
                 open := mapping.eqn_StA[eqn] :: open;
               end if;
             end if;

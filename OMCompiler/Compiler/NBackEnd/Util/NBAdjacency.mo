@@ -92,7 +92,7 @@ protected
 
 public
   constant String VIRTUAL_STR = "$VIRT";
-  type MatrixStrictness  = enumeration(LINEAR, MATCHING, SORTING, FULL);
+  type MatrixStrictness  = enumeration(LINEAR, MATCHING, DERIVATIVE, SORTING, FULL);
 
   function strictnessString
     input MatrixStrictness s;
@@ -101,6 +101,7 @@ public
     str := match s
       case MatrixStrictness.LINEAR    then "linear";
       case MatrixStrictness.MATCHING  then "matching";
+      case MatrixStrictness.DERIVATIVE then "derivative";
       case MatrixStrictness.SORTING   then "sorting";
       case MatrixStrictness.FULL      then "full";
       else                                 "unknown";
@@ -6238,6 +6239,7 @@ public
   uniontype Solvability
     record UNKNOWN end UNKNOWN; // do not set, only used as default if unset
     record UNSOLVABLE end UNSOLVABLE;
+    record NO_DERIVATIVE "unsolvable and only in noDerivative inputs of functions" end NO_DERIVATIVE;
     record IMPLICIT end IMPLICIT;
 
     record EXPLICIT_NONLINEAR
@@ -6255,6 +6257,7 @@ public
     algorithm
       str := match sol
         case UNSOLVABLE()         then "XX";
+        case NO_DERIVATIVE()      then "XD";
         case IMPLICIT()           then "II";
         case EXPLICIT_NONLINEAR() then "N" + (if sol.unique then "+" else "-");
         case EXPLICIT_LINEAR()    then "L" + (if isSome(sol.vars) then "V" elseif isSome(sol.pars) then "P" else "C");
@@ -6270,6 +6273,7 @@ public
       output Integer r;
     algorithm
       r := match sol
+        case NO_DERIVATIVE()                      then 8;
         case UNSOLVABLE()                         then 7;
         case IMPLICIT()                           then 6;
         case EXPLICIT_NONLINEAR(unique = false)   then 5;
@@ -6430,6 +6434,7 @@ public
       for cref in crefs loop
         _ := match UnorderedMap.getSafe(cref, map, sourceInfo())
           case UNSOLVABLE()                       algorithm XX := cref :: XX; then();
+          case NO_DERIVATIVE()                    algorithm XX := cref :: XX; then();
           case IMPLICIT()                         algorithm II := cref :: II; then();
           case EXPLICIT_NONLINEAR(unique = false) algorithm NM := cref :: NM; then();
           case EXPLICIT_NONLINEAR()               algorithm NP := cref :: NP; then();
@@ -6470,7 +6475,8 @@ public
       sol := match st
         case MatrixStrictness.LINEAR    then EXPLICIT_LINEAR(NONE(), SOME(UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual)));
         case MatrixStrictness.MATCHING  then IMPLICIT();
-        case MatrixStrictness.SORTING   then UNSOLVABLE();
+        case MatrixStrictness.DERIVATIVE then UNSOLVABLE();
+        case MatrixStrictness.SORTING   then NO_DERIVATIVE();
         else                                 UNKNOWN();
       end match;
     end fromStrictness;
@@ -6491,7 +6497,8 @@ public
       output Boolean b;
     algorithm
       b := match sol
-        case UNSOLVABLE() then true;
+        case UNSOLVABLE()     then true;
+        case NO_DERIVATIVE()  then true;
         else false;
       end match;
     end isUnsolvable;
@@ -6861,7 +6868,12 @@ public
         nd_inputs := FunctionDerivative.noDerivativeInputs(call.fn.derivatives);
         ind := 1;
         for arg in call.arguments loop
-          set1 := collectDependencies(arg, new_depth, map, dep_map, sol_map, rep_set);
+          set1 := match arg
+            // only the fields that are used in the function, e.g. R.T in resolve1(R, r)
+            case Expression.CREF() guard(not ComponentRef.hasSubscripts(arg.cref) and BVariable.checkCref(arg.cref, BVariable.isRecord, sourceInfo()))
+            then UnorderedSet.fromList(collectDependenciesCref(arg.cref, new_depth, map, dep_map, sol_map, Function.usedRecordFields(call.fn, ind)), ComponentRef.hash, ComponentRef.isEqual);
+            else collectDependencies(arg, new_depth, map, dep_map, sol_map, rep_set);
+          end match;
           if listMember(ind, nd_inputs) then
             nd_sets := set1 :: nd_sets;
           else
@@ -6884,7 +6896,7 @@ public
           Solvability.update(cref, if not Type.isDiscrete(call.ty) and BVariable.checkCref(cref, function BVariable.isContinuous(staticAsContinuous = true), sourceInfo())
             then Solvability.IMPLICIT() else Solvability.UNSOLVABLE(), sol_map);
         end for;
-        Solvability.updateList(nd_crefs, Solvability.UNSOLVABLE(), sol_map);
+        Solvability.updateList(nd_crefs, Solvability.NO_DERIVATIVE(), sol_map);
         addRepetitions(set, rep_set);
         // if the return type has to be skipped - add empty skip
         if isTuple then
@@ -6924,6 +6936,7 @@ public
     input UnorderedMap<ComponentRef, Integer> map "unknowns map to check for relevance";
     input UnorderedMap<ComponentRef, Dependency> dep_map;
     input UnorderedMap<ComponentRef, Solvability> sol_map;
+    input Option<UnorderedSet<String>> used_fields = NONE() "relevant fields if the cref is a record, NONE() for all";
     output list<ComponentRef> crefs;
   protected
     Pointer<Variable> var;
@@ -6996,7 +7009,8 @@ public
       sk := 0;
       for child in BVariable.getRecordChildren(var) loop
         child_name := BVariable.getVarName(child);
-        if BVariable.isRecord(child) or UnorderedMap.contains(child_name, map) then
+        if (BVariable.isRecord(child) or UnorderedMap.contains(child_name, map))
+          and (isNone(used_fields) or UnorderedSet.contains(ComponentRef.firstName(child_name), Util.getOption(used_fields))) then
           child_crefs := collectDependenciesCref(ComponentRef.mergeSubscripts(subs, child_name), depth + 1, map, dep_map, sol_map);
           try
             sk := List.position(ComponentRef.firstName(child_name), fields);
