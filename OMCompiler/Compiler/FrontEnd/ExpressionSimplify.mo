@@ -276,6 +276,10 @@ algorithm
 
     case DAE.UNBOX() then (simplifyUnbox(inExp),options);
     case DAE.BOX() then (simplifyUnbox(inExp),options);
+
+    // simplify1FixP simplifies all let expressions at the same time
+    case DAE.LET() guard Expression.isSharedLetName(inExp.name)
+      then (inExp,ExpressionSimplifyTypes.NO_EVAL_LET());
 /*    case ((e,(false,_)))
       algorithm
         true = Flags.isSet(Flags.CHECK_SIMPLIFY);
@@ -732,11 +736,15 @@ algorithm
         b := not referenceEq(expAfterSimplify, exp);
         if b then
           ErrorExt.rollBack("ExpressionSimplify");
+          expAfterSimplify := match options
+            case ExpressionSimplifyTypes.NO_EVAL_LET() then Expression.simplifyLets(expAfterSimplify);
+            else expAfterSimplify;
+          end match;
         else
           ErrorExt.delCheckpoint("ExpressionSimplify");
         end if;
         // print("simplify1 iter: " + ExpressionBasics.printExpStr(expAfterSimplify) + "\n");
-        (expAfterSimplify,b) := simplify1FixP(expAfterSimplify,options,n-1,b,b or hasChanged);
+        (expAfterSimplify,b) := simplify1FixP(expAfterSimplify,inOptions,n-1,b,b or hasChanged);
       then (expAfterSimplify,b);
   end match;
 end simplify1FixP;

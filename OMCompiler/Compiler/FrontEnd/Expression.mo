@@ -1861,6 +1861,12 @@ public function isLetName
   output Boolean isLet = StringUtil.startsWith(name, "$let");
 end isLetName;
 
+public function isSharedLetName
+  "True if the name is bound by a let expression of letBindSubExps."
+  input String name;
+  output Boolean isLet = StringUtil.startsWith(name, "$let_");
+end isSharedLetName;
+
 public function letDerivativeName
   "The name that a time derivative binds for the derivative of a let name."
   input String name;

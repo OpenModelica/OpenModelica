@@ -24,7 +24,8 @@ SqrtDistanceConstraint.mos \
 SharedDerivatives.mos \
 StateSelectPrefer.mos \
 StateSelectNever.mos \
-StateSetNonlinearNever.mos
+StateSetNonlinearNever.mos \
+ZeroDerivative.mos
 
 
 # test that currently fail. Move up when fixed. 
