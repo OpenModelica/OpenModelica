@@ -549,7 +549,8 @@ algorithm
             var := BackendVariable.setVarFinal(var, true)   "make final so var is not changeable after compilation";
 
             // If it is a tuple, a record or an array (or record within tuple)
-            if intGt(listLength(varList), 1) or Expression.isTuple(cse) or Expression.isArrayType(Expression.typeof(cse)) then
+            if intGt(listLength(varList), 1) or Expression.isTuple(cse) or Expression.isArrayType(Expression.typeof(cse)) or
+               Expression.isRecordType(Expression.typeof(cse)) then
               if debug then print("\ndebug 11 - It is a tuple! Add it to tplExp\n"); end if;
               var.tplExp := SOME(cse);
             end if;

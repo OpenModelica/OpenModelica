@@ -1,0 +1,62 @@
+// name:     RecordOneMember
+// keywords: record, function, parameter
+// status:   correct
+// teardown_command: rm -rf RecordOneMember_* RecordOneMember RecordOneMember.exe RecordOneMember.c RecordOneMember.o RecordOneMember.makefile RecordOneMember.libs RecordOneMember.log
+//
+// Functions of parameters that return a record with one member.
+
+loadString("
+model RecordOneMember
+  record P
+    Real x;
+  end P;
+
+  record N
+    P p;
+  end N;
+
+  function f
+    input Real n;
+    output P r;
+  algorithm
+    r.x := 0;
+    while r.x < n loop
+      r.x := r.x + 1;
+    end while;
+  end f;
+
+  function g
+    input Real n;
+    output N r;
+    output Real y;
+  algorithm
+    r.p := f(n);
+    y := 2*n;
+  end g;
+
+  parameter Real n = 2.5;
+  P a = f(n);
+  P b = f(n);
+  P c = f(n + time);
+  N d;
+  Real e;
+equation
+  (d, e) = g(n);
+end RecordOneMember;
+"); getErrorString();
+simulate(RecordOneMember, stopTime = 1); getErrorString();
+{val(a.x, 1), val(b.x, 1), val(c.x, 1), val(d.p.x, 1), val(e, 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordOneMember_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordOneMember', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {3.0, 3.0, 4.0, 3.0, 5.0}
+// endResult
