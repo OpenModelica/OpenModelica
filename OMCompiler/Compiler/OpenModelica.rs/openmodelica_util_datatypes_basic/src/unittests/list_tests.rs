@@ -1552,10 +1552,7 @@ fn test_map_fold3() {
     let lst = list![1i32];
     let (result, a, b, c) = L::mapFold3(
         &lst,
-        &|x, f1: i32, f2: i32, __b3: &_| {
-            let f3: i32 = ::std::clone::Clone::clone(__b3);
-            Ok((x * 2, f1 + x, f2 + x, f3 + x))
-        },
+        &|x, f1: &i32, f2: &i32, f3: &i32| Ok((x * 2, f1 + x, f2 + x, f3 + x)),
         0i32,
         0i32,
         0i32,
@@ -1573,11 +1570,7 @@ fn test_map_fold5() {
     let lst = list![1i32];
     let (result, a, b, c, d, e) = L::mapFold5(
         &lst,
-        &|x, f1: i32, f2: i32, __b3: &_, __b4: &_, f5: i32| {
-            let f3: i32 = ::std::clone::Clone::clone(__b3);
-            let f4: i32 = ::std::clone::Clone::clone(__b4);
-            Ok((x.clone(), f1 + 1, f2 + 1, f3 + 1, f4 + 1, f5 + 1))
-        },
+        &|x: &i32, f1: &i32, f2: &i32, f3: &i32, f4: &i32, f5: &i32| Ok((*x, f1 + 1, f2 + 1, f3 + 1, f4 + 1, f5 + 1)),
         0i32,
         0i32,
         0i32,

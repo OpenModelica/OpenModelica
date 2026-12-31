@@ -1,0 +1,94 @@
+// name:     RecordArrayFunction
+// keywords: record, array, function
+// status:   correct
+// teardown_command: rm -rf RecordArrayFunction_* RecordArrayFunction RecordArrayFunction.exe RecordArrayFunction.c RecordArrayFunction.o RecordArrayFunction.makefile RecordArrayFunction.libs RecordArrayFunction.log
+//
+// Functions with arrays of records that contain a matrix.
+
+loadString("
+model RecordArrayFunction
+  record AR
+    Integer a[2,3];
+  end AR;
+
+  record P
+    Real x;
+    Real y[2];
+  end P;
+
+  function f
+    input Integer n;
+    output AR r[2];
+  protected
+    AR x[2];
+  algorithm
+    x[1].a := {{1, 2, 3}, {4, 5, 6}};
+    x[2].a := {{1, 2, 3}, {4, 5, 6}};
+    for i in 1:n loop
+      x[1] := x[2];
+      x[2] := AR(10*x[2].a);
+    end for;
+    r := x;
+  end f;
+
+  function g
+    input Integer n;
+    output AR r[2];
+  algorithm
+    r[1].a := {{1, 2, 3}, {4, 5, 6}};
+    r[2].a := {{7, 8, 9}, {10, 11, 12}};
+  end g;
+
+  function partlyConstant
+    input Real u;
+    output P r[2];
+    output Real z;
+  algorithm
+    r[1].x := 1;
+    r[1].y := {2, 3};
+    r[2].x := 4;
+    r[2].y[1] := u;
+    r[2].y[2] := 5;
+    z := u;
+  end partlyConstant;
+
+  function constantInput
+    input P r[2];
+    input Real u;
+    output P s;
+  algorithm
+    s.x := r[1].y[2] + 10*r[2].x;
+    s.y := {u, 1};
+  end constantInput;
+
+  parameter Integer n = 3;
+  AR r[2] = f(n);
+  AR s[2] = g(n);
+  P p[2];
+  Real z;
+  P q;
+equation
+  (p, z) = partlyConstant(6 + time);
+  q = constantInput({P(1, {2, 3}), P(4, {5, 6})}, time);
+end RecordArrayFunction;
+"); getErrorString();
+simulate(RecordArrayFunction, stopTime = 0); getErrorString();
+{val(r[1].a[1,1], 0), val(r[1].a[2,3], 0), val(r[2].a[1,1], 0), val(r[2].a[2,3], 0)};
+{val(s[1].a[1,1], 0), val(s[1].a[1,3], 0), val(s[2].a[1,1], 0), val(s[2].a[2,3], 0)};
+{val(p[1].x, 0), val(p[1].y[1], 0), val(p[1].y[2], 0), val(p[2].x, 0), val(p[2].y[1], 0), val(p[2].y[2], 0), val(q.x, 0)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordArrayFunction_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordArrayFunction', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {100.0, 600.0, 1000.0, 6000.0}
+// {1.0, 3.0, 7.0, 12.0}
+// {1.0, 2.0, 3.0, 4.0, 6.0, 5.0, 43.0}
+// endResult

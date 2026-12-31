@@ -7551,7 +7551,7 @@ algorithm
         then (inExp,false,true);
       case DAE.CALL(expLst=expLst, attr=DAE.CALL_ATTR(ty=ty))
         algorithm
-          subRec := isRecordType(ty);
+          subRec := isRecordType(Types.arrayElementType(ty));
           if not subRec then
             for exp in expLst loop
               subRec := containsRecordType(exp);

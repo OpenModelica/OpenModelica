@@ -14,6 +14,7 @@ protected
   algorithm
     y1 := x + x;
     y2 := x*x;
+    annotation(Inline = false);
   end f;
 equation
   x = 2;

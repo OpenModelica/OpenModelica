@@ -73,6 +73,7 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     "SimCodeCodegenUtil.getFMI2ValueReferenceOffsets",
     // openmodelica_codegen/src/Codegen/lower/c_closures.rs → function reference
     // names.
+    "ComponentReference.appendStringCref",
     "ComponentReference.crefToPath",
     // openmodelica_frontend_base/src/DAEDump.handwritten.rs → the flags of the
     // flat model.

@@ -1708,6 +1708,7 @@ algorithm
         backendDAE := BackendDAEUtil.setFunctionTree(backendDAE, funcs);
 
         backendDAE := optimizeJacobianMatrix(backendDAE,comref_differentiatedVars,comref_vars);
+        funcs := BackendDAEUtil.getFunctions(backendDAE.shared);
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("analytical Jacobians -> generated Jacobian DAE time: " + realString(clock()) + "\n");
         end if;
