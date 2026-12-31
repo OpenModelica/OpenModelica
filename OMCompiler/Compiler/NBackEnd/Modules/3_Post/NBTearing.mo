@@ -912,7 +912,7 @@ protected
         // refine the adjacency matrix by updating solvability information
         full := Adjacency.Matrix.refine(full, funcMap, v_all, e_all, variables, equations, vars_set, Partition.kindIsInitial(kind));
 
-        comp.linear := checkLinearity(full, v_all, e_all);
+        comp.linear := checkLinearity(full, v_all, e_all, equations, Partition.kindIsInitial(kind));
       then (comp, full, index);
       else (comp, full, index);
     end match;
@@ -3349,6 +3349,8 @@ protected
     input Adjacency.Matrix full;
     input UnorderedMap<ComponentRef, Integer> v "variables in the algebraic loop";
     input UnorderedMap<ComponentRef, Integer> e "equations in the algebraic loop";
+    input EquationPointers equations;
+    input Boolean init "true if initial";
     output Boolean linear;
   protected
     function varIsLinear
@@ -3358,16 +3360,43 @@ protected
       output Boolean b = not (UnorderedMap.contains(var, v) and Solvability.isNonlinearOrImplicit(UnorderedMap.getSafe(var, sol, sourceInfo())));
     end varIsLinear;
 
+    function isUnsolvableContinuous
+      input ComponentRef var;
+      input UnorderedMap<ComponentRef, Integer> v;
+      input UnorderedMap<ComponentRef, Solvability> sol;
+      input Boolean init;
+      output Boolean b;
+    algorithm
+      b := if not UnorderedMap.contains(var, v) then false else match UnorderedMap.getSafe(var, sol, sourceInfo())
+        case Solvability.UNSOLVABLE() then BVariable.checkCref(var, function BVariable.isContinuous(staticAsContinuous = init), sourceInfo());
+        else false;
+      end match;
+    end isUnsolvableContinuous;
+
     function eqnIsLinear
       input Integer i "equation index";
       input array<UnorderedSet<ComponentRef>> occ;
       input array<UnorderedMap<ComponentRef, Solvability>> sol;
       input UnorderedMap<ComponentRef, Integer> v;
+      input EquationPointers equations;
+      input Boolean init;
       output Boolean b = UnorderedSet.all(occ[i], function varIsLinear(v = v, sol = sol[i]));
+    protected
+      Pointer<Equation> eqn = EquationPointers.getEqnAt(equations, i);
+      list<ComponentRef> unsolvables;
+    algorithm
+      if b and not (Equation.isDiscrete(eqn) or Equation.isWhenEquation(eqn)) then
+        // a continuous equation is not linear in the variables of its conditions and subscripts.
+        // inlining can remove variables, but they are still in the matrix
+        unsolvables := list(var for var guard(isUnsolvableContinuous(var, v, sol[i], init)) in UnorderedSet.toList(occ[i]));
+        if not listEmpty(unsolvables) then
+          b := listEmpty(Equation.collectCrefs(Pointer.access(eqn), function Slice.getDependentCref(map = UnorderedMap.subMap(v, unsolvables), pseudo = true)));
+        end if;
+      end if;
     end eqnIsLinear;
   algorithm
     linear := match full
-      case Adjacency.Matrix.FULL() then UnorderedMap.all(e, function eqnIsLinear(occ = full.occurrences, sol = full.solvabilities, v = v));
+      case Adjacency.Matrix.FULL() then UnorderedMap.all(e, function eqnIsLinear(occ = full.occurrences, sol = full.solvabilities, v = v, equations = equations, init = init));
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " expected type full, got type " + Adjacency.strictnessString(Adjacency.Matrix.getStrictness(full)) + "."});
       then fail();
