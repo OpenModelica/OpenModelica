@@ -1085,6 +1085,8 @@ algorithm
     // The scope is a generated inner component that hasn't been instantiated,
     // it needs to be instantiated to continue lookup.
     Inst.instComponent(scope, NFAttributes.DEFAULT_ATTR, Modifier.NOMOD(), true, 0, NFInstContext.CLASS);
+  elseif InstNode.isComponent(scope) then
+    Inst.instDeclaredLater(InstNode.resolveOuter(scope));
   end if;
 
   name := AbsynUtil.crefFirstIdent(cref);
