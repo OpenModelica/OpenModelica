@@ -14,6 +14,7 @@ solveForArrayBodyRow.mos \
 solveForIfBodyRow.mos \
 variableIndexUnknown.mos \
 conditionImplicit.mos \
+singleElementEquation.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

@@ -1353,7 +1353,7 @@ public
       eqn := match eqn
         local
           Option<Expression> lhs, rhs;
-        case Equation.ARRAY_EQUATION(recordSize = NONE()) guard(not Type.isArray(ty) and Type.sizeOf(eqn.ty) == 1) algorithm
+        case Equation.ARRAY_EQUATION(recordSize = NONE()) guard(not Type.isArray(ComponentRef.getSubscriptedType(cref, true)) and Type.sizeOf(eqn.ty) == 1) algorithm
           lhs := singleElement(eqn.lhs);
           rhs := singleElement(eqn.rhs);
         then if isSome(lhs) and isSome(rhs) then Equation.SCALAR_EQUATION(Type.arrayElementType(eqn.ty), Util.getOption(lhs), Util.getOption(rhs), eqn.source, eqn.attr) else eqn;
