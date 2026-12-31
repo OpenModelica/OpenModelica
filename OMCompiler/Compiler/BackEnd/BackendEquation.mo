@@ -1980,9 +1980,9 @@ algorithm
   end for;
 end equationLstSizeKeepAlgorithmAsOne;
 
-public function removeDiscreteTupleElements
-  "Removes the discrete elements of a tuple equation together with the matching
-  right-hand side elements."
+public function removeDiscreteElements
+  "Removes the discrete elements of a tuple or record equation together with the
+  matching right-hand side elements."
   input BackendDAE.Equation eqn;
   output BackendDAE.Equation outEqn = eqn;
 protected
@@ -1993,9 +1993,11 @@ algorithm
   (lhsLst, rhsLst) := match eqn
     case BackendDAE.COMPLEX_EQUATION(left = DAE.TUPLE(PR = lhsLst))
       then (lhsLst, tupleElements(eqn.right, lhsLst));
+    case BackendDAE.COMPLEX_EQUATION() guard Types.isRecord(Expression.typeof(eqn.left))
+      then (recordElements(eqn.left, Expression.typeof(eqn.left)), recordElements(eqn.right, Expression.typeof(eqn.left)));
     else ({}, {});
   end match;
-  isDiscrete := list(isDiscreteTupleElement(e) for e in lhsLst);
+  isDiscrete := list(isDiscreteElement(e) for e in lhsLst);
   if not (listMember(true, isDiscrete) and listMember(false, isDiscrete)) then
     return;
   end if;
@@ -2016,12 +2018,12 @@ algorithm
       then BackendDAE.COMPLEX_EQUATION(sum(Expression.sizeOf(Expression.typeof(l)) for l in keptLhs),
         DAE.TUPLE(listReverse(keptLhs)), DAE.TUPLE(listReverse(keptRhs)), eqn.source, eqn.attr);
   end match;
-end removeDiscreteTupleElements;
+end removeDiscreteElements;
 
-public function isDiscreteTupleElement
+public function isDiscreteElement
   input DAE.Exp exp;
   output Boolean b = Types.isDiscreteType(Types.arrayElementType(Expression.typeof(exp)));
-end isDiscreteTupleElement;
+end isDiscreteElement;
 
 public function tupleElements
   "The elements of the right-hand side of a tuple equation."
@@ -2034,6 +2036,32 @@ algorithm
     else list(DAE.TSUB(rhs, i, Expression.typeof(l)) threaded for l in lhs, i in 1:listLength(lhs));
   end match;
 end tupleElements;
+
+public function recordElements
+  "The elements of a record expression, including those of nested records."
+  input DAE.Exp exp;
+  input DAE.Type ty;
+  output list<DAE.Exp> elements;
+algorithm
+  elements := match ty
+    case DAE.T_COMPLEX() guard Types.isRecord(ty)
+      then List.flatten(list(recordElements(e, v.ty) threaded for e in recordFields(exp, ty.varLst), v in ty.varLst));
+    else {exp};
+  end match;
+end recordElements;
+
+protected function recordFields
+  input DAE.Exp exp;
+  input list<DAE.Var> vars;
+  output list<DAE.Exp> fields;
+algorithm
+  try
+    fields := Expression.splitRecord(exp, Expression.typeof(exp));
+    true := listLength(fields) == listLength(vars);
+  else
+    fields := list(DAE.RSUB(exp, -1, v.name, v.ty) for v in vars);
+  end try;
+end recordFields;
 
 public function generateEquation "author Frenkel TUD 2012-12
   helper to generate an equation from lhs and rhs.

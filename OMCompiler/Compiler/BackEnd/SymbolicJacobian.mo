@@ -2952,7 +2952,7 @@ algorithm
         for l in lhs loop
           r :: rhs := rhs;
           if not Expression.isWild(l) then
-            eqns := BackendEquation.generateEquation(l, r, eqn.source, eqn.attr) :: eqns;
+            eqns := listAppend(listReverse(splitEquation(BackendEquation.generateEquation(l, r, eqn.source, eqn.attr))), eqns);
           end if;
         end for;
         eqns := listReverse(eqns);

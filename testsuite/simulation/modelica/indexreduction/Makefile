@@ -8,6 +8,7 @@ SingularBoundary.mos \
 StateSetCandidates.mos \
 MoveWithInputs.mos \
 DiscreteTupleOutput.mos \
+DiscreteRecordElement.mos \
 StateSelectAlwaysWarning.mos \
 ArrayConstraintStateSet.mos \
 TupleConstraintEquation.mos \
