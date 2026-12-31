@@ -3401,6 +3401,11 @@ algorithm
               else
                 expLst := simplifyComplexFunction2(e1);
                 arrayLst := simplifyComplexFunction2(e2);
+                if listLength(expLst) <> listLength(arrayLst) then
+                  // e.g. {x[1], x[2]} = f(y).a, which stays one array equation
+                  expLst := {e2};
+                  arrayLst := {e1};
+                end if;
                 for e_asub in arrayLst loop
                   e3 :: expLst := expLst;
                   eqn1 := BackendEquation.generateEquation(e_asub, e3, source, attr);

@@ -798,7 +798,7 @@ algorithm
         end if;
       outEqns := BackendEquation.setAtIndex(outEqns, eqIdx, eqDiff);
       //collect original equations
-      outOrgEqns := addOrgEqn(eqIdx, BackendEquation.removeDiscreteTupleElements(eqOrig), outOrgEqns);
+      outOrgEqns := addOrgEqn(eqIdx, BackendEquation.removeDiscreteElements(eqOrig), outOrgEqns);
     end if;
   end for;
 end replaceDifferentiatedEqns;

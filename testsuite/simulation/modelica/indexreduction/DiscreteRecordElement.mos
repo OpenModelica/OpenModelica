@@ -1,0 +1,104 @@
+// Name:     DiscreteRecordElement
+// keywords: index reduction, record, enumeration
+// status:   correct
+//
+// Index reduction of a record equation with discrete elements, and of a tuple
+// with an array and a discrete element.
+// The discrete elements must not be differentiated.
+
+loadString("
+model DiscreteRecordElement
+  type Phase = enumeration(Gas, Liquid);
+
+  record Data
+    Real a;
+    Phase phase;
+    Real b[2];
+  end Data;
+
+  record Definition
+    Data data;
+    Integer n;
+    Real c;
+  end Definition;
+
+  function scale
+    input Real k;
+    input Definition x;
+    output Definition y;
+  algorithm
+    y := Definition(Data(k*x.data.a, if k > 2 then Phase.Liquid else Phase.Gas, k*k*x.data.b), if k > 3 then 2 else 1, x.c);
+    annotation(Inline = false, smoothOrder = 100);
+  end scale;
+
+  parameter Definition p = Definition(Data(1, Phase.Gas, {2, 3}), 1, 4);
+  Definition constantDefinition = scale(1, p);
+  Definition d = scale(time, p);
+  Real h = d.data.a + d.data.b[1] + d.data.b[2] + d.c + constantDefinition.data.a;
+  Real dh = der(h);
+  Real hI(start = 5, fixed = true);
+  Integer n = d.n;
+  Boolean liquid = d.data.phase == Phase.Liquid;
+equation
+  der(hI) = dh;
+end DiscreteRecordElement;
+"); getErrorString();
+simulate(DiscreteRecordElement, stopTime=4); getErrorString();
+val(h, {0, 1, 4});
+val(hI, {0, 1, 4});
+val(dh, {0, 1, 4});
+val(n, {0, 2.5, 4});
+val(liquid, {0, 2.5, 4});
+
+loadString("
+model DiscreteTupleArray
+  function f
+    input Real k;
+    output Real x[2];
+    output Integer i;
+  algorithm
+    x := {2*k, 3*k*k};
+    i := if k > 1 then 2 else 1;
+    annotation(Inline = false, smoothOrder = 100);
+  end f;
+
+  Real x[2];
+  Integer i;
+  Real dx = der(x[1]) + der(x[2]);
+equation
+  (x, i) = f(time);
+end DiscreteTupleArray;
+"); getErrorString();
+simulate(DiscreteTupleArray, stopTime=2); getErrorString();
+val(dx, {0, 2});
+val(i, {0, 2});
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "DiscreteRecordElement_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 4.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'DiscreteRecordElement', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {5.0, 11.0, 89.0}
+// {5.0, 11.00000788059163, 89.00000861158736}
+// {1.0, 11.0, 41.0}
+// {1.0, 1.0, 2.0}
+// {0.0, 1.0, 1.0}
+// true
+// ""
+// record SimulationResult
+//     resultFile = "DiscreteTupleArray_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 2.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'DiscreteTupleArray', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {2.0, 14.0}
+// {1.0, 2.0}
+// endResult

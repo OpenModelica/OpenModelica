@@ -369,7 +369,7 @@ algorithm
         (e2_1, _) := ExpressionSimplify.simplify(e2_1);
 
         if valueEq(inDiffType, BackendDAE.DIFFERENTIATION_TIME()) then
-          (e1_1, e2_1) := keepDiscreteTupleElements(e1, e2, e1_1, e2_1);
+          (e1_1, e2_1) := keepDiscreteElements(e1, e2, e1_1, e2_1);
         end if;
 
         op1 := DAE.OP_DIFFERENTIATE(inDiffwrtCref, e1, e1_1);
@@ -435,8 +435,8 @@ algorithm
 end differentiateEquationFragile;
 
 
-protected function keepDiscreteTupleElements
-  "Discrete elements of a tuple equation keep their undifferentiated equation,
+protected function keepDiscreteElements
+  "Discrete elements of a tuple or record equation keep their undifferentiated equation,
   so the derivative still solves for them and keeps the size of the original."
   input DAE.Exp lhs;
   input DAE.Exp rhs;
@@ -447,21 +447,29 @@ protected function keepDiscreteTupleElements
 protected
   list<DAE.Exp> lhsLst, dlhsLst, rhsLst, drhsLst;
   list<Boolean> isDiscrete;
+  DAE.Type ty = Expression.typeof(lhs);
+  Boolean isRecord = Types.isRecord(ty);
 algorithm
   (lhsLst, dlhsLst) := match (lhs, dlhs)
     case (DAE.TUPLE(PR = lhsLst), DAE.TUPLE(PR = dlhsLst)) then (lhsLst, dlhsLst);
+    case (_, _) guard isRecord then (BackendEquation.recordElements(lhs, ty), BackendEquation.recordElements(dlhs, ty));
     else ({}, {});
   end match;
-  isDiscrete := list(BackendEquation.isDiscreteTupleElement(e) for e in lhsLst);
+  isDiscrete := list(BackendEquation.isDiscreteElement(e) for e in lhsLst);
   if not listMember(true, isDiscrete) then
     return;
   end if;
 
-  rhsLst := BackendEquation.tupleElements(rhs, lhsLst);
-  drhsLst := BackendEquation.tupleElements(drhs, dlhsLst);
+  if isRecord then
+    rhsLst := BackendEquation.recordElements(rhs, ty);
+    drhsLst := BackendEquation.recordElements(drhs, ty);
+  else
+    rhsLst := BackendEquation.tupleElements(rhs, lhsLst);
+    drhsLst := BackendEquation.tupleElements(drhs, dlhsLst);
+  end if;
   outLhs := DAE.TUPLE(list(if d then l else dl threaded for d in isDiscrete, l in lhsLst, dl in dlhsLst));
   outRhs := DAE.TUPLE(list(if d then r else dr threaded for d in isDiscrete, r in rhsLst, dr in drhsLst));
-end keepDiscreteTupleElements;
+end keepDiscreteElements;
 
 protected function differentiateEquations
   "Differentiates an equation with respect to a cref."
@@ -2923,7 +2931,7 @@ algorithm
       dims := Expression.arrayDimension(outputType);
       (ezero,_) := Expression.makeZeroExpression(dims);
       e := createPartialDifferentiatedExp(inArgs, inDiffedArgs, inOrginalExpl, inCall, 1, ezero);
-    then e;
+    then if Types.isRecord(outputType) and Expression.isZero(e) then zeroOfType(outputType) else e;
 
     //else case as fallback create total differentiation call
     case (_, DAE.CALL(path=path, attr=attr))
@@ -3575,6 +3583,9 @@ algorithm
     case DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(path = path), varLst = varLst)
       then DAE.CALL(path, list(zeroOfType(DAEUtil.varType(v)) for v in varLst),
                     DAE.CALL_ATTR(inType, false, false, false, false, DAE.NO_INLINE()));
+
+    case DAE.T_ARRAY() guard Types.isRealOrSubTypeReal(Types.arrayElementType(inType))
+      then Expression.createZeroExpression(inType);
 
     else Expression.makeConstZero(inType);
   end match;
