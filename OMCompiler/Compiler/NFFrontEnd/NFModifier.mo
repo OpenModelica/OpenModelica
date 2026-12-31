@@ -549,11 +549,15 @@ public
     input list<Subscript> subs;
   algorithm
     () := match submod
-      case MODIFIER(eachPrefix = SCode.NOT_EACH())
+      local
+        list<Subscript> mod_subs;
+
+      case MODIFIER()
         algorithm
-          submod.binding := Binding.propagate(submod.binding, subs);
+          mod_subs := if SCodeUtil.eachBool(submod.eachPrefix) then {} else subs;
+          submod.binding := Binding.propagate(submod.binding, mod_subs);
           submod.subModifiers := ModTable.map(submod.subModifiers,
-            function propagateSubMod(subs = subs));
+            function propagateSubMod(subs = mod_subs));
         then
           ();
 
