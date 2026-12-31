@@ -1388,6 +1388,9 @@ public
       (eqn, status) := solveUnique(eqn, fixed_cref);
       if status == Status.EXPLICIT then
         invertRelation := RelationInversion.UNKNOWN; // TODO: make me depend on the derivative
+      elseif occursElementwise(eqn, fixed_cref) then
+        invertRelation := RelationInversion.FALSE;
+        status := Status.IMPLICIT;
       elseif status <> Status.UNSOLVABLE then
         residual := Equation.getResidualExp(eqn);
         diffArgs := Differentiate.DifferentiationArguments.simpleCref(fixed_cref, funcMap);
@@ -1401,10 +1404,7 @@ public
 
         if Expression.isZero(derivative) then
           invertRelation := RelationInversion.FALSE;
-          // an array that only occurs element wise, e.g. f({x[1], x[2]}), has to be solved implicitly
-          status := if Type.isArray(ComponentRef.getSubscriptedType(fixed_cref, true)) and not Expression.containsCref(residual, fixed_cref)
-            and not listEmpty(Equation.collectCrefs(eqn, function Slice.getSliceCandidates(name = ComponentRef.stripSubscriptsAll(fixed_cref))))
-            then Status.IMPLICIT else Status.UNSOLVABLE;
+          status := Status.UNSOLVABLE;
         elseif not (Expression.containsCref(derivative, fixed_cref) or containsRecordOf(derivative, fixed_cref)) then
           // If eqn is linear in cref:
           eqn := solveLinear(eqn, residual, derivative, diffArgs, fixed_cref);
@@ -1425,6 +1425,15 @@ public
       solvePrintOutput(eqn, status);
     end if;
   end solveBody;
+
+  function occursElementwise
+    "true for an array that only occurs element wise, e.g. x in f({x[1], x[2]}). It has to be solved implicitly."
+    input Equation eqn;
+    input ComponentRef cref;
+    output Boolean b = Type.isArray(ComponentRef.getSubscriptedType(cref, true))
+      and not Expression.containsCref(Equation.getResidualExp(eqn), cref)
+      and not listEmpty(Equation.collectCrefs(eqn, function Slice.getSliceCandidates(name = ComponentRef.stripSubscriptsAll(cref))));
+  end occursElementwise;
 
   function solveIfBody
     input output IfEquationBody body;

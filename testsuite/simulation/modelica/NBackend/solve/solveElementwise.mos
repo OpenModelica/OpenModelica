@@ -1,0 +1,38 @@
+// name: solveElementwise
+// keywords: NewBackend, solve
+// status: correct
+// teardown_command: rm -rf solveElementwise solveElementwise.exe solveElementwise_* solveElementwise.c solveElementwise.o solveElementwise.libs solveElementwise.log solveElementwise.makefile solveElementwise.json
+// An array that only occurs element wise in an array equation is solved
+// implicitly.
+
+setCommandLineOptions("--newBackend"); getErrorString();
+loadString("
+model solveElementwise
+  Real x[3];
+  Real y[3] = {time, 2, 3 + time};
+  Real a = 1 + time;
+equation
+  y = a*({0, 1, 0}*x[2]) + {0, 0, 1}*x[3] + a*({1, 0, 1}*x[1]);
+end solveElementwise;
+"); getErrorString();
+simulate(solveElementwise); getErrorString();
+val(x[1], 1.0);
+val(x[2], 1.0);
+val(x[3], 1.0);
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "solveElementwise_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'solveElementwise', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.5
+// 1.0
+// 3.0000000000000004
+// endResult
