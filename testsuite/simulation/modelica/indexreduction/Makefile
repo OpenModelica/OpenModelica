@@ -23,7 +23,8 @@ CheapMatching.mos \
 SqrtDistanceConstraint.mos \
 SharedDerivatives.mos \
 StateSelectPrefer.mos \
-StateSelectNever.mos
+StateSelectNever.mos \
+StateSetNonlinearNever.mos
 
 
 # test that currently fail. Move up when fixed. 
