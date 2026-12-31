@@ -10,6 +10,7 @@ TESTFILES = \
 	pulseInput.mos \
 	mixedVelocity.mos \
 	bigSteps.mos \
+	noEventVelocity.mos \
 	nonZeroStartPosition.mos \
 	test1.mos \
 	test2.mos \

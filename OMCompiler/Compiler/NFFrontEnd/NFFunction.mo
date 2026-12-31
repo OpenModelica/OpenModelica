@@ -1571,7 +1571,10 @@ uniontype Function
       comp := InstNode.component(input_node);
 
       // Check that the variability of the argument and input parameter matches.
-      if arg_var > Component.variability(comp) then
+      // An input that is only discrete due to its type also accepts continuous
+      // arguments such as noEvent(x > 0), MLS 3.7 section 3.8.5.
+      if arg_var > Component.variability(comp) and
+         Component.variability(comp) <> Variability.IMPLICITLY_DISCRETE then
         Error.addSourceMessage(Error.FUNCTION_SLOT_VARIABILITY,
           {InstNode.name(input_node), Expression.toString(arg_exp),
            AbsynUtil.pathString(Function.name(func)), Prefixes.variabilityString(arg_var),

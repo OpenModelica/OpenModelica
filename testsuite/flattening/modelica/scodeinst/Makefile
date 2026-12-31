@@ -1005,6 +1005,7 @@ NoEvent2.mo \
 NoEvent3.mo \
 NoEvent4.mo \
 NoEvent5.mo \
+NoEvent6.mo \
 NonConnectorFlow1.mo \
 NonLiteralRange1.mo \
 NonexistentRedeclareModifier1.mo \
