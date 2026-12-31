@@ -23,11 +23,22 @@ pub(super) fn compile_assign(ctx: &mut FnCtx, lhs: &DAE::Exp, rhs: &DAE::Exp) ->
     if let DAE::Exp::TUPLE { PR } = lhs {
         return compile_tuple_assign(ctx, PR, rhs);
     }
-    let DAE::Exp::CREF { componentRef, .. } = lhs else {
+    let DAE::Exp::CREF { componentRef, ty } = lhs else {
         let lhs = dumped_exp(lhs)?;
         note_decline(|| format!("assignment to {lhs}"));
         crate::Codegen::record_error(format!("Codegen: assignment to non-cref lhs `{lhs}`"));
         return Err("Codegen: assignment to non-cref lhs not supported");
+    };
+    let copied;
+    let rhs = match array_elem_type(ty) {
+        DAE::Type::T_COMPLEX { .. } => {
+            copied = openmodelica_codegen_util::SimCodeCodegenUtil::copySharedArrays(
+                componentRef,
+                metamodelica::Ref::new(rhs.clone()),
+            )?;
+            &*copied
+        }
+        _ => rhs,
     };
     // Simulation mode: assigning to a model variable writes into the shared
     // `SimData` block. Returns false for an ordinary wasm local handled below.
