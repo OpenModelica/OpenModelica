@@ -89,21 +89,112 @@ int homBacktraceStrategy = 1;
 
 static OMC_THREAD_LOCAL double tolZC;
 
+static void deactivateSamples(DATA *data)
+{
+  if (!data->simulationInfo->sampleActivated) {
+    return;
+  }
+  for (int i = 0; i < data->modelData->nSamples; i++) {
+    if (data->simulationInfo->samples[i]) {
+      data->simulationInfo->samples[i] = 0;
+      advanceSample(data, i);
+    }
+  }
+}
+
+static void reportUnsolvedEvent(DATA *data)
+{
+  int indexes[2] = {1, data->simulationInfo->heldSolution};
+  int stream = data->simulationInfo->unsolvedEventReported ? OMC_LOG_EVENTS : OMC_LOG_STDOUT;
+
+  data->simulationInfo->unsolvedEventReported = TRUE;
+  warningStreamPrintWithEquationIndexes(stream, omc_dummyFileInfo, 0, indexes,
+    "Found no solution of nonlinear system %d at the event at time %g: its relations contradict its solution. "
+    "The simulation continues with the relations that caused the event. "
+    "Possibly the model needs pre() in this loop.", indexes[1], data->localData[0]->timeValue);
+}
+
+/**
+ * @brief Evaluate `functionDAE` until no discrete changes occur.
+ *
+ * `pre` stays fixed until the equations and their relations are solved (MLS 3.7, appendix B).
+ * If the relations come back to an earlier combination, there is no such solution.
+ *
+ * @param data          Data object.
+ * @param threadData    thread data for error handling.
+ * @param states        Memory for the states at the start of a round.
+ * @param earlier       Memory for the relations of an earlier round.
+ */
+static void iterateDiscreteSystem(DATA *data, threadData_t *threadData, modelica_real *states, modelica_boolean *earlier)
+{
+  const size_t sizeStates = data->modelData->nStates*sizeof(modelica_real);
+  const size_t sizeRelations = data->modelData->nRelations*sizeof(modelica_boolean);
+  int numEventIterations = 0;
+  int numHeld = 0;
+  modelica_boolean repeated = FALSE;
+  modelica_boolean discreteChanged;
+  modelica_boolean relationChanged;
+
+  for (;;)
+  {
+    memcpy(states, data->localData[0]->realVars, sizeStates);
+    data->simulationInfo->heldSolution = 0;
+    data->callback->functionDAE(data, threadData);
+    if (OMC_ERROR_RAISED()) {
+      return;
+    }
+    if (numEventIterations++ > maxEventIterations) {
+      raiseStreamPrint(threadData, "Simulation terminated due to too many, i.e. %d, event iterations.\nThis could either indicate an inconsistent system or an undersized limit of event iterations.\nThe limit of event iterations can be specified using the runtime flag '–%s=<value>'.", maxEventIterations, FLAG_NAME[FLAG_MAX_EVENT_ITERATIONS]);
+      return;
+    }
+
+    relationChanged = checkRelations(data);
+    discreteChanged = checkForDiscreteChanges(data, threadData);
+    if (!discreteChanged && !data->simulationInfo->needToIterate && !relationChanged) {
+      break;
+    }
+    data->simulationInfo->discreteStateChanged = TRUE;
+
+    if (data->simulationInfo->heldSolution && !(repeated && discreteChanged)) {
+      repeated = repeated || (numHeld > 0 && memcmp(earlier, data->simulationInfo->relations, sizeRelations) == 0);
+      numHeld++;
+      if (!repeated && (numHeld & (numHeld - 1)) == 0) {
+        memcpy(earlier, data->simulationInfo->relationsPre, sizeRelations);
+      }
+      /* undo a reinit */
+      memcpy(data->localData[0]->realVars, states, sizeStates);
+    } else {
+      if (data->simulationInfo->heldSolution) {
+        reportUnsolvedEvent(data);
+      }
+      numHeld = 0;
+      repeated = FALSE;
+      deactivateSamples(data);
+      storePreValues(data);
+    }
+    updateRelationsPre(data);
+
+    printRelations(data, OMC_LOG_EVENTS_V);
+    printZeroCrossings(data, OMC_LOG_EVENTS_V);
+  }
+  deactivateSamples(data);
+  storeRelations(data);
+}
+
 /*!
  * @brief Update discrete system with event iteration.
  *
- * Evaluate `functionDAE` until no discrete changes occur.
- * If `data->simulationInfo->sampleActivated` is active deactivate samples after
- * first event iteration and update next sample time for that sample event.
+ * If `data->simulationInfo->sampleActivated` is active deactivate samples when
+ * `pre` changes and update next sample time for that sample event.
  *
  * @param data          Data object.
  * @param threadData    thread data for error handling.
  */
 void updateDiscreteSystem(DATA *data, threadData_t *threadData)
 {
-  int numEventIterations = 0;
-  modelica_boolean discreteChanged = FALSE;
-  modelica_boolean relationChanged = FALSE;
+  modelica_real *states = (modelica_real*) malloc(data->modelData->nStates*sizeof(modelica_real));
+  modelica_boolean *earlier = (modelica_boolean*) malloc(data->modelData->nRelations*sizeof(modelica_boolean));
+
   data->simulationInfo->needToIterate = FALSE;
   data->simulationInfo->discreteStateChanged = FALSE;
 
@@ -112,53 +203,10 @@ void updateDiscreteSystem(DATA *data, threadData_t *threadData)
   data->callback->function_updateRelations(data, threadData, 0);
   updateRelationsPre(data);
   storeRelations(data);
+  iterateDiscreteSystem(data, threadData, states, earlier);
 
-  data->callback->functionDAE(data, threadData);
-  if (OMC_ERROR_RAISED()) {
-    return;
-  }
-
-  relationChanged = checkRelations(data);
-  discreteChanged = checkForDiscreteChanges(data, threadData);
-
-  /* Deactivate possible sample events after first event iteration */
-  if(data->simulationInfo->sampleActivated)
-  {
-    for(int i = 0; i < data->modelData->nSamples; i++)
-    {
-      if(data->simulationInfo->samples[i])
-      {
-        data->simulationInfo->samples[i] = 0;
-        advanceSample(data, i);
-      }
-    }
-  }
-
-  /* Update discrete system until nothing changes any more */
-  while(discreteChanged || data->simulationInfo->needToIterate || relationChanged)
-  {
-    data->simulationInfo->discreteStateChanged = TRUE;
-    storePreValues(data);
-    updateRelationsPre(data);
-
-    printRelations(data, OMC_LOG_EVENTS_V);
-    printZeroCrossings(data, OMC_LOG_EVENTS_V);
-
-    data->callback->functionDAE(data, threadData);
-    if (OMC_ERROR_RAISED()) {
-      return;
-    }
-
-    numEventIterations++;
-    if(numEventIterations > maxEventIterations) {
-      raiseStreamPrint(threadData, "Simulation terminated due to too many, i.e. %d, event iterations.\nThis could either indicate an inconsistent system or an undersized limit of event iterations.\nThe limit of event iterations can be specified using the runtime flag '–%s=<value>'.", maxEventIterations, FLAG_NAME[FLAG_MAX_EVENT_ITERATIONS]);
-      return;
-    }
-
-    relationChanged = checkRelations(data);
-    discreteChanged = checkForDiscreteChanges(data, threadData);
-  }
-  storeRelations(data);
+  free(states);
+  free(earlier);
 }
 
 /*! \fn saveZeroCrossings
@@ -1911,6 +1959,8 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
   data->simulationInfo->callStatistics.functionAlgebraics = 0;
 
   data->simulationInfo->lambda = 1.0;
+  data->simulationInfo->heldSolution = 0;
+  data->simulationInfo->unsolvedEventReported = FALSE;
   data->simulationInfo->skipStartEquations = FALSE;
 
   /* initial build calls terminal, initial */

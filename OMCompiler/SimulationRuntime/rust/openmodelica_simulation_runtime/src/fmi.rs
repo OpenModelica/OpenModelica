@@ -466,13 +466,19 @@ pub extern "C" fn checkForDiscreteChanges(data: *mut DATA, _thread_data: *mut th
     changed as modelica_boolean
 }
 
-/// Iterate `functionDAE` until neither a relation nor a discrete variable moves.
+/// C's `updateDiscreteSystem`.
 #[unsafe(no_mangle)]
 pub extern "C" fn updateDiscreteSystem(data: *mut DATA, thread_data: *mut threadData_t) {
     // Every read goes through the pointer: `functionDAE` writes into the same
     // `SIMULATION_INFO`, and a `&mut` held across it would let the compiler keep
     // `needToIterate` in a register.
     let si = |data: *mut DATA| unsafe { &mut *(*data).simulationInfo };
+    let states = |data: *mut DATA| unsafe {
+        let n = (*(*data).modelData).nStates.max(0) as usize;
+        core::slice::from_raw_parts_mut((*(*(*data).localData)).realVars, n)
+    };
+    let n_rel = unsafe { (*(*data).modelData).nRelations.max(0) as usize };
+    let relations = |p: *mut modelica_boolean| unsafe { core::slice::from_raw_parts(p, n_rel) };
     si(data).needToIterate = 0;
     si(data).discreteStateChanged = 0;
     si(data).callStatistics.updateDiscreteSystem += 1;
@@ -480,35 +486,14 @@ pub extern "C" fn updateDiscreteSystem(data: *mut DATA, thread_data: *mut thread
     update_relations(data, thread_data);
     updateRelationsPre(data);
     storeRelations(data);
-    function_dae(data, thread_data);
-
-    let mut relation_changed = checkRelations(data) != 0;
-    let mut discrete_changed = checkForDiscreteChanges(data, thread_data) != 0;
-
-    // C deactivates the sample events that fired, after the first iteration.
-    if si(data).sampleActivated != 0 {
-        let md = unsafe { &*(*data).modelData };
-        for i in 0..md.nSamples as usize {
-            if unsafe { *si(data).samples.add(i) } != 0 {
-                unsafe {
-                    *si(data).samples.add(i) = 0;
-                    let info = &*md.samplesInfo.add(i);
-                    let next = si(data).nextSampleTimes.add(i);
-                    *next = openmodelica_sim_meta::driver::advance_sample(*next, info.start, info.interval);
-                }
-            }
-        }
-    }
 
     let max_iterations = openmodelica_solvers::simflags::with_flags(|f| f.max_event_iter).unwrap_or(20);
     let mut iterations = 0;
-    while discrete_changed || si(data).needToIterate != 0 || relation_changed {
-        si(data).discreteStateChanged = 1;
-        storePreValues(data);
-        updateRelationsPre(data);
+    let mut cycle = openmodelica_sim_meta::driver::RelationCycle::default();
+    loop {
+        let before = states(data).to_vec();
+        si(data).heldSolution = 0;
         function_dae(data, thread_data);
-
-        iterations += 1;
         if iterations > max_iterations {
             crate::raise(
                 thread_data,
@@ -520,10 +505,70 @@ pub extern "C" fn updateDiscreteSystem(data: *mut DATA, thread_data: *mut thread
             );
             return;
         }
-        relation_changed = checkRelations(data) != 0;
-        discrete_changed = checkForDiscreteChanges(data, thread_data) != 0;
+        iterations += 1;
+
+        let relation_changed = checkRelations(data) != 0;
+        let discrete_changed = checkForDiscreteChanges(data, thread_data) != 0;
+        if !discrete_changed && si(data).needToIterate == 0 && !relation_changed {
+            break;
+        }
+        si(data).discreteStateChanged = 1;
+        let held = si(data).heldSolution != 0;
+        if held && !(cycle.repeated() && discrete_changed) {
+            cycle.next(relations(si(data).relationsPre), relations(si(data).relations));
+            states(data).copy_from_slice(&before);
+        } else {
+            if held {
+                report_unsolved_event(data);
+            }
+            cycle = Default::default();
+            deactivate_samples(data);
+            storePreValues(data);
+        }
+        updateRelationsPre(data);
     }
+    deactivate_samples(data);
     storeRelations(data);
+}
+
+/// C's `reportUnsolvedEvent`.
+pub fn report_unsolved_event(data: *mut DATA) {
+    let (si, time) = unsafe { (&mut *(*data).simulationInfo, (*(*(*data).localData)).timeValue) };
+    let stream = if core::mem::replace(&mut si.unsolvedEventReported, 1) != 0 {
+        omclog::EVENTS
+    } else {
+        omclog::STDOUT
+    };
+    let eq = si.heldSolution;
+    omclog::warning_used(
+        stream,
+        false,
+        &format!(
+            "Found no solution of nonlinear system {eq} at the event at time {}: its relations contradict its solution. \
+             The simulation continues with the relations that caused the event. \
+             Possibly the model needs pre() in this loop.",
+            openmodelica_solvers::format_g(time, 6)
+        ),
+        &[eq],
+    );
+}
+
+/// C's `deactivateSamples`.
+fn deactivate_samples(data: *mut DATA) {
+    let (si, md) = unsafe { (&*(*data).simulationInfo, &*(*data).modelData) };
+    if si.sampleActivated == 0 {
+        return;
+    }
+    for i in 0..md.nSamples as usize {
+        unsafe {
+            if *si.samples.add(i) != 0 {
+                *si.samples.add(i) = 0;
+                let info = &*md.samplesInfo.add(i);
+                let next = si.nextSampleTimes.add(i);
+                *next = openmodelica_sim_meta::driver::advance_sample(*next, info.start, info.interval);
+            }
+        }
+    }
 }
 
 /// `function_updateRelations(data, threadData, 0)`: the relations evaluated

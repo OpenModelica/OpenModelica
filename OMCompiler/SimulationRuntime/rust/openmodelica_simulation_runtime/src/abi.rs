@@ -799,6 +799,8 @@ pub struct SIMULATION_INFO {
 
     pub homotopySteps: c_int,
     pub lambda: f64,
+    pub heldSolution: c_int,
+    pub unsolvedEventReported: modelica_boolean,
     pub skipStartEquations: modelica_boolean,
 
     pub initial: modelica_boolean,

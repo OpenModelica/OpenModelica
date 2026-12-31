@@ -1072,6 +1072,9 @@ NLS_SOLVER_STATUS solveNLS(DATA *data, threadData_t *threadData, NONLINEAR_SYSTE
     break;
   case NLS_HOMOTOPY:
     solver_status = solveHomotopy(data, threadData, nonlinsys);
+    if (solver_status != NLS_SOLVED) {
+      solver_status = takeHeldSolution(data, threadData, nonlinsys);
+    }
     break;
   case NLS_MIXED:
     mixedSolverData = nonlinsys->solverData;
@@ -1090,8 +1093,13 @@ NLS_SOLVER_STATUS solveNLS(DATA *data, threadData_t *threadData, NONLINEAR_SYSTE
     }
 
     if (solver_status != NLS_SOLVED ) {
+      ((DATA_HYBRD*) mixedSolverData->hybridData)->keepTolerance = preferHeldSolution(nonlinsys);
       nonlinsys->solverData = mixedSolverData->hybridData;
       solver_status = solveHybrd(data, threadData, nonlinsys);
+    }
+    if (solver_status != NLS_SOLVED) {
+      nonlinsys->solverData = mixedSolverData->newtonHomotopyData;
+      solver_status = takeHeldSolution(data, threadData, nonlinsys);
     }
 
     /* update iteration variables of nonlinsys->nlsx */
