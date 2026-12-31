@@ -1,0 +1,65 @@
+// name: extendedRecordBinding
+// keywords: NewBackend, record, extends, nested record
+// status: correct
+//
+// The record of the binding extends the class of the component, so the two sides
+// of the record equation have different classes with the same fields.
+
+loadString("
+package extendedRecordBinding
+  record RC
+    parameter Real R;
+    parameter Real C = 2;
+  end RC;
+  record Cell
+    parameter Real Q = 1;
+    parameter Integer n = 1;
+    parameter Real R0 = 3;
+    parameter RC rc[n];
+  end Cell;
+  record Example
+    extends Cell(n = 2, rc = {RC(R = Q), RC(R = 5, C = 7)});
+  end Example;
+  model Battery
+    parameter Cell cell;
+    Real x[cell.n](each start = 1, each fixed = true);
+  equation
+    for i in 1:cell.n loop
+      cell.rc[i].R*cell.rc[i].C*der(x[i]) = -cell.R0*x[i];
+    end for;
+  end Battery;
+  model M
+    parameter Real p(fixed = false);
+    parameter Example ex(Q = 4*p);
+    Battery b(cell = ex);
+  initial equation
+    p = 2 + time;
+  end M;
+end extendedRecordBinding;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(extendedRecordBinding.M); getErrorString();
+val(b.cell.rc[1].R, 0.0);
+val(b.cell.rc[2].C, 0.0);
+val(b.x[1], 1.0);
+val(b.x[2], 1.0);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "extendedRecordBinding.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'extendedRecordBinding.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 8.0
+// 7.0
+// 0.8290196036484425
+// 0.9178555133578473
+// endResult

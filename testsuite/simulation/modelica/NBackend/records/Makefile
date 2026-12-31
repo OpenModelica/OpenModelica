@@ -22,6 +22,7 @@ recordMemberForms.mos \
 recordArrayConstructor.mos \
 recordArrayDiscreteField.mos \
 nestedRecordArrays.mos \
+extendedRecordBinding.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

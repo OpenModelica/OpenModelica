@@ -1307,20 +1307,34 @@ protected
     output ComponentRef level_cref = cref;
   protected
     Option<Pointer<Variable>> next;
+    Type parent_ty;
   algorithm
     parent_opt := BVariable.getParent(BVariable.getVarPointer(cref, sourceInfo()));
-    next := parent_opt;
-    while isSome(next) loop
-      if Type.isEqual(Type.arrayElementType(Variable.typeOf(Pointer.access(Util.getOption(next)))), ty) then
-        parent_opt := next;
-        return;
-      end if;
-      next := BVariable.getParent(Util.getOption(next));
-      level_cref := ComponentRef.rest(level_cref);
-    end while;
+    // the class of a compatible record can differ, e.g. if it extends the class of the type
+    for exact in {true, false} loop
+      next := parent_opt;
+      level_cref := cref;
+      while isSome(next) loop
+        parent_ty := Type.arrayElementType(Variable.typeOf(Pointer.access(Util.getOption(next))));
+        if (if exact then Type.isEqual(parent_ty, ty) else hasSameFields(parent_ty, ty)) then
+          parent_opt := next;
+          return;
+        end if;
+        next := BVariable.getParent(Util.getOption(next));
+        level_cref := ComponentRef.rest(level_cref);
+      end while;
+    end for;
     // no record of the type, use the direct parent
     level_cref := cref;
   end recordOfLevel;
+
+  function hasSameFields
+    input Type ty1;
+    input Type ty2;
+    output Boolean b = Type.isRecord(ty1) and Type.isRecord(ty2) and
+      List.isEqualOnTrue(list(Record.Field.name(f) for f in Type.recordFields(ty1)),
+                         list(Record.Field.name(f) for f in Type.recordFields(ty2)), stringEq);
+  end hasSameFields;
 
   function relevantSize
     "the size of the relevant scalars of a variable, for a record of all its relevant fields"
