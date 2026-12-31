@@ -742,7 +742,7 @@ public
       (function Inline.main(inline_types = inline_types, init = false), "Early Inline"),
       (function FunctionAlias.main(kind = kind, afterInline = true), "FunctionAlias After Inline"),
       (function simplify(init = false), "Simplify"),
-      (function Alias.main(kind = kind),  "Alias"),
+      (function Alias.pre(kind = kind), "Pre Causalization Alias"),
       (removeStream,       "Remove Stream"),
       (detectAlgorithmLocals, "Algorithm Locals"),
       (DetectStates.main,  "Detect States"),
@@ -764,6 +764,7 @@ public
       (function Tearing.main(kind = kind),    "Tearing"),
       (Partitioning.categorize,               "Categorize"),
       (Solve.main,                            "Solve"),
+      (Alias.post,                            "Post Causalization Alias"),
       (function Jacobian.main(kind = kind),   "Jacobian"),
       (Initialization.minimizeHomotopySystem, "Minimize Homotopy System"),
       (DataReconciliation.createJacobian,     "Data Reconciliation Jacobian")
