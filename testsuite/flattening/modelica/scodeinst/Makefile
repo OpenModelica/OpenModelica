@@ -502,6 +502,7 @@ EquationInvalidType1.mo \
 EvaluateAllParams.mo \
 EvaluateAllParams2.mo \
 EvaluateFalse1.mo \
+EvaluateRecord1.mo \
 Extends1.mo \
 Extends2.mo \
 Extends3.mo \

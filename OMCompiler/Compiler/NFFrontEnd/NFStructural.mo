@@ -49,6 +49,9 @@ encapsulated package NFStructural
   import Subscript = NFSubscript;
 
 protected
+  import Class = NFClass;
+  import NFClassTree.ClassTree;
+  import Type = NFType;
   import Util;
 
 public
@@ -64,6 +67,7 @@ public
     output Boolean isStructural;
   protected
     Binding binding;
+    Option<Expression> field_exp;
   algorithm
     if compAttrs.variability <> Variability.PARAMETER then
       // Only parameters can be structural.
@@ -71,6 +75,7 @@ public
     elseif compEval or parentEval then
       binding := if Binding.isBound(compBinding) then
         compBinding else Component.getTypeAttributeBinding(component, "start");
+      field_exp := if Binding.isBound(compBinding) then NONE() else recordFieldBinding(compNode);
 
       // If the component or any of its parents has an Evaluate=true annotation
       // we should probably evaluate the parameter, which we do by marking it as
@@ -90,7 +95,8 @@ public
         end if;
 
         isStructural := false;
-      elseif isBindingNotFixed(binding, requireFinal = false, maxDepth = maxDepth) then
+      elseif (if isSome(field_exp) then isExpressionNotFixed(Util.getOption(field_exp), maxDepth = maxDepth)
+              else isBindingNotFixed(binding, requireFinal = false, maxDepth = maxDepth)) then
         // Except parameters that depend on non-fixed parameters.
         isStructural := false;
       else
@@ -139,25 +145,94 @@ public
     output Boolean isNotFixed;
   protected
     Binding binding;
+    Option<Expression> field_exp;
   algorithm
     binding := Component.getBinding(component);
 
     if Binding.isUnbound(binding) then
-      if isRecord or InstNode.isRecord(node) then
-        // TODO: Check whether the record fields have bindings or not.
+      field_exp := if isRecord then NONE() else recordFieldBinding(node);
+
+      if isSome(field_exp) then
+        isNotFixed := isExpressionNotFixed(Util.getOption(field_exp), requireFinal, maxDepth);
+      elseif isRecord then
         isNotFixed := false;
+      elseif InstNode.isRecord(node) then
+        isNotFixed := isAnyFieldNotFixed(node, requireFinal, maxDepth);
+      elseif InstNode.isComponent(parent) and InstNode.isRecord(parent) then
+        isNotFixed := isComponentBindingNotFixed(InstNode.component(parent), parent, InstNode.EMPTY_NODE(), requireFinal, maxDepth, true);
       else
-        if InstNode.isComponent(parent) and InstNode.isRecord(parent) then
-          isNotFixed := isComponentBindingNotFixed(InstNode.component(parent), parent, InstNode.EMPTY_NODE(), requireFinal, maxDepth, true);
-        else
-          binding := Component.getTypeAttributeBinding(component, "start");
-          isNotFixed := isBindingNotFixed(binding, requireFinal, maxDepth);
-        end if;
+        binding := Component.getTypeAttributeBinding(component, "start");
+        isNotFixed := isBindingNotFixed(binding, requireFinal, maxDepth);
       end if;
     else
       isNotFixed := isBindingNotFixed(binding, requireFinal, maxDepth);
     end if;
   end isComponentBindingNotFixed;
+
+  function isAnyFieldNotFixed
+    input InstNode recordNode;
+    input Boolean requireFinal;
+    input Integer maxDepth;
+    output Boolean isNotFixed = false;
+  protected
+    Component comp;
+    Binding binding;
+  algorithm
+    for field in ClassTree.getComponents(Class.classTree(InstNode.getClass(recordNode))) loop
+      comp := InstNode.component(field);
+      binding := Component.getBinding(comp);
+
+      if Component.variability(comp) > Variability.STRUCTURAL_PARAMETER and not Component.isFixed(comp) then
+        isNotFixed := true;
+      elseif Binding.isBound(binding) then
+        isNotFixed := isBindingNotFixed(binding, requireFinal, maxDepth);
+      elseif InstNode.isRecord(field) then
+        isNotFixed := isAnyFieldNotFixed(field, requireFinal, maxDepth);
+      end if;
+
+      if isNotFixed then
+        return;
+      end if;
+    end for;
+  end isAnyFieldNotFixed;
+
+  function recordFieldBinding
+    "The value of a record field without a binding of its own, if the record or
+     a record around it has a binding."
+    input InstNode field;
+    output Option<Expression> exp = NONE();
+  protected
+    InstNode record_node = InstNode.instanceParent(field), node;
+    Expression e;
+  algorithm
+    if not (InstNode.isComponent(record_node) and InstNode.isRecord(record_node)) then
+      return;
+    end if;
+
+    exp := Binding.getExpOpt(Component.getBinding(InstNode.component(record_node)));
+
+    if isNone(exp) then
+      exp := recordFieldBinding(record_node);
+    end if;
+
+    // An untyped binding from a modifier has the subscripts of the components around it.
+    exp := match exp
+      case SOME(Expression.SUBSCRIPTED_EXP(exp = e, split = true)) then SOME(e);
+      else exp;
+    end match;
+
+    () := match exp
+      case SOME(e as Expression.CREF(cref = ComponentRef.CREF()))
+        guard InstNode.isRecord(ComponentRef.node(e.cref))
+        algorithm
+          node := Class.lookupElement(InstNode.name(field), InstNode.getClass(ComponentRef.node(e.cref)));
+          exp := SOME(Expression.CREF(Type.UNKNOWN(), ComponentRef.prefixCref(node, Type.UNKNOWN(), {}, e.cref)));
+        then
+          ();
+
+      else ();
+    end match;
+  end recordFieldBinding;
 
   function isExpressionNotFixed
     input Expression exp;
@@ -332,6 +407,35 @@ public
       markExp(Util.getOption(binding));
     end if;
   end markComponent;
+
+  function markRecordFieldBinding
+    "Marks the parameters that a structural record field gets its value from."
+    input InstNode field;
+  protected
+    Expression exp;
+    InstNode node;
+    Component comp;
+  algorithm
+    () := match recordFieldBinding(field)
+      case SOME(exp as Expression.CREF(cref = ComponentRef.CREF()))
+        guard InstNode.isComponent(ComponentRef.node(exp.cref))
+        algorithm
+          node := ComponentRef.node(exp.cref);
+          comp := InstNode.component(node);
+
+          if Component.variability(comp) == Variability.PARAMETER then
+            markExp(exp);
+
+            if Binding.isUnbound(Component.getBinding(comp)) then
+              markRecordFieldBinding(node);
+            end if;
+          end if;
+        then
+          ();
+
+      else ();
+    end match;
+  end markRecordFieldBinding;
 
   function markExpSize
     input Expression exp;
