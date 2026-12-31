@@ -751,6 +751,7 @@ public
     input Pointer<Integer> idx;
     input output list<Pointer<Equation>> parameter_eqs;
     input output list<Pointer<Variable>> initial_param_vars;
+    input Boolean fromParent = false "the parent has an evaluable binding and creates no equation for its children";
   protected
     Pointer<Variable> parent, c_var;
     PointerWeak<Variable> c_cell;
@@ -763,7 +764,7 @@ public
       // check if the variable is a record element with bound parent or a record without binding
       // if the parent is not fully unknown also create individual bindings
       skip := match BVariable.getParent(var)
-        case SOME(parent) then BVariable.isBound(parent) and BVariable.isKnownRecord(parent);
+        case SOME(parent) then not fromParent and BVariable.isBound(parent) and BVariable.isKnownRecord(parent);
         else (BVariable.isRecord(var) and not BVariable.isBound(var));
       end match;
     end if;
@@ -786,7 +787,7 @@ public
           end if;
           // Only recurse for record children; scalar children are already handled by the parameters pass
           if BVariable.isRecord(c_var) then
-            (parameter_eqs, initial_param_vars) := createParameterEquation(c_var, new_iters, idx, parameter_eqs, initial_param_vars);
+            (parameter_eqs, initial_param_vars) := createParameterEquation(c_var, new_iters, idx, parameter_eqs, initial_param_vars, true);
           end if;
         end for;
       end if;

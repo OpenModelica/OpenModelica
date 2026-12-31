@@ -1,0 +1,67 @@
+// name: innerRecordArrayBinding
+// keywords: NewBackend, record, array, parameter, binding
+// status: correct
+//
+// The value of a record is given to a record that is part of another record.
+// The parameters of its inner record arrays have to get their values too.
+
+loadString("
+package innerRecordArrayBinding
+  record RC
+    parameter Real R = 0;
+  end RC;
+  record Cell
+    parameter Real Ri = 1;
+    parameter Integer n = 1;
+    parameter RC rc[n] = {RC(R = 0)};
+  end Cell;
+  record ExampleCell
+    extends Cell(n = 2, rc = {RC(R = 0.2*Ri), RC(R = 0.1*Ri)});
+  end ExampleCell;
+  record Stack
+    parameter Real k = 1;
+    parameter Cell cell;
+  end Stack;
+  record Pack
+    parameter Stack stack;
+  end Pack;
+  model Sub
+    parameter Stack s;
+    Real y = s.cell.rc[1].R*time;
+  end Sub;
+  model M
+    parameter ExampleCell c(Ri = 10);
+    parameter Stack s(cell = c);
+    parameter Pack p(stack = s);
+    Sub sub(s = s);
+    Real y[2] = {s.cell.rc[i].R*time for i in 1:2};
+    Real z = p.stack.cell.rc[2].R*time;
+  end M;
+end innerRecordArrayBinding;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(innerRecordArrayBinding.M); getErrorString();
+val(y[1], 1.0);
+val(y[2], 1.0);
+val(z, 1.0);
+val(sub.y, 1.0);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "innerRecordArrayBinding.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'innerRecordArrayBinding.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.0
+// 1.0
+// 1.0
+// 2.0
+// endResult
