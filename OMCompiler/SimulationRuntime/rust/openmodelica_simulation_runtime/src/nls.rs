@@ -639,10 +639,10 @@ fn register_names(data: *mut DATA, sys: &NONLINEAR_SYSTEM_DATA) {
     let wanted = omclog::active(omclog::NLS_NEWTON_DIAGNOSTICS)
         || omclog::active(omclog::NLS_SVD)
         || omclog::active(omclog::NLS_SVD_V);
-    if !wanted || sys.nonlinearPattern.is_null() {
+    if !wanted {
         return;
     }
-    let p = unsafe { &*sys.nonlinearPattern };
+    let pattern = unsafe { sys.nonlinearPattern.as_ref() };
     // C slices `eqn_simcode_indices` from the end: the torn equations come first
     // and only the residuals' own indices are read.
     let torn = (sys.torn_plus_residual_size.max(0) as usize).saturating_sub(sys.size.max(0) as usize);
@@ -656,7 +656,7 @@ fn register_names(data: *mut DATA, sys: &NONLINEAR_SYSTEM_DATA) {
     nls::push_diag(
         eq,
         openmodelica_nls::newton_diagnostics::DiagInfo {
-            pattern: [p.numberOfEqns, p.numberOfVars, p.numberOfNonlinear],
+            pattern: pattern.map(|p| [p.numberOfEqns, p.numberOfVars, p.numberOfNonlinear]),
             init_diag: crate::equation_info::is_init_diag_section(data, eq),
             eqns,
         },

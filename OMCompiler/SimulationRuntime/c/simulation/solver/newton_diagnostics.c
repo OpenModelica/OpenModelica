@@ -51,6 +51,8 @@
  * @param threadData    Pointer to thread data for error handling mainly.
  */
 
+#include <float.h>
+
 #include "newton_diagnostics.h"
 #include "../simulation_info_json.h"
 #include "../jacobian_util.h"
@@ -97,6 +99,96 @@ double** MatMult( unsigned rA, unsigned cArB, unsigned cB, double** A, double** 
 
 // --------------------------------------------------------------------------------------------------------------------------------
 
+// For systems without a nonlinear pattern
+static unsigned countNonlinearEntries(unsigned m, double*** fxx)
+{
+  unsigned count = 0;
+  for (unsigned i = 0; i < m; i++)
+    for (unsigned j = 0; j < m; j++)
+      for (unsigned k = 0; k < m; k++)
+        if (fxx[i][j][k] != 0) {
+          count++;
+          break;
+        }
+  return count;
+}
+
+static double diffStep(double rel, const NONLINEAR_SYSTEM_DATA* systemData, const double* x, unsigned j)
+{
+  return rel * fmax(fabs(x[j]), systemData->positiveNominal[j]);
+}
+
+// Residual at x + dj*e_j + dk*e_k, NaN if the model cannot be evaluated there
+static void residualAt(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* systemData, double* x,
+                       unsigned j, double dj, unsigned k, double dk, double* res)
+{
+  RESIDUAL_USERDATA resUserData = {.data=data, .threadData=threadData, .solverData=NULL};
+  const double xj = x[j], xk = x[k];
+
+  x[j] += dj;
+  x[k] += dk;
+  systemData->residualFunc(&resUserData, x, res, (int*)&systemData->size);
+  x[k] = xk;
+  x[j] = xj;
+  if (OMC_ERROR_RAISED()) {
+    OMC_ERROR_CLEAR();
+    for (unsigned i = 0; i < systemData->size; i++)
+      res[i] = NAN;
+  }
+}
+
+// Central differences of the residual, for systems without a symbolic Jacobian
+static void numericJacobian(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* systemData, double** fx)
+{
+  const unsigned m = systemData->size;
+  double* work = (double*)malloc(3 * m * sizeof(double));
+  assertStreamReturn(threadData, NULL != work, , "out of memory");
+  double *x = work, *fPls = work + m, *fMin = work + 2*m;
+
+  memcpy(x, systemData->nlsx, m * sizeof(double));
+  for (unsigned j = 0; j < m; j++) {
+    const double h = diffStep(ldexp(1.0, -17), systemData, x, j);
+    residualAt(data, threadData, systemData, x, j, h, j, 0.0, fPls);
+    residualAt(data, threadData, systemData, x, j, -h, j, 0.0, fMin);
+    for (unsigned i = 0; i < m; i++)
+      fx[i][j] = (fPls[i] - fMin[i]) / (2*h);
+  }
+  free(work);
+}
+
+// Second central differences of the residual; a difference below the rounding error of the residual is zero
+static void numericHessian(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* systemData, double** fx, double*** fxx)
+{
+  const unsigned m = systemData->size;
+  double* work = (double*)malloc(6 * m * sizeof(double));
+  assertStreamReturn(threadData, NULL != work, , "out of memory");
+  double *x = work, *noise = work + m, *f[4];
+
+  for (unsigned i = 0; i < 4; i++)
+    f[i] = work + (2 + i) * m;
+  memcpy(x, systemData->nlsx, m * sizeof(double));
+  for (unsigned i = 0; i < m; i++) {
+    noise[i] = 0;
+    for (unsigned j = 0; j < m; j++)
+      noise[i] += fabs(fx[i][j]) * diffStep(32 * DBL_EPSILON, systemData, x, j);
+  }
+  for (unsigned j = 0; j < m; j++) {
+    const double hj = diffStep(ldexp(1.0, -13), systemData, x, j);
+    for (unsigned k = 0; k <= j; k++) {
+      const double hk = diffStep(ldexp(1.0, -13), systemData, x, k);
+      residualAt(data, threadData, systemData, x, j, hj, k, hk, f[0]);
+      residualAt(data, threadData, systemData, x, j, hj, k, -hk, f[1]);
+      residualAt(data, threadData, systemData, x, j, -hj, k, hk, f[2]);
+      residualAt(data, threadData, systemData, x, j, -hj, k, -hk, f[3]);
+      for (unsigned i = 0; i < m; i++) {
+        const double d = (f[0][i] - f[1][i]) - (f[2][i] - f[3][i]);
+        fxx[i][j][k] = fxx[i][k][j] = fabs(d) <= noise[i] ? 0 : d / (4*hj*hk);
+      }
+    }
+  }
+  free(work);
+}
+
 double** getJacobian( DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* systemData)
 {
   unsigned i, j;
@@ -136,7 +228,7 @@ double** getJacobian( DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DAT
     free(jac);
 
   } else {
-    assertStreamReturn(threadData, FALSE, NULL, "NEWTON_DIAGNOSTICS: numeric jacobian not yet supported.");
+    numericJacobian(data, threadData, systemData, fx);
   }
 
   return fx;
@@ -228,10 +320,10 @@ double maxNonLinearResiduals( unsigned m, unsigned l, unsigned* z_idx,
 
 // --------------------------------------------------------------------------------------------------------------------------------
 
-double*** getHessian( DATA* data, threadData_t *threadData, unsigned sysNumber, unsigned m)
+double*** getHessian( DATA* data, threadData_t *threadData, unsigned sysNumber, unsigned m, double** fx)
 {
   NONLINEAR_SYSTEM_DATA* systemData = &(data->simulationInfo->nonlinearSystemData[sysNumber]);
-  JACOBIAN* jac = &(data->simulationInfo->analyticJacobians[systemData->jacobianIndex]);
+  JACOBIAN* jac = NULL;
 
   unsigned i, j, k;
   const modelica_real eps = 1.e-7;
@@ -249,6 +341,12 @@ double*** getHessian( DATA* data, threadData_t *threadData, unsigned sysNumber, 
       assertStreamReturn(NULL, NULL != fxx[i][j], NULL, "out of memory");
     }
   }
+
+  if (systemData->jacobianIndex == -1) {
+    numericHessian(data, threadData, systemData, fx, fxx);
+    return fxx;
+  }
+  jac = &(data->simulationInfo->analyticJacobians[systemData->jacobianIndex]);
 
   // Allocate memory for Jacobians
   double** fxPls = (double**)malloc(m * sizeof(double*));
@@ -1187,7 +1285,7 @@ void newtonDiagnostics(DATA* data, threadData_t *threadData, int sysNumber)
   double* dx = getFirstNewtonStep(m, f, fx);
 
   // Get Hessian fxx from numerical differentiation of fx
-  double*** fxx = getHessian(data, threadData, sysNumber, m);
+  double*** fxx = getHessian(data, threadData, sysNumber, m, fx);
 
   // Obtain indices of non-linear functions "n" (p is the number of non-linear functions)
   unsigned* n_idx = getNonlinearEqns(data, threadData, sysNumber, m, f, x0, dx, &lambda, &p);
@@ -1219,9 +1317,9 @@ void newtonDiagnostics(DATA* data, threadData_t *threadData, int sysNumber)
   // --------------------------------------------------------------------------------------------------------------------------------
 
   infoStreamPrint(OMC_LOG_NLS_NEWTON_DIAGNOSTICS, 1, "Information about the system from non-linear pattern");
-  infoStreamPrint(OMC_LOG_NLS_NEWTON_DIAGNOSTICS, 0, "Total number of equations    = %d", systemData->nonlinearPattern->numberOfEqns);
-  infoStreamPrint(OMC_LOG_NLS_NEWTON_DIAGNOSTICS, 0, "Number of unknowns           = %d", systemData->nonlinearPattern->numberOfVars);
-  infoStreamPrint(OMC_LOG_NLS_NEWTON_DIAGNOSTICS, 0, "Number of non-linear entries = %d", systemData->nonlinearPattern->numberOfNonlinear);
+  infoStreamPrint(OMC_LOG_NLS_NEWTON_DIAGNOSTICS, 0, "Total number of equations    = %d", systemData->nonlinearPattern ? systemData->nonlinearPattern->numberOfEqns : m);
+  infoStreamPrint(OMC_LOG_NLS_NEWTON_DIAGNOSTICS, 0, "Number of unknowns           = %d", systemData->nonlinearPattern ? systemData->nonlinearPattern->numberOfVars : m);
+  infoStreamPrint(OMC_LOG_NLS_NEWTON_DIAGNOSTICS, 0, "Number of non-linear entries = %d", systemData->nonlinearPattern ? systemData->nonlinearPattern->numberOfNonlinear : countNonlinearEntries(m, fxx));
   messageClose(OMC_LOG_NLS_NEWTON_DIAGNOSTICS);
 
   // --------------------------------------------------------------------------------------------------------------------------------

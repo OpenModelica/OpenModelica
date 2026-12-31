@@ -4566,38 +4566,31 @@ pub fn solve_nls(
     // Jacobian calls go to the callbacks directly, uncounted.
     if saved_rel_fresh == 2 && omclog::active(omclog::NLS_NEWTON_DIAGNOSTICS) {
         if let Some(diag) = diag_info(eq_index).filter(|d| d.init_diag) {
-            if !spec.has_jacobian {
-                omclog::error(
-                    omclog::ASSERT,
-                    false,
-                    "NEWTON_DIAGNOSTICS: numeric jacobian not yet supported.",
-                );
-            } else {
-                let feval0 = n_feval.get();
-                let jac0 = flags().jac_evals.load(Ordering::Relaxed);
-                let names = var_names(eq_index);
-                let mut residual = |xs: &[f64], r: &mut [f64]| {
-                    eval(xs, r);
-                    eval_threw()
-                };
-                // Diagnostics always consume a dense column-major Jacobian,
-                // independently of the solver selected for this system.
-                let mut jacobian = |xs: &[f64], fj: &mut [f64]| jaceval_layout(xs, fj, true);
-                newton_diagnostics::newton_diagnostics(
-                    eq_index,
-                    &nlsx_old,
-                    &scratch,
-                    &names,
-                    diag,
-                    &mut newton_diagnostics::Callbacks {
-                        residual: &mut residual,
-                        jacobian: &mut jacobian,
-                    },
-                );
-                flags().res_evals.fetch_sub(n_feval.get() - feval0, Ordering::Relaxed);
-                n_feval.set(feval0);
-                flags().jac_evals.store(jac0, Ordering::Relaxed);
-            }
+            let feval0 = n_feval.get();
+            let jac0 = flags().jac_evals.load(Ordering::Relaxed);
+            let names = var_names(eq_index);
+            let mut residual = |xs: &[f64], r: &mut [f64]| {
+                eval(xs, r);
+                eval_threw()
+            };
+            // Diagnostics always consume a dense column-major Jacobian,
+            // independently of the solver selected for this system.
+            let mut jacobian = |xs: &[f64], fj: &mut [f64]| jaceval_layout(xs, fj, true);
+            newton_diagnostics::newton_diagnostics(
+                eq_index,
+                &nlsx_old,
+                &scratch,
+                &positive_nominal,
+                &names,
+                diag,
+                &mut newton_diagnostics::Callbacks {
+                    residual: &mut residual,
+                    jacobian: if spec.has_jacobian { Some(&mut jacobian) } else { None },
+                },
+            );
+            flags().res_evals.fetch_sub(n_feval.get() - feval0, Ordering::Relaxed);
+            n_feval.set(feval0);
+            flags().jac_evals.store(jac0, Ordering::Relaxed);
         }
     }
     let mut jaceval = |xs: &[f64], fj: &mut [f64]| jaceval_layout(xs, fj, scatter);
