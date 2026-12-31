@@ -5034,6 +5034,10 @@ algorithm
                maxDepth = if forced then 100 else 4) then
             Structural.markComponent(c, node);
 
+            if Binding.isUnbound(binding) then
+              Structural.markRecordFieldBinding(node);
+            end if;
+
             if forced then
               evaluated := AbsynUtil.pathString(InstNode.scopePath(node)) :: evaluated;
             end if;

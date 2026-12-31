@@ -36,19 +36,19 @@ end DimUnknown12;
 // Result:
 // class DimUnknown12
 //   final parameter Real mCHW_flow_nominal = 2000.0;
-//   parameter Real perCHWPum.pressure.V_flow[1] = 0.1;
-//   parameter Real perCHWPum.pressure.V_flow[2] = 1.0;
-//   parameter Real perCHWPum.pressure.V_flow[3] = 1.2;
-//   parameter Real perCHWPum.pressure.dp[1] = 2.4e5;
-//   parameter Real perCHWPum.pressure.dp[2] = 2e5;
-//   parameter Real perCHWPum.pressure.dp[3] = 2e4;
+//   final parameter Real perCHWPum.pressure.V_flow[1] = 0.1;
+//   final parameter Real perCHWPum.pressure.V_flow[2] = 1.0;
+//   final parameter Real perCHWPum.pressure.V_flow[3] = 1.2;
+//   final parameter Real perCHWPum.pressure.dp[1] = 2.4e5;
+//   final parameter Real perCHWPum.pressure.dp[2] = 2e5;
+//   final parameter Real perCHWPum.pressure.dp[3] = 2e4;
 //   final parameter Integer cooPla.numChi = 2;
 //   final parameter Real cooPla.perChi.mEva_flow_nominal = 1000.0;
-//   parameter Real cooPla.perCHWPum.pressure.V_flow[1] = perCHWPum.pressure.V_flow[1];
-//   parameter Real cooPla.perCHWPum.pressure.V_flow[2] = perCHWPum.pressure.V_flow[2];
-//   parameter Real cooPla.perCHWPum.pressure.V_flow[3] = perCHWPum.pressure.V_flow[3];
-//   parameter Real cooPla.perCHWPum.pressure.dp[1] = perCHWPum.pressure.dp[1];
-//   parameter Real cooPla.perCHWPum.pressure.dp[2] = perCHWPum.pressure.dp[2];
-//   parameter Real cooPla.perCHWPum.pressure.dp[3] = perCHWPum.pressure.dp[3];
+//   final parameter Real cooPla.perCHWPum.pressure.V_flow[1] = 0.1;
+//   final parameter Real cooPla.perCHWPum.pressure.V_flow[2] = 1.0;
+//   final parameter Real cooPla.perCHWPum.pressure.V_flow[3] = 1.2;
+//   final parameter Real cooPla.perCHWPum.pressure.dp[1] = 2.4e5;
+//   final parameter Real cooPla.perCHWPum.pressure.dp[2] = 2e5;
+//   final parameter Real cooPla.perCHWPum.pressure.dp[3] = 2e4;
 // end DimUnknown12;
 // endResult

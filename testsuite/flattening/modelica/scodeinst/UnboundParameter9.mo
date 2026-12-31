@@ -67,7 +67,7 @@ end UnboundParameter9;
 //   parameter Boolean q.h = q.v[2] > 0.0;
 //   parameter Real mp.p.v[1] = q.v[1];
 //   parameter Real mp.p.v[2] = q.v[2];
-//   final parameter Boolean mp.p.h = q.h;
+//   parameter Boolean mp.p.h = q.h;
 //   Real mp.x;
 // initial equation
 //   w = 2.0;

@@ -69,7 +69,7 @@ end CevalIf2;
 // end getTable2DValue;
 //
 // class CevalIf2
-//   final parameter Real ets.dat.mEva_flow_nominal = datHeaPum.mEva_flow_nominal;
+//   parameter Real ets.dat.mEva_flow_nominal = datHeaPum.mEva_flow_nominal;
 //   parameter ExternalCombiTable2D ets.dat.tableID_QCon_flow = datHeaPum.tableID_QCon_flow;
 //   final parameter Real ets.pumEva.m_flow_nominal = ets.dat.mEva_flow_nominal;
 //   parameter Real datHeaPum.mEva_flow_nominal = getTable2DValue(datHeaPum.tableID_QCon_flow);
