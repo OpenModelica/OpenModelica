@@ -1426,13 +1426,15 @@ algorithm
     case (Expression.REAL(), Expression.REAL())
       guard exp1.value < 0 and not integerRHS
       algorithm
-        if EvalTarget.hasInfo(target) then
-          Error.addSourceMessage(Error.INVALID_NEGATIVE_POW,
-            {Expression.toString(exp1), Expression.toString(exp2)}, EvalTarget.getInfo(target));
+        if not EvalTarget.hasInfo(target) then
+          exp := Expression.BINARY(exp1, Operator.makePow(Type.REAL()), exp2);
+        elseif checkNegativePow(exp1, exp2, EvalTarget.getInfo(target)) then
+          exp := Expression.REAL(exp1.value ^ exp2.value);
+        else
           fail();
         end if;
       then
-        Expression.BINARY(exp1, Operator.makePow(Type.REAL()), exp2);
+        exp;
 
     case (Expression.REAL(), Expression.REAL())
       then Expression.REAL(exp1.value ^ exp2.value);
@@ -1451,6 +1453,28 @@ algorithm
         fail();
   end match;
 end evalBinaryPow;
+
+function checkNegativePow
+  "Reports a negative base with a Real exponent. MLS 3.7 section 10.6.7 defines
+   it, but deprecates it, if the exponent has a non-zero integer value."
+  input Expression base;
+  input Expression exponent;
+  input SourceInfo info;
+  output Boolean accepted;
+protected
+  list<String> tokens = {Expression.toString(base), Expression.toString(exponent)};
+algorithm
+  accepted := match exponent
+    case Expression.REAL() guard exponent.value <> 0.0 and floor(exponent.value) == exponent.value
+      then Error.addNonStandardMessage("negativeBaseRealExponent", Error.INVALID_NEGATIVE_POW, tokens, info);
+
+    else
+      algorithm
+        Error.addSourceMessage(Error.INVALID_NEGATIVE_POW, tokens, info);
+      then
+        false;
+  end match;
+end checkNegativePow;
 
 function evalBinaryScalarArray
   input Expression scalarExp;

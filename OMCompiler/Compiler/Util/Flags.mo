@@ -1287,7 +1287,9 @@ constant ConfigFlag ALLOW_NON_STANDARD_MODELICA = CONFIG_FLAG(141, "allowNonStan
     ("implicitParameterStartAttribute", "Allow fixed parameters with no binding or start attribute"),
     ("initialSimplified", "Allow use of experimental operator `initialSimplified()`"),
     ("illegalConditionalContext", "Allow use of components with false conditions in illegal contexts"),
-    ("realEquality", "Allow == and <> with Real operands")
+    ("realEquality", "Allow == and <> with Real operands"),
+    ("negativeBaseRealExponent", "Allow a negative base with a Real exponent that has an integer value"),
+    ("stateSelectNever", "Allow states with StateSelect.never")
     })),
   "Flags to allow non-standard Modelica.");
 constant ConfigFlag EXPORT_CLOCKS_IN_MODELDESCRIPTION = CONFIG_FLAG(142, "exportClocksInModelDescription",

@@ -21,7 +21,8 @@ StateSetInitialSelection.mos \
 CheapMatching.mos \
 SqrtDistanceConstraint.mos \
 SharedDerivatives.mos \
-StateSelectPrefer.mos
+StateSelectPrefer.mos \
+StateSelectNever.mos
 
 
 # test that currently fail. Move up when fixed. 

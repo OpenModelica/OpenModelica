@@ -54,6 +54,7 @@ protected
   import Algorithm = NFAlgorithm;
   import Statement = NFStatement;
   import Binding = NFBinding;
+  import Ceval = NFCeval;
   import Subscript = NFSubscript;
   import Dimension = NFDimension;
   import Util;
@@ -415,10 +416,7 @@ protected
       case Expression.BINARY(operator = Operator.OPERATOR(op = NFOperator.Op.POW, integerRHS = false))
         guard Expression.isNegative(exp.exp1) and Expression.isReal(exp.exp2)
         algorithm
-          Error.addSourceMessage(Error.INVALID_NEGATIVE_POW,
-            {Expression.toString(exp.exp1), Expression.toString(exp.exp2)}, info);
-
-          if not isPartial then
+          if not Ceval.checkNegativePow(exp.exp1, exp.exp2, info) and not isPartial then
             fail();
           end if;
         then
