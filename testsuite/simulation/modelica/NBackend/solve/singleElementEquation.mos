@@ -1,0 +1,34 @@
+// name: singleElementEquation
+// keywords: NewBackend, solve
+// status: correct
+// teardown_command: rm -rf singleElementEquation singleElementEquation.exe singleElementEquation_* singleElementEquation.c singleElementEquation.o singleElementEquation.libs singleElementEquation.log singleElementEquation.makefile singleElementEquation.json
+// An element of a matrix solved from an equation of size one.
+
+setCommandLineOptions("--newBackend"); getErrorString();
+loadString("
+model singleElementEquation
+  parameter Real a[3] = {2, 3, 4};
+  Real x[3, 1];
+equation
+  [time] = transpose([a])*x;
+  x[2, 1] = 1;
+  x[3, 1] = time;
+end singleElementEquation;
+"); getErrorString();
+simulate(singleElementEquation); getErrorString();
+val(x[1,1], 1.0);
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "singleElementEquation_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'singleElementEquation', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// -3.0
+// endResult
