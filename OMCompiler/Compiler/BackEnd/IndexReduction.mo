@@ -3674,6 +3674,26 @@ algorithm
   end match;
 end adjacencyMatrixElementElementfromEnhancedStrict;
 
+protected function adjacencyMatrixNonzeroDerivative
+  "All variables with a partial derivative that is not identically zero."
+  input BackendDAE.AdjacencyMatrixEnhanced me;
+  output BackendDAE.AdjacencyMatrix m;
+algorithm
+  m := listArray(list(list(intAbs(Util.tuple31(e)) for e guard hasNonzeroDerivative(Util.tuple32(e)) in row) for row in me));
+end adjacencyMatrixNonzeroDerivative;
+
+protected function hasNonzeroDerivative
+  input BackendDAE.Solvability solvability;
+  output Boolean b;
+algorithm
+  b := match solvability
+    case BackendDAE.SOLVABILITY_PARAMETER() then solvability.b;
+    case BackendDAE.SOLVABILITY_LINEAR() then solvability.b;
+    case BackendDAE.SOLVABILITY_UNSOLVABLE() then false;
+    else true;
+  end match;
+end hasNonzeroDerivative;
+
 protected function adjacencyMatrixfromEnhanced
 "author: kabdelhak FHB 2019-08
   converts an AdjacencyMatrixEnhanced into a AdjacencyMatrix"
@@ -4454,6 +4474,13 @@ algorithm
   Matching.matchingExternalsetAdjacencyMatrix(nv,ne,m);
   BackendDAEEXT.matching(nv,ne,5,-1,1.0,1);
   BackendDAEEXT.getAssignment(vec2,vec1);
+  if Matching.anyUnassigned(nv, vec1) then
+    // The state selection also solves nonlinear equations for StateSelect.never variables.
+    true := BackendDAEEXT.setAssignment(ne,nv,vec2,vec1);
+    Matching.matchingExternalsetAdjacencyMatrix(nv,ne,adjacencyMatrixNonzeroDerivative(me));
+    BackendDAEEXT.matching(nv,ne,5,-1,1.0,0);
+    BackendDAEEXT.getAssignment(vec2,vec1);
+  end if;
   unassigned := Matching.getUnassigned(ne, vec2, {});
   assigned := Matching.getAssigned(ne, vec2, {});
   unassigned := List.map1r(unassigned,arrayGet,mapIncRowEqn);
