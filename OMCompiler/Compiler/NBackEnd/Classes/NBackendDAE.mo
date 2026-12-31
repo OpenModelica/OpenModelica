@@ -1906,7 +1906,7 @@ protected
   end lowerWhenEquation;
 
   function lowerWhenIfStatements
-    "Function calls, asserts, terminate and reinit inside if-equations of a when
+    "Function calls, asserts, terminate and reinit inside if- and for-equations of a when
      equation cannot be expressed as when-assignments like the assignments in
      the same branches (lowerWhenBranchIf), so they are collected into a
      when-algorithm with the same conditions instead."
@@ -1941,8 +1941,8 @@ protected
 
   function lowerIfEquationStatements
     "The if-statement with the function calls, asserts, terminate and reinit of
-     the branches of an if-equation, nothing for other equations. Empty branches
-     are kept so the else branches stay exclusive."
+     the branches of an if-equation or the for-statement with those of a for-equation,
+     nothing for other equations. Empty branches are kept so the else branches stay exclusive."
     input FEquation eq;
     output list<Statement> stmts = {};
   protected
@@ -1964,6 +1964,13 @@ protected
           stmts := {Statement.IF(listReverse(branches), eq.source)};
         end if;
       then ();
+
+      case FEquation.FOR() algorithm
+        body := List.flatten(list(lowerWhenIfStatement(e) for e in eq.body));
+        if not listEmpty(body) then
+          stmts := {Statement.FOR(eq.iterator, eq.range, body, Statement.ForType.NORMAL(), eq.source, {})};
+        end if;
+      then ();
       else ();
     end match;
   end lowerIfEquationStatements;
@@ -1978,6 +1985,7 @@ protected
       case FEquation.TERMINATE() then {Statement.TERMINATE(eq.message, eq.source)};
       case FEquation.REINIT()    then {Statement.REINIT(eq.cref, eq.reinitExp, eq.source)};
       case FEquation.IF()        then lowerIfEquationStatements(eq);
+      case FEquation.FOR()       then lowerIfEquationStatements(eq);
       else {};
     end match;
   end lowerWhenIfStatement;
@@ -2071,15 +2079,29 @@ protected
         end for;
       then stmts;
 
-      /* ToDo! implement proper cases for FOR --> need FOR_ASSIGN?
-      case FEquation.FOR(iterator = iterator, range = SOME(range), body = body, source = source)
-      */
+      // collected into a when-algorithm by lowerWhenIfStatements
+      // ToDo: assignments inside of for-equations
+      case FEquation.FOR() guard(List.all(eq.body, isWhenEffect))  then stmts;
 
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed for:\n" + FEquation.toString(eq)});
       then fail();
     end match;
   end lowerWhenBranchStatement;
+
+  function isWhenEffect
+    "true for equations of a when-equation that only have side effects"
+    input FEquation.Equation eq;
+    output Boolean b;
+  algorithm
+    b := match eq
+      case FEquation.NORETCALL()  then true;
+      case FEquation.ASSERT()     then true;
+      case FEquation.TERMINATE()  then true;
+      case FEquation.FOR()        then List.all(eq.body, isWhenEffect);
+      else false;
+    end match;
+  end isWhenEffect;
 
   function lowerWhenIf
     "inlines IF-equations to IF-expressions in WHEN-equations"

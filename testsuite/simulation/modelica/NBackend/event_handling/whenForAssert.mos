@@ -1,0 +1,45 @@
+// name: whenForAssert
+// keywords: NewBackend, event handling
+// status: correct
+// teardown_command: rm -rf whenForAssert whenForAssert.exe whenForAssert_* whenForAssert.c whenForAssert.o whenForAssert.libs whenForAssert.log whenForAssert.makefile whenForAssert.json
+// For-equations of a when-equation that only have side effects.
+
+setCommandLineOptions("--newBackend"); getErrorString();
+loadString("
+model whenForAssert
+  parameter Integer n = 3;
+  Real x[n](start = {1, 2, 3}, each fixed = true);
+  discrete Integer cnt(start = 0, fixed = true);
+equation
+  der(x) = -ones(n);
+  when sample(0.25, 0.5) then
+    cnt = pre(cnt) + 1;
+    for i in 1:n loop
+      assert(x[i] < i + cnt, \"x is too big for \" + String(i));
+    end for;
+  end when;
+end whenForAssert;
+"); getErrorString();
+simulate(whenForAssert); getErrorString();
+val(x[1], 1.0);
+val(x[2], 1.0);
+val(x[3], 1.0);
+val(cnt, 1.0);
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "whenForAssert_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'whenForAssert', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 7.771561172376096e-16
+// 1.0000000000000009
+// 2.0000000000000013
+// 2.0
+// endResult
