@@ -334,7 +334,7 @@ algorithm
         algs := List.filterOnTrue(elements,DAEUtil.isAlgorithm);
         allOutputs := List.filterOnTrue(elements,DAEUtil.isOutputVar);
 
-        repl := addInputReplacements(allInputs,scalarExp,BackendVarTransform.emptyReplacements());
+        repl := addInputReplacements(allInputs,scalarExp,BackendVarTransform.emptyReplacements(),funcsIn,recursionLimit);
 
         // go through all algorithms and replace the variables with constants if possible, extend the ht after each algorithm, consider bindings of protected vars as well
         (_,_,repl) := List.mapFold2(protectVars,function evaluateFunctions_updateAlgElements(recursionLimit = recursionLimit-1),funcsIn,repl);
@@ -405,6 +405,8 @@ protected function addInputReplacements
   input list<DAE.Element> inputs;
   input list<list<DAE.Exp>> args "The scalars of each argument.";
   input output BackendVarTransform.VariableReplacements repl;
+  input AvlTreePathFunction.Tree funcs;
+  input Integer recursionLimit;
 protected
   list<list<DAE.Exp>> rest = args;
   list<DAE.Exp> exps;
@@ -415,11 +417,49 @@ algorithm
     crefs := expandComplexElementsToCrefs(i);
 
     if listLength(crefs) == listLength(exps) then
-      (exps, crefs) := List.filterOnTrueSync(exps, Expression.isConst, crefs);
+      exps := list(evaluateConstantCalls(e, funcs, recursionLimit) for e in exps);
+      (exps, crefs) := List.filterOnTrueSync(exps, function isEvaluated(funcs = funcs), crefs);
       repl := BackendVarTransform.addReplacements(repl, crefs, exps, NONE());
     end if;
   end for;
 end addInputReplacements;
+
+protected function isEvaluated
+  "Returns true for a constant without calls, except for record constructors.
+   Replacing a variable by a call copies the call to each use of the variable,
+   and the expressions grow exponentially."
+  input DAE.Exp exp;
+  input AvlTreePathFunction.Tree funcs;
+  output Boolean b = Expression.isConst(exp);
+algorithm
+  if b then
+    (_, b) := Expression.traverseExpTopDown(exp, function isEvaluatedTraverser(funcs = funcs), true);
+  end if;
+end isEvaluated;
+
+protected function isEvaluatedTraverser
+  input output DAE.Exp exp;
+  input AvlTreePathFunction.Tree funcs;
+  output Boolean cont;
+  input output Boolean b;
+algorithm
+  b := match exp
+    case DAE.CALL() then b and Expression.isRecordCall(exp, funcs);
+    else b;
+  end match;
+  cont := b;
+end isEvaluatedTraverser;
+
+protected function evaluateConstantCalls
+  "Evaluates the calls in a constant expression."
+  input output DAE.Exp exp;
+  input AvlTreePathFunction.Tree funcs;
+  input Integer recursionLimit;
+algorithm
+  if Expression.isConst(exp) and not isEvaluated(exp, funcs) then
+    exp := ExpressionSimplify.simplify(evaluateNestedCalls(exp, funcs, recursionLimit));
+  end if;
+end evaluateConstantCalls;
 
 protected function hasUnknownType" true if one of the crefs in the exp is of unknown type.
 author: vwaurich 2016-11"
@@ -579,7 +619,7 @@ algorithm
         //------------------------------------------------
 
         //build replacement rules
-        repl := addInputReplacements(allInputs,scalarExp,BackendVarTransform.emptyReplacements());
+        repl := addInputReplacements(allInputs,scalarExp,BackendVarTransform.emptyReplacements(),funcsIn,recursionLimit);
 
         // go through all algorithms and replace the variables with constants if possible, extend the ht after each algorithm
         (algs,funcs,repl) := List.mapFold2(algs,function evaluateFunctions_updateAlgElements(recursionLimit = recursionLimit-1),funcsIn,repl);
@@ -1042,7 +1082,7 @@ algorithm
     return;
   end if;
 
-  if Expression.isConst(exp) and not Expression.isCall(exp) and not isRecordCref(cr) then
+  if isEvaluated(exp, funcTree) and not isRecordCref(cr) then
     repl := BackendVarTransform.addReplacement(repl, cr, exp, NONE());
   end if;
 
@@ -1053,7 +1093,7 @@ algorithm
     for scalar in scalars loop
       e :: exps := exps;
 
-      if Expression.isConst(e) then
+      if isEvaluated(e, funcTree) then
         repl := BackendVarTransform.addReplacement(repl, scalar, e, NONE());
       end if;
     end for;
@@ -1187,7 +1227,8 @@ algorithm
     algorithm
       (exp,_) := BackendVarTransform.replaceExp(exp, repl,NONE());
       (exp,_) := ExpressionSimplify.simplify(exp);
-      if Expression.isConst(exp) then
+      exp := evaluateConstantCalls(exp, funcTree, recursionLimit);
+      if isEvaluated(exp, funcTree) then
         //add replacement for complex and scalar values
         repl := BackendVarTransform.addReplacement(repl,cref,exp,NONE());
         scalars := ComponentReference.expandCref(cref,false);
@@ -1414,7 +1455,7 @@ algorithm
     repl := assignReplacement(Expression.expCref(new_lhs), exp, funcTree, repl);
   end if;
 
-  stmts := if Expression.isConst(exp) and not Expression.isCall(exp) then makeAssignment(new_lhs, exp, source) :: add_stmts else {stmt};
+  stmts := if isEvaluated(exp, funcTree) and not Expression.isCall(exp) then makeAssignment(new_lhs, exp, source) :: add_stmts else {stmt};
 
   repl := assignReplacements(add_stmts, funcTree, repl);
 
@@ -1789,11 +1830,18 @@ algorithm
     addedStmts := List.map(eqs, equationToStatement);
   else
     // The arguments are only a part of the value, so they must be completely constant.
-    outExp := if Expression.isCall(call) then
-      Expression.traverseExpTopDown(exp, function evaluateNestedCall(funcs = funcs, recursionLimit = recursionLimit), 0) else exp;
+    outExp := if Expression.isCall(call) or Expression.isConst(call) then evaluateNestedCalls(exp, funcs, recursionLimit) else exp;
     (outLhs, outFuncs, addedStmts) := (lhs, funcs, {});
   end if;
 end evaluateConstantFunctionCall;
+
+protected function evaluateNestedCalls
+  input output DAE.Exp exp;
+  input AvlTreePathFunction.Tree funcs;
+  input Integer recursionLimit;
+algorithm
+  (exp, _) := Expression.traverseExpTopDown(exp, function evaluateNestedCall(funcs = funcs, recursionLimit = recursionLimit), 0);
+end evaluateNestedCalls;
 
 protected function evaluateNestedCall
   input output DAE.Exp exp;

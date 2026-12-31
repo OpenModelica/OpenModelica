@@ -118,8 +118,50 @@ model EvalFunctionValues
     r := P(n, b[1].y);
   end copiedArray;
 
+  function square
+    input Real u;
+    output Real y;
+  algorithm
+    y := u*u;
+  end square;
+
+  pure function externalAbs
+    input Real u;
+    output Real y;
+    external y = fabs(u);
+  end externalAbs;
+
+  function sameValue
+    input Real u;
+    output Real y;
+  protected
+    Real b = 1 + square(u);
+  algorithm
+    y := b;
+    for i in 1:30 loop
+      y := 3*y - 2*abs(y);
+    end for;
+  end sameValue;
+
+  function nestedCalls
+    input Integer n;
+    output Real y;
+  protected
+    Real a, b, c, d;
+  algorithm
+    a := 2;
+    b := 1 + square(a);
+    c := 1 + externalAbs(a);
+    d := abs(sameValue(1 + square(a)));
+    for i in 1:30 loop
+      b := 3*b - 2*abs(b);
+      c := 3*c - 2*abs(c);
+    end for;
+    y := b + c + d + n;
+  end nestedCalls;
+
   parameter Integer n = 3;
-  Real y[4] = {changedElement(n), loop_(n), branch(n), callReversed(n)};
+  Real y[5] = {changedElement(n), loop_(n), branch(n), callReversed(n), nestedCalls(n)};
   V v = changedMember(n);
   P r, s;
   P t = copiedArray(n);
@@ -128,7 +170,7 @@ equation
 end EvalFunctionValues;
 "); getErrorString();
 simulate(EvalFunctionValues, stopTime = 0); getErrorString();
-{val(y[1], 0), val(y[2], 0), val(y[3], 0), val(y[4], 0)};
+{val(y[1], 0), val(y[2], 0), val(y[3], 0), val(y[4], 0), val(y[5], 0)};
 {val(v.v[1], 0), val(v.v[2], 0), val(v.z, 0)};
 {val(r.x, 0), val(r.y, 0), val(s.x, 0), val(s.y, 0)};
 {val(t.x, 0), val(t.y, 0)};
@@ -144,7 +186,7 @@ simulate(EvalFunctionValues, stopTime = 0); getErrorString();
 // "
 // end SimulationResult;
 // ""
-// {8.0, 8.0, 167.0, 12.0}
+// {8.0, 8.0, 167.0, 12.0, 37.0}
 // {3.0, 2.0, 5.0}
 // {3.0, 3.0, 9.0, 6.0}
 // {3.0, 2.0}
