@@ -43,6 +43,7 @@ encapsulated package ExpressionSimplifyTypes
 
 uniontype Evaluate "The expression should be evaluated to a literal value; return an error if this fails"
   record NO_EVAL end NO_EVAL;
+  record NO_EVAL_LET "NO_EVAL, and the expression has a let that shares a subexpression" end NO_EVAL_LET;
   record DO_EVAL end DO_EVAL; // Nothing seems to use this
 end Evaluate;
 

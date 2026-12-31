@@ -1,0 +1,41 @@
+// name: ZeroDerivative
+// keywords: index reduction differentiation let
+// status: correct
+//
+// The derivative of the first equation is 0 = -k*(...)*der(w), as the terms
+// with parameters are constant. It must be solved to der(w) = 0 and not to a
+// division, because w is 0.
+//
+
+loadString("
+model ZeroDerivative
+  parameter Real rho = 1000;
+  parameter Real A = 2;
+  parameter Real dz = 0;
+  parameter Real k = 3;
+  parameter Real p = 1;
+  Real q = p;
+  Real dp = p - q;
+  Real w;
+  Real y = der(w);
+equation
+  A*dp - rho*A*9.80665*dz - k*w*abs(w) = 0;
+end ZeroDerivative;
+"); getErrorString();
+
+simulate(ZeroDerivative, stopTime = 1, numberOfIntervals = 2); getErrorString();
+val(y, {0.0, 1.0});
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ZeroDerivative_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 2, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ZeroDerivative', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.0, 0.0}
+// endResult
