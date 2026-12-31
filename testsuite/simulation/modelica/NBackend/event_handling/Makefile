@@ -26,6 +26,7 @@ reinitStates.mos\
 sampleFor.mos\
 nestedIterators.mos\
 compositeRelationEvents.mos\
+inlineArgumentEvents.mos \
 noEventReduction.mos\
 infoJsonEquationOrder.mos\
 discreteSampleCondition.mos\
