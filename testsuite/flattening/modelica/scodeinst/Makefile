@@ -951,6 +951,7 @@ lookup1.mo \
 lookup2.mo \
 lookup3.mo \
 lookup4.mo \
+LookupLaterComponent1.mo \
 LookupLibrary1.mo \
 LookupLibrary2.mo \
 loop1.mo \

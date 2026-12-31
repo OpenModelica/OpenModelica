@@ -44,6 +44,8 @@ encapsulated package NFClassTree
   import NFBuiltin;
   import DuplicateTree = NFDuplicateTree;
   import UnorderedMap;
+  import Attributes = NFAttributes;
+  import InstContext = NFInstContext;
 
 protected
   import Absyn;
@@ -53,7 +55,6 @@ protected
   import Class = NFClass;
   import Component = NFComponent;
   import Inst = NFInst;
-  import InstContext = NFInstContext;
   import List;
   import Lookup = NFLookup;
   import SCodeDump;
@@ -70,6 +71,16 @@ public
 
   type LookupEntry = LookupTree.Entry;
   type LookupTable = UnorderedMap<String, LookupEntry>;
+
+  uniontype ComponentInstArgs
+    "The arguments of Inst.instComponent for the local components of a class."
+    record COMPONENT_INST_ARGS
+      Attributes attributes;
+      Boolean useBinding;
+      Integer instLevel;
+      InstContext.Type context;
+    end COMPONENT_INST_ARGS;
+  end ComponentInstArgs;
 
   uniontype ClassTree
     record PARTIAL_TREE
@@ -103,6 +114,7 @@ public
       array<InstNode> exts;
       array<Import> imports;
       DuplicateTree.Tree duplicates;
+      Option<ComponentInstArgs> instArgs "Only set while the local components are being instantiated.";
     end INSTANTIATED_TREE;
 
     record FLAT_TREE
@@ -616,7 +628,7 @@ public
             local_comps := listReverseInPlace(local_comps);
 
             // Create a new class tree and update the class in the node.
-            cls.elements := INSTANTIATED_TREE(ltree, clss, comps, local_comps, exts, imps, dups);
+            cls.elements := INSTANTIATED_TREE(ltree, clss, comps, local_comps, exts, imps, dups, NONE());
           then
             ();
 
@@ -1121,6 +1133,16 @@ public
         arrayUpdateNoBoundsChecking(exts, i, ext);
       end for;
     end mapFoldExtends;
+
+    function setInstArgs
+      input Option<ComponentInstArgs> args;
+      input output ClassTree tree;
+    algorithm
+      () := match tree
+        case INSTANTIATED_TREE() algorithm tree.instArgs := args; then ();
+        else ();
+      end match;
+    end setInstArgs;
 
     function applyLocalComponents
       input ClassTree tree;

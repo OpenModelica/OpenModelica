@@ -92,6 +92,7 @@ import System;
 import Call = NFCall;
 import Absyn.Path;
 import NFClassTree.ClassTree;
+import NFClassTree.ComponentInstArgs;
 import NFSections.Sections;
 import NFInstNode.CachedData;
 import NFInstNode.NodeTree;
@@ -1449,10 +1450,7 @@ algorithm
                                instLevel = instLevel, context = context));
 
         // Instantiate local components.
-        ClassTree.applyLocalComponents(cls_tree,
-          function instComponent(attributes = attributes, innerMod = Modifier.NOMOD(),
-                                 useBinding = useBinding, instLevel = instLevel + 1, context = context,
-                                 originalAttr = NONE(), propagatedSubs = {}));
+        instLocalComponents(node, attributes, useBinding, instLevel + 1, context);
 
         // Remove duplicate elements.
         cls_tree := ClassTree.replaceDuplicates(cls_tree);
@@ -1876,10 +1874,7 @@ algorithm
           function instExtends(attributes = attributes, useBinding = useBinding,
                                instLevel = instLevel, context = context));
 
-        ClassTree.applyLocalComponents(cls_tree,
-          function instComponent(attributes = attributes, innerMod = Modifier.NOMOD(),
-            useBinding = useBinding, instLevel = instLevel, context = context,
-            originalAttr = NONE(), propagatedSubs = {}));
+        instLocalComponents(node, attributes, useBinding, instLevel, context);
       then
         ();
 
@@ -2306,6 +2301,55 @@ algorithm
 
   end match;
 end redeclareEnum;
+
+function instLocalComponents
+  "Instantiates the local components of a class in the order they are declared.
+   See also instDeclaredLater."
+  input InstNode node;
+  input Attributes attributes;
+  input Boolean useBinding;
+  input Integer instLevel;
+  input InstContext.Type context;
+protected
+  Class cls = InstNode.getClass(node);
+  Option<ComponentInstArgs> args;
+algorithm
+  args := SOME(ComponentInstArgs.COMPONENT_INST_ARGS(attributes, useBinding, instLevel, context));
+  InstNode.updateClass(Class.classTreeApply(cls, function ClassTree.setInstArgs(args = args)), node);
+
+  ClassTree.applyLocalComponents(Class.classTree(cls),
+    function instComponent(attributes = attributes, innerMod = Modifier.NOMOD(),
+      useBinding = useBinding, instLevel = instLevel, context = context,
+      originalAttr = NONE(), propagatedSubs = {}));
+
+  cls := InstNode.getClass(node);
+  InstNode.updateClass(Class.classTreeApply(cls, function ClassTree.setInstArgs(args = NONE())), node);
+end instLocalComponents;
+
+function instDeclaredLater
+  "Instantiates a component that is needed for lookup before its turn, e.g. c in
+     package P = Q(n = c.n);
+     P.T x;
+     constant C c;"
+  input InstNode component;
+algorithm
+  if not Component.isDefinition(InstNode.component(component)) then
+    return;
+  end if;
+
+  () := match Class.classTree(InstNode.getClass(InstNode.parent(component)))
+    local
+      ComponentInstArgs args;
+
+    case ClassTree.INSTANTIATED_TREE(instArgs = SOME(args))
+      algorithm
+        instComponent(component, args.attributes, Modifier.NOMOD(), args.useBinding, args.instLevel, args.context);
+      then
+        ();
+
+    else ();
+  end match;
+end instDeclaredLater;
 
 function instComponent
   input InstNode node   "The component node to instantiate";
