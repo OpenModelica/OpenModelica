@@ -1324,8 +1324,9 @@ public
         algorithm
           e1 := typeCast(exp.trueBranch, ety);
           e2 := typeCast(exp.falseBranch, ety);
-          t := if Type.isConditionalArray(ty) then
-            Type.setConditionalArrayTypes(ty, typeOf(e1), typeOf(e2)) else typeOf(e1);
+          t := if Type.isConditionalArray(ty) then ty else exp.ty;
+          t := if Type.isConditionalArray(t) then
+            Type.setConditionalArrayTypes(t, typeOf(e1), typeOf(e2)) else typeOf(e1);
         then
           IF(t, exp.condition, e1, e2);
 

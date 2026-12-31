@@ -1945,21 +1945,33 @@ function typeSubscriptedExp2
   output Purity purity;
 protected
   list<Expression> expl;
+  list<Type> tys;
+  Type array_ty = Type.UNKNOWN(), elem_ty;
+  Variability var;
+  Purity pur;
 algorithm
   (outExp, ty, variability, purity) := match exp
     case Expression.ARRAY()
       guard not listEmpty(splitSubs) and not arrayEmpty(exp.elements)
       algorithm
         expl := {};
+        tys := {};
         variability := Variability.CONSTANT;
         purity := Purity.PURE;
 
         for e in exp.elements loop
-          (e, ty, variability, purity) := typeSubscriptedExp2(e, listRest(splitSubs), context, info);
+          (e, ty, var, pur) := typeSubscriptedExp2(e, listRest(splitSubs), context, info);
+          elem_ty := Type.arrayElementType(ty);
+          array_ty := if listEmpty(tys) then elem_ty else superType(elem_ty, array_ty, e);
           expl := e :: expl;
+          tys := elem_ty :: tys;
+          variability := Prefixes.variabilityMax(var, variability);
+          purity := Prefixes.purityMin(pur, purity);
         end for;
 
-        expl := listReverseInPlace(expl);
+        // The elements can have different sizes, so only their element types must match.
+        expl := castElements(expl, tys, array_ty, context, info);
+        ty := Type.setArrayElementType(ty, array_ty);
         ty := Type.liftArrayLeft(ty, Dimension.fromInteger(listLength(expl)));
         outExp := Expression.makeArray(ty, listArray(expl), exp.literal);
       then
@@ -2555,10 +2567,9 @@ protected
   list<Expression> expl = {}, expl2 = {};
   Variability var;
   Purity pur;
-  Type ty1 = Type.UNKNOWN(), ty2, ty3;
+  Type ty1 = Type.UNKNOWN(), ty2;
   list<Type> tys = {};
-  MatchKind mk;
-  Integer array_len, idx;
+  Integer array_len;
   InstContext.Type next_context;
 algorithm
   // A literal that already has a type, e.g. the value of a script variable,
@@ -2582,16 +2593,7 @@ algorithm
       variability := Prefixes.variabilityMax(var, variability);
       purity := Prefixes.purityMin(pur, purity);
 
-      (, ty3, mk) := TypeCheck.matchTypes(ty2, ty1, exp, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
-      if TypeCheck.isIncompatibleMatch(mk) then
-        // Try the other way around to get the super-type of the array
-        (, ty3, mk) := TypeCheck.matchTypes(ty1, ty2, exp, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
-        if TypeCheck.isCompatibleMatch(mk) then
-          ty1 := ty3;
-        end if;
-      else
-        ty1 := ty3;
-      end if;
+      ty1 := superType(ty2, ty1, exp);
       expl := exp :: expl;
       tys := ty2 :: tys;
     end for;
@@ -2603,23 +2605,62 @@ algorithm
   end if;
 
   // Give the actual error-messages here after we got the super-type of the array
-  idx := array_len;
-  for e in expl loop
-    ty2::tys := tys;
-    (exp, , mk) := TypeCheck.matchTypes(ty2, ty1, e, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
-    expl2 := exp::expl2;
-    if not InstContext.inAnnotation(context) then // forget errors when handling annotations
-      if TypeCheck.isIncompatibleMatch(mk) then
-        Error.addSourceMessage(Error.NF_ARRAY_TYPE_MISMATCH, {String(idx), Expression.toString(exp), Type.toString(ty2), Type.toString(ty1)}, info);
-        fail();
-      end if;
-    end if;
-    idx := idx-1;
-  end for;
+  expl2 := castElements(expl, tys, ty1, context, info);
 
   arrayType := Type.liftArrayLeft(ty1, Dimension.fromExpList(expl2));
   arrayExp := Expression.makeArray(arrayType, listArray(expl2), isLiteral);
 end typeArray;
+
+function superType
+  "Returns the type that both an element and the elements before it can be cast
+   to, or the type of the elements before it if there is none."
+  input Type elementType;
+  input Type arrayType;
+  input Expression element;
+  output Type ty;
+protected
+  MatchKind mk;
+algorithm
+  (, ty, mk) := TypeCheck.matchTypes(elementType, arrayType, element, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
+
+  if TypeCheck.isIncompatibleMatch(mk) then
+    (, ty, mk) := TypeCheck.matchTypes(arrayType, elementType, element, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
+    ty := if TypeCheck.isCompatibleMatch(mk) then ty else arrayType;
+  end if;
+end superType;
+
+function castElements
+  "Casts the elements of an array to the given type, or gives an error if an
+   element doesn't have a compatible type. The elements and their types are
+   given in reverse order."
+  input list<Expression> reverseElements;
+  input list<Type> reverseTypes;
+  input Type ty;
+  input InstContext.Type context;
+  input SourceInfo info;
+  output list<Expression> elements = {};
+protected
+  list<Type> tys = reverseTypes;
+  Type elem_ty;
+  Expression exp;
+  MatchKind mk;
+  Integer idx = listLength(reverseElements);
+algorithm
+  for e in reverseElements loop
+    elem_ty :: tys := tys;
+    (exp, , mk) := TypeCheck.matchTypes(elem_ty, ty, e, NFTypeCheck.IGNORE_DIMENSIONS_IN_RECORDS);
+
+    // Forget errors when handling annotations.
+    if TypeCheck.isIncompatibleMatch(mk) and not InstContext.inAnnotation(context) then
+      Error.addSourceMessage(Error.NF_ARRAY_TYPE_MISMATCH,
+        {String(idx), Expression.toString(exp), Type.toString(elem_ty), Type.toString(ty)}, info);
+      fail();
+    end if;
+
+    elements := exp :: elements;
+    idx := idx - 1;
+  end for;
+end castElements;
 
 function typeMatrix "The array concatenation operator"
   input list<list<Expression>> elements;

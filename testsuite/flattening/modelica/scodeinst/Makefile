@@ -984,6 +984,9 @@ mod5.mo \
 mod6.mo \
 mod8.mo \
 mod9.mo \
+ModArrayElements1.mo \
+ModArrayElements2.mo \
+ModArrayElements3.mo \
 ModClass1.mo \
 ModClass2.mo \
 ModClass3.mo \
