@@ -571,3 +571,66 @@ pub(super) fn finalize_error(t: &mut Tableau, internal_nls: bool) -> Result<Opti
     t.error_order = selected.order;
     Ok(fallback)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tableau_data::{METHOD_NAMES, build};
+    use super::*;
+
+    /// The first order in `1..=max` with a violated order condition. A rooted tree
+    /// is `(gamma, phi)`, its density and its elementary weight for each stage.
+    fn violated_order(t: &Tableau, weights: &[f64], max: usize) -> Option<usize> {
+        let n = t.n_stages;
+        let mut trees: Vec<Vec<(f64, Vec<f64>)>> = vec![vec![]];
+        let mut forests = vec![vec![(1.0, vec![1.0; n])]];
+        for order in 1..=max {
+            let level: Vec<_> = forests[order - 1]
+                .iter()
+                .map(|(g, phi)| (g * order as f64, phi.clone()))
+                .collect();
+            for (gamma, phi) in &level {
+                let sum: f64 = weights.iter().zip(phi).map(|(b, p)| b * p).sum();
+                if abs(sum - 1.0 / gamma) > 1e-9 {
+                    return Some(order);
+                }
+            }
+            trees.push(level);
+            let mut forest = vec![];
+            for k in 1..=order {
+                for (gamma, phi) in &trees[k] {
+                    let a_phi: Vec<f64> =
+                        t.a.chunks(n)
+                            .map(|row| row.iter().zip(phi).map(|(a, p)| a * p).sum())
+                            .collect();
+                    for (g, rest) in &forests[order - k] {
+                        forest.push((gamma * g, a_phi.iter().zip(rest).map(|(x, y)| x * y).collect()));
+                    }
+                }
+            }
+            forests.push(forest);
+        }
+        None
+    }
+
+    #[test]
+    fn tableaus_have_their_order() {
+        for (name, method) in METHOD_NAMES {
+            if *method == GbMethod::MS_ADAMS_MOULTON {
+                continue;
+            }
+            let t = build(*method, false);
+            let n = t.n_stages;
+            for (row, c) in t.a.chunks(n).zip(&t.c) {
+                assert!(
+                    abs(row.iter().sum::<f64>() - c) < 1e-9,
+                    "{name}: a row of A does not agree with c"
+                );
+            }
+            assert_eq!(violated_order(&t, &t.b, t.order_b.min(7) as usize), None, "{name}: b");
+            let explicit = (0..n).all(|i| t.a[n * i + i..n * (i + 1)].iter().all(|a| *a == 0.0));
+            if let (true, Some(bt)) = (explicit, &t.bt) {
+                assert_eq!(violated_order(&t, bt, t.order_bt.min(7) as usize), None, "{name}: bt");
+            }
+        }
+    }
+}
