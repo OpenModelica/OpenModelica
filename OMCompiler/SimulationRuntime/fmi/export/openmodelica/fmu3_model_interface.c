@@ -1,7 +1,7 @@
 /*
  * This file belongs to the OpenModelica Run-Time System
  *
- * Copyright (c) 1998-2026, Open Source Modelica Consortium (OSMC), c/o Linkopings
+ * Copyright (c) 1998-2027, Open Source Modelica Consortium (OSMC), c/o Linkopings
  * universitet, Department of Computer and Information Science, SE-58183 Linkoping, Sweden. All rights
  * reserved.
  *
