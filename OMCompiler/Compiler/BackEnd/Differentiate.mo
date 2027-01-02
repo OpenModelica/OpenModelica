@@ -2129,7 +2129,12 @@ algorithm
       algorithm
         (res1, funcs) := differentiateExp(e2,inDiffwrtCref,inInputData,inDiffType,inFunctionTree, maxIter);
         e1 := DAE.ICONST(i-1);
-        res2 := if intGe(i,1) then Expression.makePureBuiltinCall("smooth", {e1, res1}, tp) else res1;
+        res2 := match inDiffType
+          case _ guard intGe(i,1) then Expression.makePureBuiltinCall("smooth", {e1, res1}, tp);
+          case BackendDAE.DIFFERENTIATION_TIME() then res1;
+          // the relations in smooth are not held, so the Jacobian must not hold them
+          else Expression.makeNoEvent(res1);
+        end match;
       then
         (res2, funcs);
 
