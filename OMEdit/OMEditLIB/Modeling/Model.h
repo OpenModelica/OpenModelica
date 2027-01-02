@@ -926,6 +926,8 @@ private:
   {
   public:
     Extend(Model *pParentModel, const QJsonObject &jsonObject);
+    ExtentAnnotation getBaseClassCoordinateSystemExtent(bool icon, const ExtentAnnotation &fallback) const;
+    QVector<QPointF> getIconDiagramMapTargetExtent(bool icon, const ExtentAnnotation &fallback) const;
   private:
     void deserialize_impl(const QJsonObject &jsonObject) override;
   private:
