@@ -803,20 +803,23 @@ function cachedFunctionName(node::Node)::Union{Nothing, Symbol}
 end
 
 """
-A function's derivative annotations of order 1, as LowerFlatModel.lowerFunction takes them. omc's conditions are
+A function's derivative annotations of order 1 and 2, as LowerFlatModel.lowerFunction takes them. omc's conditions are
 (input index, name, ZERO_DERIVATIVE or NO_DERIVATIVE); the zeroDerivative inputs also go to `zeroInputs` (OMBackend
 differentiates by them numerically in the Jacobian).
 """
 function lowerDerivatives(fn::Node)::Vector{IR.FunctionDerivative}
-  local out = IR.FunctionDerivative[]
-  for d in fn.derivatives
-    (ctor(d.order) === :INTEGER && d.order.value == 1) || continue
+  local derivatives::Vector = fn.derivatives
+  local out::Vector{IR.FunctionDerivative} = Vector{IR.FunctionDerivative}(undef, length(derivatives))
+  local n::Int = 0
+  for d in derivatives
+    (ctor(d.order) === :INTEGER && d.order.value in (1, 2)) || continue
     local name = cachedFunctionName(d.derivativeFn)
     name === nothing && continue
-    push!(out, IR.FunctionDerivative(name, 1, Int[c[1] for c in d.conditions],
-                                     Int[c[1] for c in d.conditions if c[3].literal === :ZERO_DERIVATIVE]))
+    n += 1
+    out[n] = IR.FunctionDerivative(name, Int(d.order.value), Int[c[1] for c in d.conditions],
+                                   Int[c[1] for c in d.conditions if c[3].literal === :ZERO_DERIVATIVE])
   end
-  return out
+  return resize!(out, n)
 end
 
 "An Absyn string or array of strings as Modelica text; `nothing` for another expression."
