@@ -733,6 +733,8 @@ pub fn initialize_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     si.callStatistics.functionAlgebraics = 0;
 
     si.lambda = 1.0;
+    si.heldSolution = 0;
+    si.unsolvedEventReported = 0;
     si.skipStartEquations = 0;
     si.terminal = 0;
     si.initial = 0;

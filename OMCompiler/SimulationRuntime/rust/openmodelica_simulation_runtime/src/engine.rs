@@ -548,6 +548,18 @@ impl SimEngine for CEngine {
         true
     }
 
+    fn clear_held_solution(&mut self) {
+        self.rt.info().heldSolution = 0;
+    }
+
+    fn held_solution(&self) -> bool {
+        self.rt.info().heldSolution != 0
+    }
+
+    fn report_unsolved_event(&mut self) {
+        crate::fmi::report_unsolved_event(self.rt.data);
+    }
+
     fn call_zc(&mut self, sim_data: u32, gout: u32) -> Result<()> {
         if !Self::plain_calls(false) {
             return self.call2(driver::MODEL_FN_ZC, sim_data, gout);

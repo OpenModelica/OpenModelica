@@ -80,6 +80,7 @@ DATA_HYBRD* allocateHybrdData(size_t size, NLS_USERDATA* userData)
   }
 
   hybrdData->initialized = FALSE;
+  hybrdData->keepTolerance = FALSE;
   hybrdData->resScaling = (double*) malloc(size*sizeof(double));
   hybrdData->fvecScaled = (double*) malloc(size*sizeof(double));
   hybrdData->useXScaling = 1;
@@ -425,7 +426,7 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
   double xerror, xerror_scaled;
   NLS_SOLVER_STATUS success = NLS_FAILED;
   modelica_boolean catchedError;
-  double local_tol = 1e-12;
+  double local_tol = HYBRD_TOL;
   double initial_factor = hybrdData->factor;
   int nfunc_evals = 0;
   modelica_boolean continuous = TRUE;
@@ -442,6 +443,8 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
   modelica_boolean* relationsPreBackup;
 
   relationsPreBackup = (modelica_boolean*) malloc(data->modelData->nRelations*sizeof(modelica_boolean));
+  modelica_boolean* relationsPreStart = (modelica_boolean*) malloc(data->modelData->nRelations*sizeof(modelica_boolean));
+  memcpy(relationsPreStart, data->simulationInfo->relationsPre, sizeof(modelica_boolean)*data->modelData->nRelations);
 
   hybrdData->numberOfFunctionEvaluations = 0;
 
@@ -981,7 +984,7 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
         printStatus(data, hybrdData, eqSystemNumber, &nfunc_evals, &xerror, &xerror_scaled, OMC_LOG_NLS_V);
       }
     /* try to reduce the tolerance a bit */
-    } else if((hybrdData->info == 4 || hybrdData->info == 5) && retries3 < 6) {
+    } else if((hybrdData->info == 4 || hybrdData->info == 5) && retries3 < 6 && !hybrdData->keepTolerance) {
       /* set x vector */
       if(data->simulationInfo->discreteCall)
         memcpy(hybrdData->x, nlsData->nlsx, hybrdData->n*(sizeof(double)));
@@ -1033,6 +1036,11 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
   /* iteration in hybrid are equal to the nfev numbers */
   nlsData->numberOfIterations += nfunc_evals;
 
+  /* the attempts above change the held relations */
+  if (success != NLS_SOLVED) {
+    memcpy(data->simulationInfo->relationsPre, relationsPreStart, sizeof(modelica_boolean)*data->modelData->nRelations);
+  }
+  free(relationsPreStart);
   free(relationsPreBackup);
 
   return success;

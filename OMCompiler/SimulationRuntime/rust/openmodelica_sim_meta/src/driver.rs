@@ -651,6 +651,13 @@ pub trait SimEngine {
     fn seed_pre_values(&mut self) -> bool {
         false
     }
+    /// C's `heldSolution`. Default: the host's solvers do not set it.
+    fn held_solution(&self) -> bool {
+        false
+    }
+    fn clear_held_solution(&mut self) {}
+    /// C's `reportUnsolvedEvent`.
+    fn report_unsolved_event(&mut self) {}
     /// Take the `reinit`s the model executed since the last call, as `(state
     /// SimData offset, value)`, for the event's `LOG_EVENTS` block. Default: none.
     fn take_pending_reinits(&mut self) -> Vec<(u32, f64)> {
@@ -5732,20 +5739,7 @@ fn restore_discrete(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout, sn
 /// consistent set and chatter on the integrator instead. Assumes the event time is
 /// already written.
 pub(crate) fn iterate_discrete(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Result<()> {
-    iterate_discrete_from(e, sim_data, layout, false, None)
-}
-
-/// [`iterate_discrete`] entered after the first `functionDAE` has already run, as
-/// C's loop is: its body opens with `storePreValues`, so the values that pass
-/// assigned are what the next one reads as `pre()`. Without it a `when` body's
-/// assignment is undone by the `x := pre(x)` its own equation block opens with.
-pub(crate) fn iterate_discrete_after_eval(
-    e: &mut dyn SimEngine,
-    sim_data: u32,
-    layout: &SimLayout,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
-) -> Result<()> {
-    iterate_discrete_from(e, sim_data, layout, true, dae)
+    iterate_discrete_from(e, sim_data, layout, None, None)
 }
 
 /// [`iterate_discrete`] where DAE mode makes `functionDAE` C's `ida_event_update`:
@@ -5756,14 +5750,39 @@ pub(crate) fn iterate_discrete_dae(
     layout: &SimLayout,
     dae: &mut dyn FnMut(&mut dyn SimEngine) -> Result<bool>,
 ) -> Result<()> {
-    iterate_discrete_from(e, sim_data, layout, false, Some(dae))
+    iterate_discrete_from(e, sim_data, layout, None, Some(dae))
 }
 
+/// Finds out if the relations of an event iteration come back to an earlier combination.
+#[derive(Default)]
+pub struct RelationCycle<T> {
+    earlier: Vec<T>,
+    rounds: usize,
+    repeated: bool,
+}
+
+impl<T: Copy + PartialEq> RelationCycle<T> {
+    /// A round had `held` relations, the next one gets `live`.
+    pub fn next(&mut self, held: &[T], live: &[T]) {
+        self.repeated |= self.rounds > 0 && self.earlier == live;
+        self.rounds += 1;
+        if !self.repeated && self.rounds.is_power_of_two() {
+            self.earlier = held.to_vec();
+        }
+    }
+
+    pub fn repeated(&self) -> bool {
+        self.repeated
+    }
+}
+
+/// `samples` are those of a time event. They stay active, and `pre` stays fixed, until
+/// the equations and their relations are solved (MLS 3.7, appendix B).
 fn iterate_discrete_from(
     e: &mut dyn SimEngine,
     sim_data: u32,
     layout: &SimLayout,
-    evaluated: bool,
+    mut samples: Option<&mut Samples>,
     mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<()> {
     rtclock::tick(rtclock::DISCRETE); // C's `callStatistics.updateDiscreteSystem`
@@ -5774,11 +5793,18 @@ fn iterate_discrete_from(
     // evaluation lets an already-settled system stop after a single evaluation.
     let max = max_event_iter();
     let mut iter = 0usize;
+    let mut keep_pre = false;
+    let mut cycle = RelationCycle::default();
     let mut prev = discrete_snapshot(e, sim_data, layout)?;
+    let n_rel_bytes = (layout.n_rel * 4) as usize;
+    let mut states = vec![0u8; layout.n_states as usize * 8];
     loop {
         // C's `updateDiscreteSystem` `storePreValues`: make this pass's discrete
         // values visible as `pre()` to the next (e.g. a clutch's `pre(mode)`).
-        if iter > 0 || evaluated {
+        if iter > 0 && !keep_pre {
+            if let Some(s) = samples.as_deref_mut() {
+                s.deactivate(e)?;
+            }
             seed_pre_from_live(e, sim_data, layout)?;
         }
         update_relations_pre(e, sim_data, layout)?;
@@ -5791,17 +5817,34 @@ fn iterate_discrete_from(
         } else {
             None
         };
+        mem_read(e, sim_data + layout.real_off, &mut states)?;
+        e.clear_held_solution();
         let again = eval_event(e, sim_data, layout, dae.as_deref_mut())?;
+        let held = e.held_solution();
         log_reinits(e);
         if let Some(before) = &before {
             log_discrete_changes(e, sim_data, before)?;
         }
         let now = discrete_snapshot(e, sim_data, layout)?;
-        if now == prev && !again {
-            return Ok(());
+        if now == prev && !again && !held && (iter > 0 || samples.is_none()) {
+            return match samples {
+                Some(s) => s.deactivate(e),
+                None => Ok(()),
+            };
         }
-        prev = now;
-        iter += 1;
+        keep_pre = held && !(cycle.repeated() && now[n_rel_bytes..] != prev[n_rel_bytes..]);
+        if keep_pre {
+            cycle.next(&prev[..n_rel_bytes], &now[..n_rel_bytes]);
+            prev[..n_rel_bytes].copy_from_slice(&now[..n_rel_bytes]);
+            // undo a reinit
+            mem_write(e, sim_data + layout.real_off, &states)?;
+        } else {
+            if held {
+                e.report_unsolved_event();
+            }
+            cycle = RelationCycle::default();
+            prev = now;
+        }
         if iter > max {
             omclog::debug!(
                 omclog::ASSERT,
@@ -5810,6 +5853,7 @@ fn iterate_discrete_from(
             );
             return Err(ASSERT_ERR);
         }
+        iter += 1;
     }
 }
 
@@ -5834,6 +5878,8 @@ pub(crate) fn update_discrete_system(e: &mut dyn SimEngine, sim_data: u32, layou
 pub struct Samples {
     /// Next firing time per sample (starts at the sample's `start`).
     next: Vec<f64>,
+    /// The samples of the current time event.
+    fired: Vec<usize>,
     /// C's `samplesInfo[i].start`, kept for the `LOG_EVENTS` time-event line.
     start: Vec<f64>,
     interval: Vec<f64>,
@@ -5884,6 +5930,7 @@ impl Samples {
         Ok(Samples {
             start,
             next,
+            fired: Vec::new(),
             interval,
             active_off: sim_data + layout.sample_active_off,
             relation_next: f64::INFINITY,
@@ -5964,41 +6011,31 @@ impl Samples {
         times().filter(|&t| t <= last).fold(first, f64::max)
     }
 
-    /// Fire every sample due at `t`: raise its `active` flag, run the discrete
-    /// update ([`eval_discrete`] — evaluates the sample conditions, the
-    /// when-bodies on their rising edge, and saves pre-values), then clear the
-    /// flags and advance the fired samples by their interval. `t` is written as
-    /// the current simulation time first.
-    fn fire(
-        &mut self,
-        e: &mut dyn SimEngine,
-        sim_data: u32,
-        layout: &SimLayout,
-        t: f64,
-        dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
-    ) -> Result<()> {
+    /// Raise the `active` flags of the samples that are due at `t`.
+    fn activate(&mut self, e: &mut dyn SimEngine, t: f64) -> Result<()> {
         note_event();
         self.event_handled(t);
-        let mut fired = vec![false; self.next.len()];
+        self.fired.clear();
         for k in 0..self.next.len() {
             if self.next[k] <= t + SAMPLE_EPS {
-                fired[k] = true;
+                self.fired.push(k);
                 write_i32(e, self.active_off + k as u32 * 4, 1)?;
             }
         }
-        write_time(e, sim_data, t)?;
-        eval_event(e, sim_data, layout, dae)?;
-        for k in 0..self.next.len() {
-            if fired[k] {
-                write_i32(e, self.active_off + k as u32 * 4, 0)?;
-                // Advance to the next firing; a non-positive interval is a
-                // one-shot event (guard against a never-advancing schedule).
-                self.next[k] = if self.interval[k] > 0.0 {
-                    advance_sample(self.next[k], self.start[k], self.interval[k])
-                } else {
-                    f64::INFINITY
-                };
-            }
+        Ok(())
+    }
+
+    /// Clear the flags again and advance those samples by their interval.
+    fn deactivate(&mut self, e: &mut dyn SimEngine) -> Result<()> {
+        for k in core::mem::take(&mut self.fired) {
+            write_i32(e, self.active_off + k as u32 * 4, 0)?;
+            // Advance to the next firing; a non-positive interval is a
+            // one-shot event (guard against a never-advancing schedule).
+            self.next[k] = if self.interval[k] > 0.0 {
+                advance_sample(self.next[k], self.start[k], self.interval[k])
+            } else {
+                f64::INFINITY
+            };
         }
         Ok(())
     }
@@ -6031,7 +6068,7 @@ fn fire_time_event_inner(
     sim_data: u32,
     layout: &SimLayout,
     te: f64,
-    mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<()> {
     write_time(e, sim_data, te)?;
     #[cfg(feature = "std")]
@@ -6039,8 +6076,8 @@ fn fire_time_event_inner(
     write_i32(e, sim_data + layout.rel_fresh_off, 1)?;
     write_i32(e, sim_data + layout.nls_fail_off, 0)?;
     refresh_relations(e, sim_data, layout)?;
-    samples.fire(e, sim_data, layout, te, dae.as_deref_mut())?;
-    iterate_discrete_after_eval(e, sim_data, layout, dae)?;
+    samples.activate(e, te)?;
+    iterate_discrete_from(e, sim_data, layout, Some(samples), dae)?;
     store_relations(e, sim_data, layout)?;
     check_nls(e, sim_data, layout)
 }
@@ -6207,7 +6244,7 @@ fn event_update_inner(
         // `pre(x)` of a continuous variable must be its value at the crossing.
         save_pre_real(e, sim_data, layout)?;
         refresh_relations(e, sim_data, layout)?;
-        iterate_discrete_from(e, sim_data, layout, false, dae.as_deref_mut())?;
+        iterate_discrete_from(e, sim_data, layout, None, dae.as_deref_mut())?;
         store_relations(e, sim_data, layout)?;
         check_nls(e, sim_data, layout)?;
     }

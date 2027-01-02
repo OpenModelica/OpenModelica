@@ -982,6 +982,8 @@ typedef struct SIMULATION_INFO
 
   int homotopySteps;                   /* the number of homotopy lambda steps during initialization, =0 no homotopy was used */
   double lambda;                       /* homotopy parameter E [0, 1.0] */
+  int heldSolution;                    /* equation index of a nonlinear system that has no solution with its own relations yet */
+  modelica_boolean unsolvedEventReported;
   modelica_boolean skipStartEquations; /* global homotopy after lambda=0: keep the iterated start values */
 
   /* indicators for simulations state */

@@ -8,6 +8,7 @@ bug_2841.mos \
 ImplicitArrayEquation.mos \
 bug_3527.mos \
 externalErrorThenThrow.mos \
+HeldRelations.mos \
 homotopyCorrectorFailure.mos \
 nanTest.mos \
 nonlinear.mos \

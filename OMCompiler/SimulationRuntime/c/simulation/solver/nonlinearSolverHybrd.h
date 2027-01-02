@@ -39,9 +39,13 @@
 extern "C" {
 #endif
 
+#define HYBRD_TOL 1e-12
+#define HYBRD_LOWEST_TOL 1e-7   /* after all steps of "reduce the tolerance slightly" */
+
 typedef struct DATA_HYBRD
 {
   modelica_boolean initialized;
+  modelica_boolean keepTolerance;  /* fail instead of lowering the tolerance */
   double* resScaling;
   int useXScaling;
   double* xScalefactors;

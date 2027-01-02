@@ -325,16 +325,8 @@ impl nls::NlsState for CState {
         }
     }
 
-    fn relations(&self, out: &mut [i32]) {
-        let si = self.info();
-        for (i, v) in out.iter_mut().enumerate() {
-            *v = unsafe { *si.relations.add(i) } as i32;
-        }
-    }
-
-    fn relation_count(&self) -> usize {
-        let md = unsafe { &*(*self.data).modelData };
-        md.nRelations.max(0) as usize
+    fn note_held_solution(&mut self, eq_index: u32) {
+        self.info().heldSolution = eq_index as c_int;
     }
 
     fn lambda(&self) -> f64 {

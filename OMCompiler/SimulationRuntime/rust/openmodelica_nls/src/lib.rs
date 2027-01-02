@@ -271,9 +271,8 @@ pub trait NlsState {
     /// The relation-evaluation mode: 0 held, 1 event, 2 initialization.
     fn relation_mode(&self) -> u32;
     fn set_relation_mode(&mut self, mode: u32);
-    /// C's `relations[]`; snapshotted to see a mixed system's discrete state settle.
-    fn relations(&self, out: &mut [i32]);
-    fn relation_count(&self) -> usize;
+    /// Set C's `heldSolution`.
+    fn note_held_solution(&mut self, eq_index: u32);
     /// C's `simulationInfo->lambda`.
     fn lambda(&self) -> f64;
     fn set_lambda(&mut self, v: f64);
@@ -2233,6 +2232,10 @@ fn log_assert_handled() {
     );
 }
 
+const HYBRD_TOL: f64 = 1e-12;
+/// After all steps of "reduce the tolerance slightly".
+const HYBRD_LOWEST_TOL: f64 = 1e-7;
+
 /// C's `solveHybrd` (nonlinearSolverHybrd.c): MINPACK `hybrd` over C's
 /// forward-difference Jacobian, wrapped in the retry ladder C grinds through before
 /// giving a system up. Every rung restarts the whole solve — the trust-region
@@ -2264,6 +2267,7 @@ fn hybrd_c(
     mut jac: Option<&mut dyn FnMut(&[f64], &mut [f64])>,
     set_continuous: &mut dyn FnMut(bool),
     residual: &mut [f64],
+    keep_tolerance: bool,
 ) -> bool {
     use omclog;
     let mut use_xscaling = true;
@@ -2323,7 +2327,7 @@ fn hybrd_c(
     let initial_factor = 100.0f64;
     let discrete_call = t.discrete;
 
-    let mut local_tol = 1.0e-12f64;
+    let mut local_tol = HYBRD_TOL;
     let mut factor = initial_factor;
     let mut continuous = true;
     let mut non_continuous = false;
@@ -2599,7 +2603,7 @@ fn hybrd_c(
             retries2 = 0;
             retries3 += 1;
             log_rung!(" - iteration making no progress:\t disable solver internal scaling.");
-        } else if retries3 < 6 {
+        } else if retries3 < 6 && !keep_tolerance {
             restart(&mut xv, &nlsx);
             local_tol *= 10.0;
             factor = initial_factor;
@@ -2617,7 +2621,7 @@ fn hybrd_c(
                 retries * retries2 * retries3
             );
             x.copy_from_slice(&xv);
-            set_continuous(true);
+            set_continuous(false);
             return false;
         }
     }
@@ -3427,7 +3431,6 @@ fn newton_c(
     let mut err_hist = [0.0f64; 4];
     let mut n_hist = 0usize;
     let mut small_steps = 0i32;
-    let mut small_steps_at_hover = 0i32;
     // C's `lambda` as `-nlsInfo` reports it: only the no-damping and cubic
     // branches set it.
     let mut info_lambda = 1.0f64;
@@ -3589,27 +3592,25 @@ fn newton_c(
         let error_f_old_scaled = error_f_sqrd_scaled;
         error_f_sqrd = nsq(&fvec);
         error_f_sqrd_scaled = scaled_sq(n, &fvec, res_scaling);
+        let less_accurate = error_f_sqrd < ftol_sq * 1e6 || error_f_sqrd_scaled < ftol_sq * 1e6;
+        let small_step = delta_x_sqrd < xtol_sq * 1e4 || delta_x_sqrd_scaled < xtol_sq * 1e4;
+
         neg_steps += (error_f_sqrd > 10.0 * error_f_old) as i32;
         // A cycle within the less accuracy band is left to the other exits.
         let cycle = newton_limit_cycle_step(&mut err_hist, &mut n_hist, error_f_sqrd);
-        cycles = if cycle && error_f_sqrd >= ftol_sq * 1e6 && error_f_sqrd_scaled >= ftol_sq * 1e6 {
-            cycles + 1
-        } else {
-            0
-        };
+        cycles = if cycle && !less_accurate { cycles + 1 } else { 0 };
         if error_f_sqrd < 0.99 * error_f_best {
             error_f_best = error_f_sqrd;
             stalls = 0;
-            hovers = 0;
-        } else if error_f_sqrd < 10.0 * error_f_hover {
-            stalls += 1;
-            hovers += 1;
         } else {
             stalls += 1;
-            hovers = 0;
         }
-        if hovers == 0 || error_f_sqrd < error_f_hover {
-            error_f_hover = error_f_sqrd;
+        // Within the less accuracy band: iterations without a new lowest residual or a small step.
+        if !less_accurate || error_f_sqrd < 0.99 * error_f_hover {
+            error_f_hover = if less_accurate { error_f_sqrd } else { 1e100 };
+            hovers = 0;
+        } else {
+            hovers = if small_step { 0 } else { hovers + 1 };
         }
         creeps = if step_lambda < 1e-3 { creeps + 1 } else { 0 };
         if trace.is_some() {
@@ -3633,10 +3634,7 @@ fn newton_c(
             lambda: info_lambda,
         });
         // Away from any solution: no 1% improvement for long, or only heavily damped steps.
-        if neg_steps > 20
-            || cycles > 20
-            || ((stalls > 400 || creeps > 400) && error_f_sqrd >= ftol_sq * 1e6 && error_f_sqrd_scaled >= ftol_sq * 1e6)
-        {
+        if !less_accurate && (neg_steps > 20 || cycles > 20 || stalls > 400 || creeps > 400) {
             stat_inc(STAT_NEWTON_NEGSTEP);
             if trace.is_some() {
                 omclog::debug_int(omclog::NLS_V, "UPS! Something happened, NegativeSteps = ", neg_steps);
@@ -3698,14 +3696,9 @@ fn newton_c(
             }
             return (false, false);
         }
-        small_steps += (delta_x_sqrd < xtol_sq * 1e4 || delta_x_sqrd_scaled < xtol_sq * 1e4) as i32;
-        if hovers == 0 {
-            small_steps_at_hover = small_steps;
-        }
+        small_steps += small_step as i32;
         // The bottom of a stationary cycle without small steps, which are left to their own exit.
-        let at_cycle_bottom =
-            hovers > 20 && small_steps == small_steps_at_hover && err_hist[1..].iter().all(|&e| error_f_sqrd <= e);
-        let less_accurate = error_f_sqrd < ftol_sq * 1e6 || error_f_sqrd_scaled < ftol_sq * 1e6;
+        let at_cycle_bottom = hovers > 20 && err_hist[1..].iter().all(|&e| error_f_sqrd <= e);
         // A stationary residual within the less accuracy band is round-off, like small steps.
         if delta_x_sqrd < xtol_sq
             || delta_x_sqrd_scaled < xtol_sq
@@ -4529,10 +4522,9 @@ pub fn solve_nls(
     // from `nlsx`: its extrapolation is still zeroes, and the equidistant homotopy
     // hands each lambda step the previous one's solution through the unknowns.
     x.copy_from_slice(if saved_rel_fresh != 0 { &nlsx_old } else { &guess });
-    // C's `relationsPreBackup`; `updateInnerEquation` primes at `nlsx`. C gates it on
-    // `discreteCall`, which `functionInitialEquations` also sets, so an initial system
-    // gets it too — with relations already fresh there, only an event moves the flag.
-    let mut rel_backup = alloc::vec::Vec::new();
+    // `updateInnerEquation` primes at `nlsx`. C gates it on `discreteCall`, which
+    // `functionInitialEquations` also sets, so an initial system gets it too — with
+    // relations already fresh there, only an event moves the flag.
     if saved_rel_fresh != 0 {
         if discrete_call {
             state.borrow_mut().set_relation_mode(1);
@@ -4542,10 +4534,6 @@ pub fn solve_nls(
         uncounted(&n_feval, || eval(&nlsx_old, &mut scratch));
         if eval_threw() {
             log_assert_handled();
-        }
-        if mixed {
-            rel_backup = vec![0i32; state.borrow().relation_count()];
-            state.borrow().relations(&mut rel_backup);
         }
         if discrete_call {
             state.borrow_mut().set_relation_mode(0);
@@ -4607,6 +4595,8 @@ pub fn solve_nls(
     let mut settled = false;
     // C's `alreadyTested`: the mixed re-check below fires at most once.
     let mut retried = false;
+    // C's `xHeld`: the solution before the retry.
+    let mut held = alloc::vec::Vec::new();
     // C's `x0`, which the mixed retry restarts from; re-taken per homotopy attempt.
     // C's `solve_nonlinear_system` homotopy dispatch: only a *local* equidistant
     // approach sweeps here.
@@ -4689,6 +4679,9 @@ pub fn solve_nls(
             }
             settled = false;
             retried = false;
+            held.clear();
+            // C's `preferHeldSolution`.
+            let mut keep_tolerance = false;
             start_point.copy_from_slice(&x);
             let attempt_converged = loop {
                 // A system C would hand to kinsol+KLU: scaled Newton over the CSC Jacobian
@@ -4851,6 +4844,7 @@ pub fn solve_nls(
                                         has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                                         &mut set_cont,
                                         &mut *mem.residual,
+                                        keep_tolerance,
                                     );
                                     if !converged {
                                         best.copy_from_slice(&x);
@@ -4893,6 +4887,7 @@ pub fn solve_nls(
                             has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                             &mut set_cont,
                             &mut *mem.residual,
+                            keep_tolerance,
                         );
                         if !converged {
                             best.copy_from_slice(&x);
@@ -4915,7 +4910,21 @@ pub fn solve_nls(
                             has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                             &mut set_cont,
                             &mut *mem.residual,
+                            keep_tolerance,
                         );
+                    }
+                    // C's `takeHeldSolution`.
+                    if !converged && homotopy_solver && !casual && !strict_used && !held.is_empty() {
+                        x.copy_from_slice(&held);
+                        set_cont(false);
+                        eval(&x, &mut scratch);
+                        set_cont(true);
+                        eval(&x, &mut scratch);
+                        converged = !eval_threw();
+                        settled = converged;
+                        if converged {
+                            state.borrow_mut().note_held_solution(eq_index);
+                        }
                     }
                     // Not C's; these catch what C gives up on.
                     // `nls_accept` takes only a point at tolerance, so none can report a non-root.
@@ -4971,21 +4980,27 @@ pub fn solve_nls(
                     }
                     converged
                 };
-                // C's `solveHomotopy` mixed tail: relations live at the solution, and if the
-                // branch moved, the *same* ladder again from the start point with them live.
+                // C's `solveHomotopy` mixed tail: relations live at the solution, and if that
+                // changes the residual, the *same* ladder again from the start point with them live.
                 if !converged || !mixed || retried {
                     break converged;
                 }
+                let mut f_held = vec![0.0f64; n];
+                state.borrow_mut().set_relation_mode(0);
+                uncounted(&n_feval, || eval(&x, &mut f_held));
                 state.borrow_mut().set_relation_mode(saved_rel_fresh);
                 uncounted(&n_feval, || eval(&x, &mut scratch));
                 settled = true;
-                let mut rel_now = vec![0i32; rel_backup.len()];
-                state.borrow().relations(&mut rel_now);
-                if rel_now == rel_backup {
+                if scratch.iter().zip(&f_held).all(|(a, b)| a.to_bits() == b.to_bits()) {
                     break converged;
                 }
                 retried = true;
                 settled = false;
+                held = x.to_vec();
+                // C's `heldAtSwitch`.
+                let at_switch = enorm(&scratch) <= HYBRD_LOWEST_TOL
+                    || scaled_sq(n, &scratch, &res_scaling) <= HYBRD_LOWEST_TOL * HYBRD_LOWEST_TOL;
+                keep_tolerance = !casual && !at_switch;
                 x.copy_from_slice(&start_point);
             };
             if strict_used {
@@ -5433,6 +5448,7 @@ mod tests {
             None,
             &mut cont,
             &mut vec![0.0; n],
+            false,
         ));
         for i in 0..n {
             assert!((x[i] - (i + 1) as f64).abs() < 1e-6, "x={x:?}");
@@ -5474,6 +5490,46 @@ mod tests {
         };
         assert!(newton_solve(1, &mut x, &mut eval));
         assert!(x[0].abs() < 1e-7);
+    }
+
+    // x = 1 with a round-off that is above the tolerance and repeats: after `lead`, `cycle` forever.
+    fn newton_c_with_round_off(lead: &[f64], cycle: &[f64]) -> bool {
+        let mut calls = 0;
+        let mut eval = |xs: &[f64], r: &mut [f64]| {
+            let noise = if calls < lead.len() {
+                lead[calls]
+            } else {
+                cycle[(calls - lead.len()) % cycle.len()]
+            };
+            r[0] = xs[0] - 1.0 + noise * 2e-10;
+            calls += 1;
+        };
+        let mut x = [2.0];
+        let (ok, _) = newton_c(
+            1,
+            &mut x,
+            &[1.0],
+            &[f64::MIN, f64::MAX],
+            &mut [0.0],
+            &mut [0.0],
+            &mut [0.0],
+            &mut eval,
+            &mut |_, jac| jac[0] = 1.0,
+            true,
+            None,
+            false,
+        );
+        ok && (x[0] - 1.0).abs() < 1e-9
+    }
+
+    #[test]
+    fn newton_accepts_a_round_off_cycle() {
+        // the residual changes by a factor of 4 over the cycle, but less from step to step
+        assert!(newton_c_with_round_off(&[], &[0.0, 1.3, 3.8, -1.2]));
+        // the residual jumps up in one step
+        assert!(newton_c_with_round_off(&[], &[0.0, 5.0, 2.5, -1.3]));
+        // one small step before the cycle
+        assert!(newton_c_with_round_off(&[0.0, 1.5], &[2.4, 0.7]));
     }
 
     // Full-rank system: total pivot matches the LU solution.
