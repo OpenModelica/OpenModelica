@@ -12,6 +12,7 @@ problem2.mos \
 problem3.mos \
 analyticJacProblem3.mos \
 constantStates.mos \
+smoothFlowReversal.mos \
 Ticket2404.mos \
 Ticket3926.mos \
 Ticket4254.mos \
