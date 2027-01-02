@@ -31,6 +31,7 @@ primaryParameterRecordArray.mos \
 homotopy_indirect.mos \
 homotopy_no_loop.mos \
 homotopyStartValue.mos \
+init_alias_simplify.mos \
 init_if_eq.mos \
 init_if_exp.mos \
 initialInEvent.mos \
