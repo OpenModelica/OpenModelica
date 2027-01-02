@@ -65,6 +65,7 @@ struct dataSolver
 {
   void* ordinaryData;
   void* initHomotopyData;
+  void* denseData;                      /* Mixed solver, used if KINSOL fails; allocated on demand */
 };
 
 void cleanUpOldValueListAfterEvent(DATA *data, double time);

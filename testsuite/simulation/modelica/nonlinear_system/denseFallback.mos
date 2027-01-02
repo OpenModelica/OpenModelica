@@ -1,0 +1,47 @@
+// name:     denseFallback
+// keywords: nonlinear system, KINSOL, sparse, initial guess, #8193
+// status:   correct
+// teardown_command: rm -rf CubicChain* output.log
+//
+// KINSOL is selected for the sparse system, but it does not find the solution
+// from this start value. The dense solver does.
+//
+
+loadString("
+model CubicChain
+  parameter Integer N = 40;
+  Real x[N](each start = 5);
+  Real residual;
+equation
+  x[1] + x[1]^3 = 1 + time + 0.01*x[2];
+  for i in 2:N-1 loop
+    x[i]^3 - 2*x[i] + 2 + 0.01*(x[i-1] + x[i+1]) = 0;
+  end for;
+  x[N]^3 - 2*x[N] + 2 + 0.01*x[N-1] = 0;
+  residual = max(abs(x[i]^3 - 2*x[i] + 2 + 0.01*(x[i-1] + x[i+1])) for i in 2:N-1);
+end CubicChain;
+"); getErrorString();
+setCommandLineOptions("--tearingMethod=minimalTearing"); getErrorString();
+
+echo(false);
+r := simulate(CubicChain, stopTime = 0.1, numberOfIntervals = 2, simflags = "-lv=LOG_NLS");
+msg := r.messages;
+echo(true);
+regexBool(msg, "The simulation finished successfully");
+regexBool(msg, "The sparse solver failed for system [0-9]+. Try the dense solver");
+{val(residual, 0.0) < 1e-6, val(residual, 0.1) < 1e-6};
+{val(x[2], 0.1), val(x[20], 0.1)};
+getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// true
+// true
+// {true, true}
+// {-1.7678719339225861, -1.7645012755952043}
+// ""
+// endResult

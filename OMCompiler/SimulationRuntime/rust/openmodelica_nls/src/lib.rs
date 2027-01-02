@@ -41,7 +41,7 @@ use openmodelica_solvers::{counters, solverflags, sysstat};
 
 use alloc::vec;
 
-use core::cell::UnsafeCell;
+use core::cell::{Cell, UnsafeCell};
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use counters::{
     STAT_NEWTON_IRREGULAR, STAT_NEWTON_JAC, STAT_NEWTON_LAMBDA, STAT_NEWTON_MAXITER, STAT_NEWTON_NEGSTEP,
@@ -4462,7 +4462,9 @@ pub fn solve_nls(
             _ => false,
         };
     // A dense solver over a CSC-emitting `jac`: C's `evalJacobian` with `isDense`.
-    let scatter = !sparse && jac_csc;
+    let scatter = Cell::new(!sparse && jac_csc);
+    // The compiler chose KINSOL, which is less robust with poor initial guesses.
+    let dense_fallback = sparse && pick == Nls::Default && n as i32 <= solverflags::sparse_thresholds().nlss_min_size;
     let pat: &[u32] = if jac_csc { spec.pattern } else { &[] };
     let colors: &[u32] = if lambda_unknown { &[] } else { spec.colors() };
     let max = || bounds.chunks_exact(2).map(|b| b[1]).collect::<alloc::vec::Vec<f64>>();
@@ -4600,7 +4602,7 @@ pub fn solve_nls(
             }
         }
     }
-    let mut jaceval = |xs: &[f64], fj: &mut [f64]| jaceval_layout(xs, fj, scatter);
+    let mut jaceval = |xs: &[f64], fj: &mut [f64]| jaceval_layout(xs, fj, scatter.get());
     let maxfev = n * 10000;
     // Last residual eval was at the returned `x`, so the epilogue need not repeat
     // it to leave the slots and torn variables set.
@@ -4690,6 +4692,8 @@ pub fn solve_nls(
             settled = false;
             retried = false;
             start_point.copy_from_slice(&x);
+            let mut try_dense = false;
+            scatter.set(!sparse && jac_csc);
             let attempt_converged = loop {
                 // A system C would hand to kinsol+KLU: scaled Newton over the CSC Jacobian
                 // (`kinsol_sparse_solve`). The dense ladder below is O(n^2) per Jacobian and
@@ -4719,7 +4723,9 @@ pub fn solve_nls(
                         &mut eval,
                         &mut jaceval,
                     )
-                } else if sparse || (pick == Nls::Kinsol && !lambda_unknown && backend.has_kinsol_dense()) {
+                } else if (sparse && !try_dense)
+                    || (pick == Nls::Kinsol && !lambda_unknown && backend.has_kinsol_dense())
+                {
                     backend.solve_sparse(
                         NlsRequest {
                             n,
@@ -4971,6 +4977,17 @@ pub fn solve_nls(
                     }
                     converged
                 };
+                if !converged && dense_fallback && !try_dense {
+                    omclog::info!(
+                        omclog::NLS,
+                        false,
+                        "The sparse solver failed for system {eq_index}. Try the dense solver.",
+                    );
+                    try_dense = true;
+                    scatter.set(jac_csc);
+                    x.copy_from_slice(&start_point);
+                    continue;
+                }
                 // C's `solveHomotopy` mixed tail: relations live at the solution, and if the
                 // branch moved, the *same* ladder again from the start point with them live.
                 if !converged || !mixed || retried {
