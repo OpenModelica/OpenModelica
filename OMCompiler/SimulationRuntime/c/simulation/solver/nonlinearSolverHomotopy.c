@@ -2408,7 +2408,7 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
       vecDivScaling(homotopyData->n, homotopyData->f1, homotopyData->resScaling, homotopyData->fvecScaled);
       error_f_sqrd_scaled = vec2NormSqrd(homotopyData->n, homotopyData->fvecScaled);
 
-      converged = error_f_sqrd < homotopyData->ftol_sqrd*1e-4 || error_f_sqrd_scaled < homotopyData->ftol_sqrd*1e-4;
+      converged = error_f_sqrd_scaled < homotopyData->ftol_sqrd*1e-4;
       smallChange = FALSE;
       if (data->simulationInfo->currentContext == CONTEXT_JACOBIAN && !isnan(homotopyData->fSolution[0]))
       {
